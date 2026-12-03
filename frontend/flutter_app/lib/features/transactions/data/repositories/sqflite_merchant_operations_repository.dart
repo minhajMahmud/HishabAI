@@ -1,0 +1,1722 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../../../../shared/models/merchant_records.dart';
+import '../../../../shared/services/merchant_operations_repository.dart';
+import '../../../../shared/services/client_id.dart';
+import '../../../../shared/services/merchant_notification_generator.dart';
+import '../../../../shared/services/sync_outbox.dart';
+
+/// SQLite-backed, offline-first store. All cross-entity writes use one SQL transaction.
+class SqfliteMerchantOperationsRepository
+    implements MerchantOperationsRepository, SyncOutbox {
+  Future<Database>? _databaseFuture;
+
+  Future<Database> get _database => _databaseFuture ??= _openDatabase();
+
+  Future<Database> _openDatabase() async {
+    final directory = await getDatabasesPath();
+    return openDatabase(
+      '$directory/hishab_ai.db',
+      version: 3,
+      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE customers (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, name TEXT NOT NULL,
+            phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '',
+            active INTEGER NOT NULL DEFAULT 1
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE suppliers (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, name TEXT NOT NULL,
+            contact_person TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '',
+            active INTEGER NOT NULL DEFAULT 1
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE products (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, name TEXT NOT NULL,
+            category TEXT NOT NULL, unit TEXT NOT NULL, purchase_price_paisa INTEGER NOT NULL,
+            selling_price_paisa INTEGER NOT NULL, minimum_stock REAL NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE transactions (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, kind TEXT NOT NULL,
+            party_id TEXT, party_name TEXT, total_paisa INTEGER NOT NULL,
+            paid_paisa INTEGER NOT NULL, due_paisa INTEGER NOT NULL,
+            occurred_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+            payment_method TEXT NOT NULL DEFAULT 'CASH',
+            sync_status TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE transaction_items (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, transaction_id TEXT NOT NULL,
+            product_id TEXT NOT NULL, quantity REAL NOT NULL,
+            unit_price_paisa INTEGER NOT NULL, total_paisa INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE inventory_movements (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, product_id TEXT NOT NULL,
+            transaction_id TEXT, quantity_change REAL NOT NULL, reason TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE payments (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, direction TEXT NOT NULL,
+            party_id TEXT NOT NULL, party_name TEXT NOT NULL, amount_paisa INTEGER NOT NULL,
+            method TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL,
+            sync_status TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE ledger_entries (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, party_type TEXT NOT NULL,
+            party_id TEXT NOT NULL, description TEXT NOT NULL, delta_paisa INTEGER NOT NULL,
+            occurred_at TEXT NOT NULL, sync_status TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE price_history (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, product_id TEXT NOT NULL,
+            purchase_price_paisa INTEGER NOT NULL, selling_price_paisa INTEGER NOT NULL,
+            effective_at TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE sync_queue (
+            id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, entity_type TEXT NOT NULL,
+            created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING'
+          )
+        ''');
+        await _createNotificationsTable(db);
+        await _createOutboxTable(db);
+        await db.execute(
+          'CREATE INDEX idx_customers_shop ON customers(shop_id, name)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_products_shop ON products(shop_id, name)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_transactions_shop ON transactions(shop_id, occurred_at)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_ledger_party ON ledger_entries(shop_id, party_type, party_id)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_queue_shop ON sync_queue(shop_id, created_at)',
+        );
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE transactions ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'UNKNOWN'",
+          );
+          await _createNotificationsTable(db);
+        }
+        if (oldVersion < 3) {
+          await _createOutboxTable(db);
+          await _rebuildOutbox(db);
+        }
+      },
+    );
+  }
+
+  @override
+  Future<List<Customer>> customers(String shopId) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT c.*,
+        COALESCE((SELECT SUM(delta_paisa) FROM ledger_entries l
+          WHERE l.shop_id = c.shop_id AND l.party_type = 'customer' AND l.party_id = c.id), 0) due_paisa
+      FROM customers c WHERE c.shop_id = ? ORDER BY c.name COLLATE NOCASE
+    ''',
+      [shopId],
+    );
+    return rows
+        .map(
+          (row) => Customer(
+            id: row['id']! as String,
+            name: row['name']! as String,
+            phone: row['phone']! as String,
+            address: row['address']! as String,
+            duePaisa: row['due_paisa']! as int,
+            isActive: row['active'] == 1,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Customer> saveCustomer(
+    String shopId,
+    Customer customer, {
+    int openingDuePaisa = 0,
+  }) async {
+    if (customer.name.trim().isEmpty || openingDuePaisa < 0) {
+      throw ArgumentError(
+        'Customer name and a non-negative opening due are required.',
+      );
+    }
+    final db = await _database;
+    final id = customer.id.isEmpty ? _newId() : customer.id;
+    final now = DateTime.now();
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        'customers',
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [id, shopId],
+      );
+      await txn.insert('customers', {
+        'id': id,
+        'shop_id': shopId,
+        'name': customer.name.trim(),
+        'phone': customer.phone.trim(),
+        'address': customer.address.trim(),
+        'active': customer.isActive ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      if (existing.isEmpty && openingDuePaisa > 0) {
+        await _insertLedger(
+          txn,
+          shopId,
+          'customer',
+          id,
+          'Opening due',
+          openingDuePaisa,
+          now,
+        );
+      }
+      await _enqueue(txn, shopId, 'customer.upsert', id, {
+        'id': id,
+        'name': customer.name.trim(),
+        'phone': customer.phone.trim(),
+        'address': customer.address.trim(),
+        'active': customer.isActive,
+        'opening_due_paisa': existing.isEmpty ? openingDuePaisa : 0,
+      });
+    });
+    final due = customer.id.isEmpty ? openingDuePaisa : customer.duePaisa;
+    return Customer(
+      id: id,
+      name: customer.name.trim(),
+      phone: customer.phone.trim(),
+      address: customer.address.trim(),
+      duePaisa: due,
+      isActive: customer.isActive,
+    );
+  }
+
+  @override
+  Future<void> setCustomerActive(
+    String shopId,
+    String customerId,
+    bool active,
+  ) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      final due = await _balance(txn, shopId, 'customer', customerId);
+      if (!active && due > 0) {
+        throw StateError(
+          'A customer with outstanding due cannot be deactivated.',
+        );
+      }
+      final changed = await txn.update(
+        'customers',
+        {'active': active ? 1 : 0},
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [customerId, shopId],
+      );
+      if (changed == 0) throw StateError('Customer not found.');
+      await _enqueue(txn, shopId, 'customer.set_active', customerId, {
+        'id': customerId,
+        'active': active,
+      });
+    });
+  }
+
+  @override
+  Future<List<Supplier>> suppliers(String shopId) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT s.*,
+        COALESCE((SELECT SUM(delta_paisa) FROM ledger_entries l
+          WHERE l.shop_id = s.shop_id AND l.party_type = 'supplier' AND l.party_id = s.id), 0) outstanding_paisa
+      FROM suppliers s WHERE s.shop_id = ? ORDER BY s.name COLLATE NOCASE
+    ''',
+      [shopId],
+    );
+    return rows
+        .map(
+          (row) => Supplier(
+            id: row['id']! as String,
+            name: row['name']! as String,
+            contactPerson: row['contact_person']! as String,
+            phone: row['phone']! as String,
+            email: row['email']! as String,
+            address: row['address']! as String,
+            outstandingPaisa: row['outstanding_paisa']! as int,
+            isActive: row['active'] == 1,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Supplier> saveSupplier(String shopId, Supplier supplier) async {
+    if (supplier.name.trim().isEmpty) {
+      throw ArgumentError('Supplier name is required.');
+    }
+    final db = await _database;
+    final id = supplier.id.isEmpty ? _newId() : supplier.id;
+    await db.transaction((txn) async {
+      await txn.insert('suppliers', {
+        'id': id,
+        'shop_id': shopId,
+        'name': supplier.name.trim(),
+        'contact_person': supplier.contactPerson.trim(),
+        'phone': supplier.phone.trim(),
+        'email': supplier.email.trim(),
+        'address': supplier.address.trim(),
+        'active': supplier.isActive ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _enqueue(txn, shopId, 'supplier.upsert', id, {
+        'id': id,
+        'name': supplier.name.trim(),
+        'contact_person': supplier.contactPerson.trim(),
+        'phone': supplier.phone.trim(),
+        'email': supplier.email.trim(),
+        'address': supplier.address.trim(),
+        'active': supplier.isActive,
+      });
+    });
+    return Supplier(
+      id: id,
+      name: supplier.name.trim(),
+      contactPerson: supplier.contactPerson.trim(),
+      phone: supplier.phone.trim(),
+      email: supplier.email.trim(),
+      address: supplier.address.trim(),
+      outstandingPaisa: supplier.outstandingPaisa,
+      isActive: supplier.isActive,
+    );
+  }
+
+  @override
+  Future<List<Product>> products(String shopId) async {
+    final db = await _database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT p.*, COALESCE(SUM(m.quantity_change), 0) stock
+      FROM products p LEFT JOIN inventory_movements m
+        ON m.shop_id = p.shop_id AND m.product_id = p.id
+      WHERE p.shop_id = ? GROUP BY p.id ORDER BY p.name COLLATE NOCASE
+    ''',
+      [shopId],
+    );
+    return rows
+        .map(
+          (row) => Product(
+            id: row['id']! as String,
+            name: row['name']! as String,
+            category: row['category']! as String,
+            unit: row['unit']! as String,
+            purchasePricePaisa: row['purchase_price_paisa']! as int,
+            sellingPricePaisa: row['selling_price_paisa']! as int,
+            minimumStock: (row['minimum_stock']! as num).toDouble(),
+            stock: (row['stock']! as num).toDouble(),
+            isActive: row['active'] == 1,
+            createdAt: DateTime.parse(row['created_at']! as String),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<ProductPriceChange>> priceHistory(
+    String shopId,
+    String productId,
+  ) async {
+    final db = await _database;
+    final rows = await db.query(
+      'price_history',
+      where: 'shop_id = ? AND product_id = ?',
+      whereArgs: [shopId, productId],
+      orderBy: 'effective_at DESC',
+    );
+    return rows
+        .map(
+          (row) => ProductPriceChange(
+            purchasePricePaisa: row['purchase_price_paisa']! as int,
+            sellingPricePaisa: row['selling_price_paisa']! as int,
+            effectiveAt: DateTime.parse(row['effective_at']! as String),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<List<InventoryMovement>> inventoryMovements(
+    String shopId,
+    String productId,
+  ) async {
+    final db = await _database;
+    final rows = await db.query(
+      'inventory_movements',
+      where: 'shop_id = ? AND product_id = ?',
+      whereArgs: [shopId, productId],
+      orderBy: 'occurred_at DESC',
+    );
+    return rows
+        .map(
+          (row) => InventoryMovement(
+            quantityChange: (row['quantity_change']! as num).toDouble(),
+            reason: row['reason']! as String,
+            note: row['note']! as String,
+            occurredAt: DateTime.parse(row['occurred_at']! as String),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Product> saveProduct(
+    String shopId,
+    Product product, {
+    double openingStock = 0,
+  }) async {
+    if (product.name.trim().isEmpty ||
+        product.category.trim().isEmpty ||
+        product.unit.trim().isEmpty ||
+        product.sellingPricePaisa <= 0 ||
+        openingStock < 0) {
+      throw ArgumentError(
+        'Enter valid product details and non-negative opening stock.',
+      );
+    }
+    final db = await _database;
+    final id = product.id.isEmpty ? _newId() : product.id;
+    final now = DateTime.now();
+    await db.transaction((txn) async {
+      final oldRows = await txn.query(
+        'products',
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [id, shopId],
+      );
+      final old = oldRows.isEmpty ? null : oldRows.first;
+      await txn.insert('products', {
+        'id': id,
+        'shop_id': shopId,
+        'name': product.name.trim(),
+        'category': product.category.trim(),
+        'unit': product.unit.trim(),
+        'purchase_price_paisa': product.purchasePricePaisa,
+        'selling_price_paisa': product.sellingPricePaisa,
+        'minimum_stock': product.minimumStock,
+        'active': product.isActive ? 1 : 0,
+        'created_at': old?['created_at'] ?? now.toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      if (old == null ||
+          old['purchase_price_paisa'] != product.purchasePricePaisa ||
+          old['selling_price_paisa'] != product.sellingPricePaisa) {
+        await txn.insert('price_history', {
+          'id': _newId(),
+          'shop_id': shopId,
+          'product_id': id,
+          'purchase_price_paisa': product.purchasePricePaisa,
+          'selling_price_paisa': product.sellingPricePaisa,
+          'effective_at': now.toIso8601String(),
+        });
+      }
+      if (old == null && openingStock > 0) {
+        await _insertMovement(
+          txn,
+          shopId,
+          id,
+          null,
+          openingStock,
+          'Opening stock',
+          '',
+          now,
+        );
+      }
+      await _enqueue(txn, shopId, 'product.upsert', id, {
+        'id': id,
+        'name': product.name.trim(),
+        'category': product.category.trim(),
+        'unit': product.unit.trim(),
+        'purchase_price_paisa': product.purchasePricePaisa,
+        'selling_price_paisa': product.sellingPricePaisa,
+        'minimum_stock': product.minimumStock,
+        'active': product.isActive,
+        'opening_stock': old == null ? openingStock : 0,
+      });
+    });
+    return Product(
+      id: id,
+      name: product.name.trim(),
+      category: product.category.trim(),
+      unit: product.unit.trim(),
+      purchasePricePaisa: product.purchasePricePaisa,
+      sellingPricePaisa: product.sellingPricePaisa,
+      minimumStock: product.minimumStock,
+      stock: product.id.isEmpty ? openingStock : product.stock,
+      isActive: product.isActive,
+      createdAt: product.createdAt ?? now,
+    );
+  }
+
+  @override
+  Future<void> adjustStock(
+    String shopId,
+    String productId, {
+    required double actualStock,
+    required String reason,
+    required String note,
+  }) async {
+    if (actualStock < 0 || reason.trim().isEmpty) {
+      throw ArgumentError(
+        'A non-negative counted stock and adjustment reason are required.',
+      );
+    }
+    final db = await _database;
+    await db.transaction((txn) async {
+      final product = await txn.query(
+        'products',
+        where: 'id = ? AND shop_id = ? AND active = 1',
+        whereArgs: [productId, shopId],
+      );
+      if (product.isEmpty) throw StateError('Product not found or inactive.');
+      final current = await _stock(txn, shopId, productId);
+      final now = DateTime.now();
+      final movementId = await _insertMovement(
+        txn,
+        shopId,
+        productId,
+        null,
+        actualStock - current,
+        reason.trim(),
+        note.trim(),
+        now,
+      );
+      // The signed change replays exactly what happened on this device.
+      await _enqueue(txn, shopId, 'stock.adjust', productId, {
+        'id': movementId,
+        'product_id': productId,
+        'quantity_change': actualStock - current,
+        'reason': reason.trim(),
+        'note': note.trim(),
+        'occurred_at': _utc(now),
+      });
+    });
+  }
+
+  @override
+  Future<List<TransactionRecord>> transactions(String shopId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'transactions',
+      where: 'shop_id = ?',
+      whereArgs: [shopId],
+      orderBy: 'occurred_at DESC',
+    );
+    final result = <TransactionRecord>[];
+    for (final row in rows) {
+      final itemRows = await db.query(
+        'transaction_items',
+        where: 'transaction_id = ? AND shop_id = ?',
+        whereArgs: [row['id'], shopId],
+      );
+      result.add(
+        TransactionRecord(
+          id: row['id']! as String,
+          kind: TransactionKind.values.byName(row['kind']! as String),
+          totalPaisa: row['total_paisa']! as int,
+          paidPaisa: row['paid_paisa']! as int,
+          duePaisa: row['due_paisa']! as int,
+          paymentMethod: row['payment_method']! as String,
+          occurredAt: DateTime.parse(row['occurred_at']! as String),
+          syncStatus: row['sync_status']! as String,
+          items: itemRows
+              .map(
+                (item) => TransactionItemDraft(
+                  productId: item['product_id']! as String,
+                  quantity: (item['quantity']! as num).toDouble(),
+                  unitPricePaisa: item['unit_price_paisa']! as int,
+                ),
+              )
+              .toList(),
+          partyId: row['party_id'] as String?,
+          partyName: row['party_name'] as String?,
+          note: row['note']! as String,
+          isCancelled: row['cancelled'] == 1,
+        ),
+      );
+    }
+    return result;
+  }
+
+  @override
+  Future<TransactionRecord> createTransaction(
+    String shopId,
+    TransactionDraft draft,
+  ) async {
+    _validateDraft(draft);
+    final db = await _database;
+    final id = draft.clientId.isEmpty ? newClientId() : draft.clientId;
+    final existing = await db.query(
+      'transactions',
+      where: 'id = ? AND shop_id = ?',
+      whereArgs: [id, shopId],
+    );
+    if (existing.isNotEmpty) {
+      for (final record in await transactions(shopId)) {
+        if (record.id == id) return record;
+      }
+      throw StateError('The existing transaction could not be loaded.');
+    }
+    final now = draft.occurredAt ?? DateTime.now();
+    final total = draft.totalPaisa;
+    final due = total - draft.paidPaisa;
+    final partyType = switch (draft.kind) {
+      TransactionKind.sale => 'customer',
+      TransactionKind.purchase => 'supplier',
+      TransactionKind.expense => null,
+    };
+    final partyId = draft.customerId ?? draft.supplierId;
+    String? partyName;
+
+    await db.transaction((txn) async {
+      if (partyType != null && partyId != null) {
+        final table = partyType == 'customer' ? 'customers' : 'suppliers';
+        final party = await txn.query(
+          table,
+          where: 'id = ? AND shop_id = ? AND active = 1',
+          whereArgs: [partyId, shopId],
+        );
+        if (party.isEmpty) {
+          throw StateError('Selected customer or supplier is unavailable.');
+        }
+        partyName = party.first['name']! as String;
+      }
+
+      await txn.insert('transactions', {
+        'id': id,
+        'shop_id': shopId,
+        'kind': draft.kind.name,
+        'party_id': partyId,
+        'party_name': partyName,
+        'total_paisa': total,
+        'paid_paisa': draft.paidPaisa,
+        'due_paisa': due,
+        'payment_method': draft.paymentMethod,
+        'occurred_at': now.toIso8601String(),
+        'note': draft.kind == TransactionKind.expense
+            ? '${draft.expenseCategory}: ${draft.note}'.trim()
+            : draft.note.trim(),
+        'sync_status': 'PENDING',
+        'cancelled': 0,
+      });
+
+      for (final item in draft.items) {
+        final productRows = await txn.query(
+          'products',
+          where: 'id = ? AND shop_id = ? AND active = 1',
+          whereArgs: [item.productId, shopId],
+        );
+        if (productRows.isEmpty) {
+          throw StateError('A selected product is unavailable.');
+        }
+        final stock = await _stock(txn, shopId, item.productId);
+        final quantityChange = draft.kind == TransactionKind.sale
+            ? -item.quantity
+            : item.quantity;
+        if (stock + quantityChange < 0) {
+          throw StateError('The transaction would make stock negative.');
+        }
+
+        await txn.insert('transaction_items', {
+          'id': _newId(),
+          'shop_id': shopId,
+          'transaction_id': id,
+          'product_id': item.productId,
+          'quantity': item.quantity,
+          'unit_price_paisa': item.unitPricePaisa,
+          'total_paisa': item.totalPaisa,
+        });
+        await _insertMovement(
+          txn,
+          shopId,
+          item.productId,
+          id,
+          quantityChange,
+          draft.kind.name,
+          '',
+          now,
+        );
+        if (draft.kind == TransactionKind.purchase &&
+            item.sellingPricePaisa != null) {
+          final product = productRows.first;
+          final purchasePrice = product['purchase_price_paisa']! as int;
+          final sellingPrice = product['selling_price_paisa']! as int;
+          if (purchasePrice != item.unitPricePaisa ||
+              sellingPrice != item.sellingPricePaisa) {
+            await txn.update(
+              'products',
+              {
+                'purchase_price_paisa': item.unitPricePaisa,
+                'selling_price_paisa': item.sellingPricePaisa,
+              },
+              where: 'id = ? AND shop_id = ?',
+              whereArgs: [item.productId, shopId],
+            );
+            await txn.insert('price_history', {
+              'id': _newId(),
+              'shop_id': shopId,
+              'product_id': item.productId,
+              'purchase_price_paisa': item.unitPricePaisa,
+              'selling_price_paisa': item.sellingPricePaisa,
+              'effective_at': now.toIso8601String(),
+            });
+          }
+        }
+      }
+
+      if (due > 0 && partyType != null && partyId != null) {
+        await _insertLedger(
+          txn,
+          shopId,
+          partyType,
+          partyId,
+          draft.kind.name,
+          due,
+          now,
+        );
+      }
+      await _enqueue(txn, shopId, 'transaction.create', id, {
+        'id': id,
+        'kind': draft.kind.name,
+        'customer_id': draft.customerId,
+        'supplier_id': draft.supplierId,
+        'items': [
+          for (final item in draft.items)
+            {
+              'product_id': item.productId,
+              'quantity': item.quantity,
+              'unit_price_paisa': item.unitPricePaisa,
+              'selling_price_paisa': item.sellingPricePaisa,
+            },
+        ],
+        'paid_paisa': draft.paidPaisa,
+        'payment_method': draft.paymentMethod,
+        'expense_category': draft.expenseCategory.trim(),
+        'expense_amount_paisa': draft.expenseAmountPaisa,
+        'note': draft.note.trim(),
+        'occurred_at': _utc(now),
+      });
+    });
+
+    return TransactionRecord(
+      id: id,
+      kind: draft.kind,
+      totalPaisa: total,
+      paidPaisa: draft.paidPaisa,
+      duePaisa: due,
+      paymentMethod: draft.paymentMethod,
+      occurredAt: now,
+      syncStatus: 'PENDING',
+      items: draft.items,
+      partyId: partyId,
+      partyName: partyName,
+      note: draft.note,
+    );
+  }
+
+  @override
+  Future<void> cancelTransaction(
+    String shopId,
+    String transactionId, {
+    required String reason,
+  }) async {
+    if (reason.trim().isEmpty) {
+      throw ArgumentError('A cancellation reason is required.');
+    }
+    final db = await _database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [transactionId, shopId],
+      );
+      if (rows.isEmpty) throw StateError('Transaction not found.');
+      final transaction = rows.first;
+      if (transaction['cancelled'] == 1) return;
+      final kind = TransactionKind.values.byName(
+        transaction['kind']! as String,
+      );
+      final itemRows = await txn.query(
+        'transaction_items',
+        where: 'transaction_id = ? AND shop_id = ?',
+        whereArgs: [transactionId, shopId],
+      );
+      for (final item in itemRows) {
+        final quantity = (item['quantity']! as num).toDouble();
+        final reverse = kind == TransactionKind.sale ? quantity : -quantity;
+        if (await _stock(txn, shopId, item['product_id']! as String) + reverse <
+            0) {
+          throw StateError(
+            'This transaction cannot be cancelled because stock would become negative.',
+          );
+        }
+        await _insertMovement(
+          txn,
+          shopId,
+          item['product_id']! as String,
+          transactionId,
+          reverse,
+          'Cancellation: ${reason.trim()}',
+          '',
+          DateTime.now(),
+        );
+      }
+      final due = transaction['due_paisa']! as int;
+      final partyId = transaction['party_id'] as String?;
+      if (due > 0 && partyId != null) {
+        final partyType = kind == TransactionKind.sale
+            ? 'customer'
+            : 'supplier';
+        await _insertLedger(
+          txn,
+          shopId,
+          partyType,
+          partyId,
+          'Transaction cancellation: ${reason.trim()}',
+          -due,
+          DateTime.now(),
+        );
+      }
+      await txn.update(
+        'transactions',
+        {
+          'cancelled': 1,
+          'note': '${transaction['note']} | Cancelled: ${reason.trim()}',
+        },
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [transactionId, shopId],
+      );
+      // Queued after the create operation, so the server replays create then cancel.
+      await _enqueue(txn, shopId, 'transaction.cancel', transactionId, {
+        'id': transactionId,
+        'reason': reason.trim(),
+      });
+    });
+  }
+
+  @override
+  Future<List<PaymentRecord>> payments(String shopId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'payments',
+      where: 'shop_id = ?',
+      whereArgs: [shopId],
+      orderBy: 'occurred_at DESC',
+    );
+    return rows
+        .map(
+          (row) => PaymentRecord(
+            id: row['id']! as String,
+            direction: PaymentDirection.values.byName(
+              row['direction']! as String,
+            ),
+            partyId: row['party_id']! as String,
+            partyName: row['party_name']! as String,
+            amountPaisa: row['amount_paisa']! as int,
+            method: row['method']! as String,
+            occurredAt: DateTime.parse(row['occurred_at']! as String),
+            syncStatus: row['sync_status']! as String,
+            reference: row['reference']! as String,
+            note: row['note']! as String,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<PaymentRecord> recordPayment(
+    String shopId, {
+    required PaymentDirection direction,
+    required String partyId,
+    required int amountPaisa,
+    required String method,
+    required String reference,
+    required String note,
+  }) async {
+    if (amountPaisa <= 0 || method.trim().isEmpty) {
+      throw ArgumentError('Enter a positive amount and method.');
+    }
+    final db = await _database;
+    final id = _newId();
+    final now = DateTime.now();
+    final partyType = direction == PaymentDirection.customerReceipt
+        ? 'customer'
+        : 'supplier';
+    String partyName = '';
+    await db.transaction((txn) async {
+      final table = partyType == 'customer' ? 'customers' : 'suppliers';
+      final rows = await txn.query(
+        table,
+        where: 'id = ? AND shop_id = ? AND active = 1',
+        whereArgs: [partyId, shopId],
+      );
+      if (rows.isEmpty) {
+        throw StateError('Selected customer or supplier is unavailable.');
+      }
+      partyName = rows.first['name']! as String;
+      final due = await _balance(txn, shopId, partyType, partyId);
+      if (amountPaisa > due) {
+        throw StateError('Payment cannot exceed the current outstanding due.');
+      }
+      await txn.insert('payments', {
+        'id': id,
+        'shop_id': shopId,
+        'direction': direction.name,
+        'party_id': partyId,
+        'party_name': partyName,
+        'amount_paisa': amountPaisa,
+        'method': method,
+        'reference': reference.trim(),
+        'note': note.trim(),
+        'occurred_at': now.toIso8601String(),
+        'sync_status': 'PENDING',
+      });
+      await _insertLedger(
+        txn,
+        shopId,
+        partyType,
+        partyId,
+        direction.name,
+        -amountPaisa,
+        now,
+      );
+      await _enqueue(txn, shopId, 'payment.create', id, {
+        'id': id,
+        'direction': direction.name,
+        'party_id': partyId,
+        'amount_paisa': amountPaisa,
+        'method': method,
+        'reference': reference.trim(),
+        'note': note.trim(),
+        'occurred_at': _utc(now),
+      });
+    });
+    return PaymentRecord(
+      id: id,
+      direction: direction,
+      partyId: partyId,
+      partyName: partyName,
+      amountPaisa: amountPaisa,
+      method: method,
+      occurredAt: now,
+      syncStatus: 'PENDING',
+      reference: reference.trim(),
+      note: note.trim(),
+    );
+  }
+
+  @override
+  Future<void> adjustCustomerDue(
+    String shopId,
+    String customerId, {
+    required int deltaPaisa,
+    required String reason,
+  }) async {
+    if (deltaPaisa == 0 || reason.trim().isEmpty) {
+      throw ArgumentError('Enter a non-zero adjustment and reason.');
+    }
+    final db = await _database;
+    await db.transaction((txn) async {
+      final due = await _balance(txn, shopId, 'customer', customerId);
+      if (due + deltaPaisa < 0) {
+        throw StateError('Adjustment cannot make the due negative.');
+      }
+      final customer = await txn.query(
+        'customers',
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [customerId, shopId],
+      );
+      if (customer.isEmpty) throw StateError('Customer not found.');
+      final now = DateTime.now();
+      final entryId = await _insertLedger(
+        txn,
+        shopId,
+        'customer',
+        customerId,
+        'Adjustment: ${reason.trim()}',
+        deltaPaisa,
+        now,
+      );
+      await _enqueue(txn, shopId, 'due.adjust', customerId, {
+        'id': entryId,
+        'party_type': 'customer',
+        'party_id': customerId,
+        'delta_paisa': deltaPaisa,
+        'reason': reason.trim(),
+        'occurred_at': _utc(now),
+      });
+    });
+  }
+
+  @override
+  Future<List<LedgerEntry>> ledger(
+    String shopId, {
+    required String partyType,
+    required String partyId,
+  }) async {
+    final db = await _database;
+    final rows = await db.query(
+      'ledger_entries',
+      where: 'shop_id = ? AND party_type = ? AND party_id = ?',
+      whereArgs: [shopId, partyType, partyId],
+      orderBy: 'occurred_at ASC, rowid ASC',
+    );
+    var balance = 0;
+    return rows.map((row) {
+      final delta = row['delta_paisa']! as int;
+      balance += delta;
+      return LedgerEntry(
+        id: row['id']! as String,
+        description: row['description']! as String,
+        deltaPaisa: delta,
+        balancePaisa: balance,
+        occurredAt: DateTime.parse(row['occurred_at']! as String),
+        syncStatus: row['sync_status']! as String,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<List<PendingSyncItem>> pendingSyncItems(String shopId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'sync_outbox',
+      where: "shop_id = ? AND status <> 'SYNCED'",
+      whereArgs: [shopId],
+      orderBy: 'rowid ASC',
+    );
+    return rows
+        .map(
+          (row) => PendingSyncItem(
+            id: row['op_id']! as String,
+            entityType: row['op_type']! as String,
+            createdAt: DateTime.parse(row['created_at']! as String).toLocal(),
+            status: row['status']! as String,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> refreshNotifications(String shopId) async {
+    final active = MerchantNotificationGenerator.generate(
+      products: await products(shopId),
+      customers: await customers(shopId),
+      suppliers: await suppliers(shopId),
+    );
+    final db = await _database;
+    await db.transaction((txn) async {
+      final retainedIds = active.map((item) => item.id).toSet();
+      for (final item in active) {
+        await txn.insert('notifications', {
+          'id': item.id,
+          'shop_id': shopId,
+          'type': item.type.name,
+          'target_id': item.targetId,
+          'target_name': item.targetName,
+          'created_at': item.createdAt.toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.update(
+          'notifications',
+          {'target_name': item.targetName},
+          where: 'id = ? AND shop_id = ?',
+          whereArgs: [item.id, shopId],
+        );
+      }
+      final rows = await txn.query(
+        'notifications',
+        columns: ['id'],
+        where: 'shop_id = ?',
+        whereArgs: [shopId],
+      );
+      for (final row in rows) {
+        final id = row['id']! as String;
+        if (!retainedIds.contains(id)) {
+          await txn.delete(
+            'notifications',
+            where: 'id = ? AND shop_id = ?',
+            whereArgs: [id, shopId],
+          );
+        }
+      }
+    });
+  }
+
+  @override
+  Future<List<MerchantNotification>> notifications(String shopId) async {
+    final db = await _database;
+    final rows = await db.query(
+      'notifications',
+      where: 'shop_id = ?',
+      whereArgs: [shopId],
+      orderBy: 'created_at DESC',
+    );
+    return rows
+        .map(
+          (row) => MerchantNotification(
+            id: row['id']! as String,
+            type: MerchantNotificationType.values.byName(
+              row['type']! as String,
+            ),
+            targetId: row['target_id']! as String,
+            targetName: row['target_name']! as String,
+            createdAt: DateTime.parse(row['created_at']! as String),
+            readAt: row['read_at'] == null
+                ? null
+                : DateTime.parse(row['read_at']! as String),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> markNotificationRead(
+    String shopId,
+    String notificationId,
+  ) async {
+    final db = await _database;
+    await db.update(
+      'notifications',
+      {'read_at': DateTime.now().toIso8601String()},
+      where: 'id = ? AND shop_id = ? AND read_at IS NULL',
+      whereArgs: [notificationId, shopId],
+    );
+  }
+
+  @override
+  Future<int> localStorageBytes(String shopId) async {
+    final db = await _database;
+    final pageCount = await db.rawQuery('PRAGMA page_count');
+    final pageSize = await db.rawQuery('PRAGMA page_size');
+    return (pageCount.first.values.first as num).toInt() *
+        (pageSize.first.values.first as num).toInt();
+  }
+
+  Future<String> _insertLedger(
+    Transaction txn,
+    String shopId,
+    String partyType,
+    String partyId,
+    String description,
+    int deltaPaisa,
+    DateTime occurredAt,
+  ) async {
+    final balance = await _balance(txn, shopId, partyType, partyId);
+    if (balance + deltaPaisa < 0) {
+      throw StateError('Ledger balance cannot be negative.');
+    }
+    final id = _newId();
+    await txn.insert('ledger_entries', {
+      'id': id,
+      'shop_id': shopId,
+      'party_type': partyType,
+      'party_id': partyId,
+      'description': description,
+      'delta_paisa': deltaPaisa,
+      'occurred_at': occurredAt.toIso8601String(),
+      'sync_status': 'PENDING',
+    });
+    return id;
+  }
+
+  Future<int> _balance(
+    Transaction txn,
+    String shopId,
+    String partyType,
+    String partyId,
+  ) async {
+    final rows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(delta_paisa), 0) balance FROM ledger_entries '
+      'WHERE shop_id = ? AND party_type = ? AND party_id = ?',
+      [shopId, partyType, partyId],
+    );
+    return rows.first['balance']! as int;
+  }
+
+  Future<double> _stock(
+    Transaction txn,
+    String shopId,
+    String productId,
+  ) async {
+    final rows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(quantity_change), 0) stock FROM inventory_movements '
+      'WHERE shop_id = ? AND product_id = ?',
+      [shopId, productId],
+    );
+    return (rows.first['stock']! as num).toDouble();
+  }
+
+  Future<String> _insertMovement(
+    Transaction txn,
+    String shopId,
+    String productId,
+    String? transactionId,
+    double quantityChange,
+    String reason,
+    String note,
+    DateTime occurredAt,
+  ) async {
+    final id = _newId();
+    await txn.insert('inventory_movements', {
+      'id': id,
+      'shop_id': shopId,
+      'product_id': productId,
+      'transaction_id': transactionId,
+      'quantity_change': quantityChange,
+      'reason': reason,
+      'note': note,
+      'occurred_at': occurredAt.toIso8601String(),
+    });
+    return id;
+  }
+
+  Future<void> _enqueue(
+    Transaction txn,
+    String shopId,
+    String opType,
+    String entityId,
+    Map<String, Object?> payload,
+  ) => _insertOperation(txn, shopId, opType, entityId, payload, DateTime.now());
+
+  static Future<void> _insertOperation(
+    DatabaseExecutor db,
+    String shopId,
+    String opType,
+    String entityId,
+    Map<String, Object?> payload,
+    DateTime createdAt,
+  ) => db.insert('sync_outbox', {
+    'op_id': newClientId(),
+    'shop_id': shopId,
+    'op_type': opType,
+    'entity_id': entityId,
+    'payload': jsonEncode(payload),
+    'created_at': _utc(createdAt),
+    'status': 'PENDING',
+  });
+
+  /// Server timestamps are UTC; local rows keep device-local time.
+  static String _utc(DateTime value) => value.toUtc().toIso8601String();
+
+  @override
+  Future<List<OutboxOperation>> pendingOperations(
+    String shopId, {
+    int limit = 100,
+  }) async {
+    final db = await _database;
+    final rows = await db.query(
+      'sync_outbox',
+      where: "shop_id = ? AND status = 'PENDING'",
+      whereArgs: [shopId],
+      orderBy: 'rowid ASC',
+      limit: limit,
+    );
+    return rows
+        .map(
+          (row) => OutboxOperation(
+            opId: row['op_id']! as String,
+            type: row['op_type']! as String,
+            payload: (jsonDecode(row['payload']! as String) as Map)
+                .cast<String, Object?>(),
+            createdAt: DateTime.parse(row['created_at']! as String),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> recordOutcomes(
+    String shopId,
+    List<OutboxOutcome> outcomes,
+  ) async {
+    final db = await _database;
+    await db.transaction((txn) async {
+      for (final outcome in outcomes) {
+        await txn.rawUpdate(
+          'UPDATE sync_outbox SET status = ?, last_error = ?, attempts = attempts + 1 '
+          'WHERE op_id = ? AND shop_id = ?',
+          [outcome.status, outcome.errorId, outcome.opId, shopId],
+        );
+        if (outcome.status != 'SYNCED') continue;
+        final rows = await txn.query(
+          'sync_outbox',
+          columns: ['op_type', 'entity_id'],
+          where: 'op_id = ?',
+          whereArgs: [outcome.opId],
+        );
+        if (rows.isEmpty) continue;
+        final table = switch (rows.first['op_type']) {
+          'transaction.create' => 'transactions',
+          'payment.create' => 'payments',
+          _ => null,
+        };
+        if (table != null) {
+          await txn.update(
+            table,
+            {'sync_status': 'SYNCED'},
+            where: 'id = ? AND shop_id = ?',
+            whereArgs: [rows.first['entity_id'], shopId],
+          );
+        }
+      }
+    });
+  }
+
+  @override
+  Future<bool> applySnapshot(
+    String shopId,
+    Map<String, dynamic> snapshot,
+  ) async {
+    final db = await _database;
+    // Server times are UTC; stored like local writes (local ISO) so ordering by text stays correct.
+    String local(Object? iso) =>
+        DateTime.parse(iso! as String).toLocal().toIso8601String();
+    List<Map<String, dynamic>> rows(String key) =>
+        (snapshot[key] as List? ?? const []).cast<Map<String, dynamic>>();
+    final since = local(snapshot['since']);
+    return db.transaction((txn) async {
+      final unsent = Sqflite.firstIntValue(
+        await txn.rawQuery(
+          "SELECT COUNT(*) FROM sync_outbox WHERE shop_id = ? AND status IN ('PENDING', 'FAILED')",
+          [shopId],
+        ),
+      );
+      if ((unsent ?? 0) > 0) return false;
+      for (final table in [
+        'customers',
+        'suppliers',
+        'products',
+        'transactions',
+        'transaction_items',
+        'inventory_movements',
+        'payments',
+        'ledger_entries',
+      ]) {
+        await txn.delete(table, where: 'shop_id = ?', whereArgs: [shopId]);
+      }
+      Future<void> put(String table, Map<String, Object?> values) => txn.insert(
+        table,
+        {'shop_id': shopId, ...values},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      for (final c in rows('customers')) {
+        await put('customers', {
+          'id': c['id'],
+          'name': c['name'],
+          'phone': c['phone'] ?? '',
+          'address': c['address'] ?? '',
+          'active': c['active'] == true ? 1 : 0,
+        });
+      }
+      for (final x in rows('suppliers')) {
+        await put('suppliers', {
+          'id': x['id'],
+          'name': x['name'],
+          'contact_person': x['contact_person'] ?? '',
+          'phone': x['phone'] ?? '',
+          'email': x['email'] ?? '',
+          'address': x['address'] ?? '',
+          'active': x['active'] == true ? 1 : 0,
+        });
+      }
+      for (final p in rows('products')) {
+        await put('products', {
+          'id': p['id'],
+          'name': p['name'],
+          'category': p['category'],
+          'unit': p['unit'],
+          'purchase_price_paisa': p['purchase_price_paisa'],
+          'selling_price_paisa': p['selling_price_paisa'],
+          'minimum_stock': p['minimum_stock'],
+          'active': p['active'] == true ? 1 : 0,
+          'created_at': local(p['created_at']),
+        });
+      }
+      // History before the window arrives folded into one opening row per party or product.
+      for (final b in rows('opening_balances')) {
+        await put('ledger_entries', {
+          'id': 'opening-${b['party_type']}-${b['party_id']}',
+          'party_type': b['party_type'],
+          'party_id': b['party_id'],
+          'description': 'Balance brought forward',
+          'delta_paisa': b['delta_paisa'],
+          'occurred_at': since,
+          'sync_status': 'SYNCED',
+        });
+      }
+      for (final b in rows('opening_stock')) {
+        await put('inventory_movements', {
+          'id': 'opening-${b['product_id']}',
+          'product_id': b['product_id'],
+          'quantity_change': b['quantity'],
+          'reason': 'Balance brought forward',
+          'occurred_at': since,
+        });
+      }
+      for (final e in rows('ledger_entries')) {
+        await put('ledger_entries', {
+          'id': e['id'],
+          'party_type': e['party_type'],
+          'party_id': e['party_id'],
+          'description': e['description'],
+          'delta_paisa': e['delta_paisa'],
+          'occurred_at': local(e['occurred_at']),
+          'sync_status': 'SYNCED',
+        });
+      }
+      for (final m in rows('inventory_movements')) {
+        await put('inventory_movements', {
+          'id': m['id'],
+          'product_id': m['product_id'],
+          'transaction_id': m['transaction_id'],
+          'quantity_change': m['quantity_change'],
+          'reason': m['reason'],
+          'note': m['note'] ?? '',
+          'occurred_at': local(m['occurred_at']),
+        });
+      }
+      for (final t in rows('transactions')) {
+        await put('transactions', {
+          'id': t['id'],
+          'kind': t['kind'],
+          'party_id': t['party_id'],
+          'party_name': t['party_name'],
+          'total_paisa': t['total_paisa'],
+          'paid_paisa': t['paid_paisa'],
+          'due_paisa': t['due_paisa'],
+          'occurred_at': local(t['occurred_at']),
+          'note': t['note'] ?? '',
+          'payment_method': t['payment_method'],
+          'sync_status': 'SYNCED',
+          'cancelled': t['cancelled'] == true ? 1 : 0,
+        });
+        for (final i in (t['items'] as List).cast<Map<String, dynamic>>()) {
+          await put('transaction_items', {
+            'id': i['id'],
+            'transaction_id': t['id'],
+            'product_id': i['product_id'],
+            'quantity': i['quantity'],
+            'unit_price_paisa': i['unit_price_paisa'],
+            'total_paisa': i['total_paisa'],
+          });
+        }
+      }
+      for (final p in rows('payments')) {
+        await put('payments', {
+          'id': p['id'],
+          'direction': p['direction'],
+          'party_id': p['party_id'],
+          'party_name': p['party_name'],
+          'amount_paisa': p['amount_paisa'],
+          'method': p['method'],
+          'reference': p['reference'] ?? '',
+          'note': p['note'] ?? '',
+          'occurred_at': local(p['occurred_at']),
+          'sync_status': 'SYNCED',
+        });
+      }
+      return true;
+    });
+  }
+
+  static Future<void> _createOutboxTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE sync_outbox (
+        op_id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, op_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_outbox_shop ON sync_outbox(shop_id, status)',
+    );
+  }
+
+  /// Schema v3: the v2 sync_queue kept one row per entity (later edits replaced earlier ones), so it
+  /// cannot be replayed. No data has ever been uploaded, so rebuild the outbox from all local records,
+  /// oldest first. The old sync_queue table is left untouched.
+  static Future<void> _rebuildOutbox(DatabaseExecutor db) async {
+    DateTime at(Object? value) => DateTime.parse(value! as String);
+    final events = <(DateTime, String, String, String, Map<String, Object?>)>[];
+    final firstStamp = DateTime.fromMillisecondsSinceEpoch(0);
+
+    for (final c in await db.query('customers')) {
+      final opening = await db.rawQuery(
+        "SELECT COALESCE(SUM(delta_paisa), 0) v FROM ledger_entries WHERE party_id = ? AND party_type = 'customer' AND description = 'Opening due'",
+        [c['id']],
+      );
+      // Inactive customers are created active and deactivated last, after their dues settle.
+      events.add((
+        firstStamp,
+        c['shop_id']! as String,
+        'customer.upsert',
+        c['id']! as String,
+        {
+          'id': c['id'],
+          'name': c['name'],
+          'phone': c['phone'],
+          'address': c['address'],
+          'active': true,
+          'opening_due_paisa': opening.first['v'],
+        },
+      ));
+      if (c['active'] != 1) {
+        events.add((
+          DateTime(9999),
+          c['shop_id']! as String,
+          'customer.set_active',
+          c['id']! as String,
+          {'id': c['id'], 'active': false},
+        ));
+      }
+    }
+    for (final s in await db.query('suppliers')) {
+      events.add((
+        firstStamp,
+        s['shop_id']! as String,
+        'supplier.upsert',
+        s['id']! as String,
+        {
+          'id': s['id'],
+          'name': s['name'],
+          'contact_person': s['contact_person'],
+          'phone': s['phone'],
+          'email': s['email'],
+          'address': s['address'],
+          'active': s['active'] == 1,
+        },
+      ));
+    }
+    for (final p in await db.query('products')) {
+      final opening = await db.rawQuery(
+        "SELECT COALESCE(SUM(quantity_change), 0) v FROM inventory_movements WHERE product_id = ? AND reason = 'Opening stock'",
+        [p['id']],
+      );
+      events.add((
+        at(p['created_at']),
+        p['shop_id']! as String,
+        'product.upsert',
+        p['id']! as String,
+        {
+          'id': p['id'],
+          'name': p['name'],
+          'category': p['category'],
+          'unit': p['unit'],
+          'purchase_price_paisa': p['purchase_price_paisa'],
+          'selling_price_paisa': p['selling_price_paisa'],
+          'minimum_stock': p['minimum_stock'],
+          'active': p['active'] == 1,
+          'opening_stock': opening.first['v'],
+        },
+      ));
+    }
+    for (final t in await db.query('transactions')) {
+      final items = await db.query(
+        'transaction_items',
+        where: 'transaction_id = ?',
+        whereArgs: [t['id']],
+      );
+      final kind = t['kind']! as String;
+      final note = t['note']! as String;
+      final cancelMark = note.indexOf(' | Cancelled: ');
+      final baseNote = cancelMark < 0 ? note : note.substring(0, cancelMark);
+      final category = kind == 'expense' ? baseNote.split(': ').first : '';
+      events.add((
+        at(t['occurred_at']),
+        t['shop_id']! as String,
+        'transaction.create',
+        t['id']! as String,
+        {
+          'id': t['id'],
+          'kind': kind,
+          'customer_id': kind == 'sale' ? t['party_id'] : null,
+          'supplier_id': kind == 'purchase' ? t['party_id'] : null,
+          'items': [
+            for (final i in items)
+              {
+                'product_id': i['product_id'],
+                'quantity': i['quantity'],
+                'unit_price_paisa': i['unit_price_paisa'],
+              },
+          ],
+          'paid_paisa': t['paid_paisa'],
+          'payment_method': t['payment_method'],
+          'expense_category': category,
+          'expense_amount_paisa': kind == 'expense' ? t['total_paisa'] : 0,
+          'note': kind == 'expense'
+              ? baseNote.substring(category.length).replaceFirst(': ', '')
+              : baseNote,
+          'occurred_at': _utc(at(t['occurred_at'])),
+        },
+      ));
+      if (t['cancelled'] == 1) {
+        final when = await db.rawQuery(
+          "SELECT MAX(occurred_at) v FROM inventory_movements WHERE transaction_id = ? AND reason LIKE 'Cancellation:%'",
+          [t['id']],
+        );
+        final cancelledAt = when.first['v'] == null
+            ? at(t['occurred_at']).add(const Duration(milliseconds: 1))
+            : at(when.first['v']);
+        events.add((
+          cancelledAt,
+          t['shop_id']! as String,
+          'transaction.cancel',
+          t['id']! as String,
+          {
+            'id': t['id'],
+            'reason': cancelMark < 0
+                ? 'Cancelled'
+                : note.substring(cancelMark + 14),
+          },
+        ));
+      }
+    }
+    for (final p in await db.query('payments')) {
+      events.add((
+        at(p['occurred_at']),
+        p['shop_id']! as String,
+        'payment.create',
+        p['id']! as String,
+        {
+          'id': p['id'],
+          'direction': p['direction'],
+          'party_id': p['party_id'],
+          'amount_paisa': p['amount_paisa'],
+          'method': p['method'],
+          'reference': p['reference'],
+          'note': p['note'],
+          'occurred_at': _utc(at(p['occurred_at'])),
+        },
+      ));
+    }
+    for (final m in await db.query(
+      'inventory_movements',
+      where: "transaction_id IS NULL AND reason <> 'Opening stock'",
+    )) {
+      events.add((
+        at(m['occurred_at']),
+        m['shop_id']! as String,
+        'stock.adjust',
+        m['product_id']! as String,
+        {
+          'id': m['id'],
+          'product_id': m['product_id'],
+          'quantity_change': m['quantity_change'],
+          'reason': m['reason'],
+          'note': m['note'],
+          'occurred_at': _utc(at(m['occurred_at'])),
+        },
+      ));
+    }
+    for (final l in await db.query(
+      'ledger_entries',
+      where: "description LIKE 'Adjustment: %'",
+    )) {
+      events.add((
+        at(l['occurred_at']),
+        l['shop_id']! as String,
+        'due.adjust',
+        l['party_id']! as String,
+        {
+          'id': l['id'],
+          'party_type': l['party_type'],
+          'party_id': l['party_id'],
+          'delta_paisa': l['delta_paisa'],
+          'reason': (l['description']! as String).substring(
+            'Adjustment: '.length,
+          ),
+          'occurred_at': _utc(at(l['occurred_at'])),
+        },
+      ));
+    }
+    // Stable sort keeps master data (same first timestamp) in insertion order.
+    final ordered = [for (var i = 0; i < events.length; i++) (i, events[i])]
+      ..sort((a, b) {
+        final byTime = a.$2.$1.compareTo(b.$2.$1);
+        return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
+      });
+    for (final (_, e) in ordered) {
+      await _insertOperation(db, e.$2, e.$3, e.$4, e.$5, DateTime.now());
+    }
+  }
+
+  void _validateDraft(TransactionDraft draft) {
+    if (!const {
+      'CASH',
+      'BANK',
+      'MOBILE_BANKING',
+      'OTHER',
+    }.contains(draft.paymentMethod)) {
+      throw ArgumentError('Choose a valid payment method.');
+    }
+    if (draft.kind == TransactionKind.expense) {
+      if (draft.items.isNotEmpty ||
+          draft.expenseAmountPaisa <= 0 ||
+          draft.expenseCategory.trim().isEmpty) {
+        throw ArgumentError(
+          'Expense requires a positive amount and category, not product items.',
+        );
+      }
+    } else if (draft.items.isEmpty ||
+        draft.items.any(
+          (item) => item.quantity <= 0 || item.unitPricePaisa < 0,
+        )) {
+      throw ArgumentError(
+        'A sale or purchase requires valid product quantities and prices.',
+      );
+    }
+    if (draft.paidPaisa < 0 || draft.paidPaisa > draft.totalPaisa) {
+      throw ArgumentError(
+        'Paid amount must be between zero and transaction total.',
+      );
+    }
+    if ((draft.kind == TransactionKind.expense && draft.duePaisa > 0) ||
+        (draft.kind == TransactionKind.sale &&
+            draft.duePaisa > 0 &&
+            draft.customerId == null) ||
+        (draft.kind == TransactionKind.purchase && draft.supplierId == null)) {
+      throw ArgumentError(
+        'Expenses must be paid in full; purchases require a supplier, and credit sales require a customer.',
+      );
+    }
+  }
+
+  String _newId() => newClientId();
+
+  Future<void> _createNotificationsTable(DatabaseExecutor db) => db.execute('''
+    CREATE TABLE notifications (
+      id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, type TEXT NOT NULL,
+      target_id TEXT NOT NULL, target_name TEXT NOT NULL,
+      created_at TEXT NOT NULL, read_at TEXT
+    )
+  ''');
+}

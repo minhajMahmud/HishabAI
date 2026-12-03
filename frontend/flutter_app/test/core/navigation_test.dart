@@ -1,0 +1,158 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/core/routing/home_shell.dart';
+import 'package:hishab_ai/core/routing/role_navigation.dart';
+import 'package:hishab_ai/features/shop_profile/domain/entities/shop_member.dart';
+import 'package:hishab_ai/core/theme/app_theme.dart';
+import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_merchant_operations_repository.dart';
+
+const en = AppStrings.en;
+
+Future<void> pumpShell(
+  WidgetTester tester,
+  AppRole role,
+  Size size, {
+  Set<String> permissions = const {...ShopPermission.all},
+}) async {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(),
+      locale: const Locale('en'),
+      supportedLocales: AppStrings.supportedLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: HomeShell(
+        shopId: 'shop-1',
+        shopName: 'Rahim Store',
+        openingCashPaisa: 0,
+        operations: MerchantOperationsController(
+          FakeMerchantOperationsRepository(),
+        )..permissions = permissions,
+        onReauthenticate: (_) async => null,
+        role: role,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('role configuration follows the approved portal mapping', () {
+    expect(
+      RoleNavigation.sectionsFor(AppRole.shopOwner),
+      contains(AppSection.dashboard),
+    );
+    final worker = RoleNavigation.sectionsFor(AppRole.worker);
+    expect(worker.first, AppSection.workerHome);
+    expect(worker, isNot(contains(AppSection.dashboard)));
+    expect(worker, isNot(contains(AppSection.voice)));
+    const everything = {...ShopPermission.all};
+    // Owner-only even when a worker holds every permission.
+    for (final ownerOnly in [
+      MenuEntry.finance,
+      MenuEntry.insights,
+      MenuEntry.cashFlowForecast,
+      MenuEntry.shopProfile,
+      MenuEntry.dataAndBackup,
+      MenuEntry.workers,
+    ]) {
+      expect(
+        RoleNavigation.canOpen(AppRole.worker, ownerOnly, everything),
+        isFalse,
+        reason: '$ownerOnly',
+      );
+      expect(RoleNavigation.canOpen(AppRole.shopOwner, ownerOnly), isTrue);
+    }
+    // Granted per worker.
+    for (final (entry, needs) in [
+      (MenuEntry.reports, {ShopPermission.reports}),
+      (MenuEntry.notifications, {ShopPermission.notifications}),
+      (
+        MenuEntry.scanInvoice,
+        {ShopPermission.invoices, ShopPermission.purchases},
+      ),
+    ]) {
+      expect(RoleNavigation.canOpen(AppRole.worker, entry), isFalse);
+      expect(RoleNavigation.canOpen(AppRole.worker, entry, needs), isTrue);
+    }
+    expect(RoleNavigation.sectionsFor(AppRole.admin), isEmpty);
+    expect(RoleNavigation.sectionsFor(AppRole.customer), [
+      AppSection.customerHome,
+      AppSection.purchases,
+      AppSection.customerLedger,
+      AppSection.profile,
+    ]);
+    expect(RoleNavigation.menuFor(AppRole.customer), isEmpty);
+  });
+
+  testWidgets('phone: owner gets bottom navigation with five destinations', (
+    tester,
+  ) async {
+    await pumpShell(tester, AppRole.shopOwner, const Size(390, 844));
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+  });
+
+  testWidgets(
+    'tablet and desktop: navigation rail, extended on large screens',
+    (tester) async {
+      await pumpShell(tester, AppRole.shopOwner, const Size(1000, 800));
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
+        isFalse,
+      );
+
+      await pumpShell(tester, AppRole.shopOwner, const Size(1400, 900));
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
+        isTrue,
+      );
+      expect(
+        find.text('Rahim Store'),
+        findsWidgets,
+      ); // brand header in the sidebar
+    },
+  );
+
+  testWidgets('worker portal hides owner-only and ungranted areas', (
+    tester,
+  ) async {
+    await pumpShell(
+      tester,
+      AppRole.worker,
+      const Size(390, 844),
+      permissions: {...ShopPermission.defaults},
+    );
+    // Operations home, transactions, khata, inventory, more; no owner dashboard or voice tab.
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    expect(find.text(en.finance), findsNothing);
+    expect(find.text(en.voice), findsNothing);
+    await tester.tap(find.text(en.more).last);
+    await tester.pumpAndSettle();
+    expect(find.text(en.suppliers), findsOneWidget);
+    expect(find.text(en.settings), findsOneWidget);
+    for (final hidden in [
+      en.finance,
+      en.reports,
+      en.insights,
+      en.scanInvoice,
+      en.shopProfile,
+    ]) {
+      expect(find.text(hidden), findsNothing, reason: hidden);
+    }
+  });
+
+  testWidgets('owner shell never renders the customer portal', (tester) async {
+    await pumpShell(tester, AppRole.customer, const Size(390, 844));
+    expect(find.text(en.portalNotAvailable), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+}

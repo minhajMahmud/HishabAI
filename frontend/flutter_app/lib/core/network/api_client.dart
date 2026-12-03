@@ -1,0 +1,170 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show File;
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+/// Backend base URL, set at build time: `flutter run --dart-define=API_BASE_URL=https://api.example.com`.
+/// Empty means no backend: the app keeps its local mock/demo implementations.
+const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+/// Error from the backend (SRS error ID) or from the network (ERR-SYNC-002).
+class ApiException implements Exception {
+  const ApiException(this.errorId, this.statusCode);
+
+  final String errorId;
+  final int statusCode;
+
+  @override
+  String toString() => 'ApiException($errorId, $statusCode)';
+}
+
+/// JSON-over-HTTPS client on `package:http`, so it works in the browser as well as on devices (ADR-011). Holds the session tokens in memory only:
+/// a restart requires a new login until secure storage is added.
+class ApiClient {
+  ApiClient(String baseUrl, {http.Client? httpClient})
+    : _base = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
+      _http = httpClient ?? http.Client();
+
+  final Uri _base;
+  final http.Client _http;
+  String? _accessToken;
+  String? _refreshToken;
+
+  /// Called when the server ends the session (logout elsewhere, inactivity, password reset).
+  void Function()? onSessionExpired;
+
+  bool get hasSession => _accessToken != null;
+
+  void setSession(Map<String, dynamic> session) {
+    _accessToken = session['access_token'] as String?;
+    _refreshToken = session['refresh_token'] as String?;
+  }
+
+  void clearSession() => _accessToken = _refreshToken = null;
+
+  Future<dynamic> get(String path, {Map<String, String>? query}) =>
+      _send('GET', path, query: query);
+
+  Future<dynamic> post(String path, [Object? body, Duration? timeout]) =>
+      _send('POST', path, body: body, timeout: timeout);
+
+  Future<dynamic> put(String path, Object? body) =>
+      _send('PUT', path, body: body);
+
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+
+  Future<dynamic> patch(String path, Object? body) =>
+      _send('PATCH', path, body: body);
+
+  /// Multipart upload of one file field (invoice images, audio).
+  Future<dynamic> upload(
+    String path,
+    String field,
+    File file,
+    String contentType, {
+    Duration timeout = const Duration(minutes: 4),
+  }) async {
+    final boundary = 'hishab-${DateTime.now().microsecondsSinceEpoch}';
+    final name = file.uri.pathSegments.last.replaceAll('"', '');
+    final body = BytesBuilder()
+      ..add(utf8.encode('--$boundary\r\n'))
+      ..add(
+        utf8.encode(
+          'Content-Disposition: form-data; name="$field"; filename="$name"\r\n',
+        ),
+      )
+      ..add(utf8.encode('Content-Type: $contentType\r\n\r\n'))
+      ..add(await file.readAsBytes())
+      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+    return _send(
+      'POST',
+      path,
+      rawBody: body.takeBytes(),
+      contentType: 'multipart/form-data; boundary=$boundary',
+      timeout: timeout,
+    );
+  }
+
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Object? body,
+    List<int>? rawBody,
+    String contentType = 'application/json',
+    Map<String, String>? query,
+    Duration? timeout,
+    bool retry = true,
+  }) async {
+    final uri = _base
+        .resolve('api/v1${path.startsWith('/') ? path : '/$path'}')
+        .replace(queryParameters: query);
+    late final int status;
+    late final String text;
+    try {
+      final request = http.Request(method, uri)
+        ..headers['accept'] = 'application/json';
+      if (_accessToken != null) {
+        request.headers['authorization'] = 'Bearer $_accessToken';
+      }
+      final bytes =
+          rawBody ?? (body == null ? null : utf8.encode(jsonEncode(body)));
+      if (bytes != null) {
+        request.headers['content-type'] = contentType;
+        request.bodyBytes = bytes;
+      }
+      final response = await http.Response.fromStream(
+        await _http.send(request),
+      ).timeout(timeout ?? const Duration(seconds: 30));
+      status = response.statusCode;
+      text = utf8.decode(response.bodyBytes);
+    } on http.ClientException {
+      // Covers offline, DNS, TLS and CORS failures on every platform.
+      throw const ApiException('ERR-SYNC-002', 0);
+    } on TimeoutException {
+      throw const ApiException('ERR-SYNC-002', 0);
+    }
+    final decoded = text.isEmpty ? null : jsonDecode(text);
+    if (status < 400) return decoded;
+    final errorId = decoded is Map && decoded['error'] is Map
+        ? decoded['error']['id'] as String? ?? 'ERR-SEC-005'
+        : 'ERR-SEC-005';
+    if (status == 401 &&
+        errorId == 'ERR-SEC-001' &&
+        !path.startsWith('/auth/')) {
+      if (retry && await _refresh()) {
+        return _send(
+          method,
+          path,
+          body: body,
+          rawBody: rawBody,
+          contentType: contentType,
+          query: query,
+          timeout: timeout,
+          retry: false,
+        );
+      }
+      clearSession();
+      onSessionExpired?.call();
+    }
+    throw ApiException(errorId, status);
+  }
+
+  Future<bool> _refresh() async {
+    final token = _refreshToken;
+    if (token == null) return false;
+    try {
+      final session = await _send(
+        'POST',
+        '/auth/refresh',
+        body: {'refresh_token': token},
+        retry: false,
+      );
+      setSession((session as Map).cast<String, dynamic>());
+      return true;
+    } on ApiException {
+      return false;
+    }
+  }
+}

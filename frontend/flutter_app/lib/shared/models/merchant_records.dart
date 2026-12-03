@@ -1,0 +1,261 @@
+enum TransactionKind { sale, purchase, expense }
+
+enum PaymentDirection { customerReceipt, supplierPayment }
+
+class Customer {
+  const Customer({
+    this.id = '',
+    required this.name,
+    this.phone = '',
+    this.address = '',
+    this.duePaisa = 0,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String address;
+  final int duePaisa;
+  final bool isActive;
+}
+
+class Supplier {
+  const Supplier({
+    this.id = '',
+    required this.name,
+    this.contactPerson = '',
+    this.phone = '',
+    this.email = '',
+    this.address = '',
+    this.outstandingPaisa = 0,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String name;
+  final String contactPerson;
+  final String phone;
+  final String email;
+  final String address;
+  final int outstandingPaisa;
+  final bool isActive;
+}
+
+class Product {
+  const Product({
+    this.id = '',
+    required this.name,
+    required this.category,
+    required this.unit,
+    required this.purchasePricePaisa,
+    required this.sellingPricePaisa,
+    required this.minimumStock,
+    this.stock = 0,
+    this.isActive = true,
+    this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final String unit;
+  final int purchasePricePaisa;
+  final int sellingPricePaisa;
+  final double minimumStock;
+  final double stock;
+  final bool isActive;
+  final DateTime? createdAt;
+}
+
+class ProductPriceChange {
+  const ProductPriceChange({
+    required this.purchasePricePaisa,
+    required this.sellingPricePaisa,
+    required this.effectiveAt,
+  });
+
+  final int purchasePricePaisa;
+  final int sellingPricePaisa;
+  final DateTime effectiveAt;
+}
+
+class InventoryMovement {
+  const InventoryMovement({
+    required this.quantityChange,
+    required this.reason,
+    required this.note,
+    required this.occurredAt,
+  });
+
+  final double quantityChange;
+  final String reason;
+  final String note;
+  final DateTime occurredAt;
+}
+
+class TransactionItemDraft {
+  const TransactionItemDraft({
+    required this.productId,
+    required this.quantity,
+    required this.unitPricePaisa,
+    this.sellingPricePaisa,
+  });
+
+  final String productId;
+  final double quantity;
+  final int unitPricePaisa;
+  final int? sellingPricePaisa;
+
+  int get totalPaisa => (quantity * unitPricePaisa).round();
+}
+
+class TransactionDraft {
+  const TransactionDraft({
+    required this.kind,
+    required this.items,
+    required this.paidPaisa,
+    this.paymentMethod = 'CASH',
+    this.clientId = '',
+    this.customerId,
+    this.supplierId,
+    this.expenseCategory = '',
+    this.expenseAmountPaisa = 0,
+    this.note = '',
+    this.occurredAt,
+  });
+
+  final TransactionKind kind;
+  final List<TransactionItemDraft> items;
+  final int paidPaisa;
+  final String paymentMethod;
+  final String clientId;
+  final String? customerId;
+  final String? supplierId;
+  final String expenseCategory;
+  final int expenseAmountPaisa;
+  final String note;
+  final DateTime? occurredAt;
+
+  int get totalPaisa => kind == TransactionKind.expense
+      ? expenseAmountPaisa
+      : items.fold(0, (total, item) => total + item.totalPaisa);
+  int get duePaisa => totalPaisa - paidPaisa;
+}
+
+class TransactionRecord {
+  const TransactionRecord({
+    required this.id,
+    required this.kind,
+    required this.totalPaisa,
+    required this.paidPaisa,
+    required this.duePaisa,
+    required this.occurredAt,
+    required this.syncStatus,
+    required this.items,
+    this.paymentMethod = 'CASH',
+    this.partyId,
+    this.partyName,
+    this.note = '',
+    this.isCancelled = false,
+  });
+
+  final String id;
+  final TransactionKind kind;
+  final int totalPaisa;
+  final int paidPaisa;
+  final int duePaisa;
+  final DateTime occurredAt;
+  final String syncStatus;
+  final List<TransactionItemDraft> items;
+  final String paymentMethod;
+  final String? partyId;
+  final String? partyName;
+  final String note;
+  final bool isCancelled;
+}
+
+class PaymentRecord {
+  const PaymentRecord({
+    required this.id,
+    required this.direction,
+    required this.partyId,
+    required this.partyName,
+    required this.amountPaisa,
+    required this.method,
+    required this.occurredAt,
+    required this.syncStatus,
+    this.reference = '',
+    this.note = '',
+  });
+
+  final String id;
+  final PaymentDirection direction;
+  final String partyId;
+  final String partyName;
+  final int amountPaisa;
+  final String method;
+  final DateTime occurredAt;
+  final String syncStatus;
+  final String reference;
+  final String note;
+}
+
+class LedgerEntry {
+  const LedgerEntry({
+    required this.id,
+    required this.description,
+    required this.deltaPaisa,
+    required this.balancePaisa,
+    required this.occurredAt,
+    required this.syncStatus,
+  });
+
+  final String id;
+  final String description;
+  final int deltaPaisa;
+  final int balancePaisa;
+  final DateTime occurredAt;
+  final String syncStatus;
+}
+
+class PendingSyncItem {
+  const PendingSyncItem({
+    required this.id,
+    required this.entityType,
+    required this.createdAt,
+    required this.status,
+  });
+
+  final String id;
+  final String entityType;
+  final DateTime createdAt;
+  final String status;
+}
+
+enum MerchantNotificationType {
+  lowStock,
+  customerDue,
+  supplierOutstanding,
+  businessAlert,
+}
+
+class MerchantNotification {
+  const MerchantNotification({
+    required this.id,
+    required this.type,
+    required this.targetId,
+    required this.targetName,
+    required this.createdAt,
+    this.readAt,
+  });
+
+  final String id;
+  final MerchantNotificationType type;
+  final String targetId;
+  final String targetName;
+  final DateTime createdAt;
+  final DateTime? readAt;
+
+  bool get isRead => readAt != null;
+}

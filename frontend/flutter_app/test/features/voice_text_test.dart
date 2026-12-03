@@ -1,0 +1,205 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/features/transactions/data/datasources/voice_transaction_data_source.dart';
+import 'package:hishab_ai/features/transactions/data/models/voice_transaction_response.dart';
+import 'package:hishab_ai/features/transactions/data/services/voice_recorder.dart';
+import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
+import 'package:hishab_ai/features/transactions/presentation/screens/voice_review_screen.dart';
+import 'package:hishab_ai/features/transactions/presentation/screens/voice_transaction_screen.dart';
+import 'package:hishab_ai/shared/models/merchant_records.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_merchant_operations_repository.dart';
+
+const en = AppStrings.en;
+
+/// Server-backed source double: records the text it was asked to parse.
+class _ServerVoice implements VoiceTransactionDataSource {
+  String? parsed;
+  String? transcribedPath;
+  bool fileExistedAtUpload = false;
+
+  @override
+  Future<VoiceTransactionResponse> transcribe(String audioPath) async {
+    transcribedPath = audioPath;
+    fileExistedAtUpload = File(audioPath).existsSync();
+    return parseText('spoken sale');
+  }
+
+  @override
+  bool get isDemo => false;
+
+  @override
+  Future<VoiceTransactionResponse> processSample({required bool isBangla}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<VoiceTransactionResponse> parseText(String text) async {
+    parsed = text;
+    return VoiceTransactionResponse(
+      transcript: text,
+      audioClear: true,
+      confidence: 0.9,
+      kind: TransactionKind.sale,
+      customerName: 'Rahim',
+    );
+  }
+}
+
+/// Microphone double: writes a small file on start so the upload/cleanup path is real.
+class _FakeMic implements VoiceRecorder {
+  _FakeMic({this.allowed = true});
+
+  final bool allowed;
+  String? path;
+
+  @override
+  Future<bool> hasPermission() async => allowed;
+
+  @override
+  Future<void> start(String path) async {
+    this.path = path;
+    File(path).writeAsBytesSync([0, 1, 2]);
+  }
+
+  @override
+  Future<String?> stop() async => path;
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Stream<double> levels() => Stream.value(0.5);
+
+  @override
+  Future<void> dispose() async {}
+}
+
+Future<void> pumpVoice(
+  WidgetTester tester,
+  VoiceTransactionDataSource source, {
+  VoiceRecorder? mic,
+}) async {
+  tester.view
+    ..physicalSize = const Size(800, 2400)
+    ..devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  final operations = MerchantOperationsController(
+    FakeMerchantOperationsRepository(),
+  );
+  await operations.load('shop-1');
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('en'),
+      home: VoiceTransactionScreen(
+        operations: operations,
+        dataSource: source,
+        recorder: mic,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('VoiceDraftOut maps to an unsaved draft with missing fields', () {
+    final draft = voiceDraftFromJson({
+      'status': 'requires_clarification',
+      'processing_id': 'p1',
+      'transcription': 'Rahim 2 kg rice',
+      'transcription_confidence': null,
+      'extraction_confidence': 0.55,
+      'extracted_data': {
+        'kind': 'sale',
+        'customer': {'id': 'c1', 'name': 'Rahim', 'matched': true},
+        'product': null,
+        'quantity': 2,
+        'unit': 'kg',
+        'unit_price_paisa': null,
+        'total_paisa': null,
+        'paid_paisa': 0,
+        'due_paisa': null,
+      },
+      'validation': {
+        'is_valid': false,
+        'requires_clarification': true,
+        'missing_fields': ['product', 'unit_price'],
+        'warnings': [],
+        'error_ids': ['ERR-VOICE-005'],
+      },
+    });
+    expect(draft.kind, TransactionKind.sale);
+    expect(draft.customerName, 'Rahim');
+    expect(draft.productName, isNull);
+    expect(draft.quantity, 2.0);
+    expect(draft.paidPaisa, 0);
+    expect(draft.confidence, 0.55);
+    expect(draft.missingFields, ['product', 'unit_price']);
+  });
+
+  testWidgets(
+    'typed text goes to the parser and opens the review, no fake recording',
+    (tester) async {
+      final source = _ServerVoice();
+      await pumpVoice(tester, source);
+      expect(find.text(en.startDemoRecording), findsNothing);
+
+      await tester.tap(find.text(en.makeDraft));
+      await tester.pump();
+      expect(find.text(en.typeTransactionRequired), findsOneWidget);
+      expect(source.parsed, isNull);
+
+      await tester.enterText(find.byType(TextField), 'Sold rice to Rahim');
+      await tester.tap(find.text(en.makeDraft));
+      await tester.pumpAndSettle();
+      expect(source.parsed, 'Sold rice to Rahim');
+      expect(find.byType(VoiceReviewScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets('offline demo cannot parse text and says so', (tester) async {
+    await pumpVoice(tester, const DemoVoiceTransactionDataSource());
+    expect(find.text(en.startDemoRecording), findsWidgets);
+    await tester.enterText(find.byType(TextField), 'Sold rice');
+    await tester.tap(find.text(en.makeDraft));
+    await tester.pumpAndSettle();
+    expect(find.byType(VoiceReviewScreen), findsNothing);
+    expect(find.text(en.error('ERR-SYNC-002')), findsOneWidget);
+  });
+
+  testWidgets(
+    'live recording uploads the audio, opens the draft and deletes the file',
+    (tester) async {
+      final source = _ServerVoice();
+      final mic = _FakeMic();
+      await pumpVoice(tester, source, mic: mic);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text(en.startRecording));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(find.text(en.recordingInProgress), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, en.stopRecording));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      expect(source.transcribedPath, mic.path);
+      expect(source.fileExistedAtUpload, isTrue);
+      expect(find.byType(VoiceReviewScreen), findsOneWidget);
+      expect(File(mic.path!).existsSync(), isFalse);
+    },
+  );
+
+  testWidgets('denied microphone explains how to continue', (tester) async {
+    await pumpVoice(tester, _ServerVoice(), mic: _FakeMic(allowed: false));
+    await tester.tap(find.text(en.startRecording));
+    await tester.pumpAndSettle();
+    expect(find.text(en.micPermissionDenied), findsOneWidget);
+    expect(find.text(en.recordingInProgress), findsNothing);
+  });
+}

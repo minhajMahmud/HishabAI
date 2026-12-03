@@ -1,0 +1,106 @@
+import 'dart:io';
+
+import '../../../../core/network/api_client.dart';
+import '../../../../shared/models/merchant_records.dart';
+import '../models/voice_transaction_response.dart';
+
+abstract interface class VoiceTransactionDataSource {
+  /// True for the offline demo: it has a canned sample but cannot parse real text.
+  bool get isDemo;
+
+  Future<VoiceTransactionResponse> processSample({required bool isBangla});
+
+  /// Parses a typed sentence into an unsaved draft (FR-TRANS-01); the user still confirms it.
+  Future<VoiceTransactionResponse> parseText(String text);
+
+  /// Transcribes a recorded audio file and parses it into an unsaved draft.
+  Future<VoiceTransactionResponse> transcribe(String audioPath);
+}
+
+class DemoVoiceTransactionDataSource implements VoiceTransactionDataSource {
+  const DemoVoiceTransactionDataSource();
+
+  @override
+  bool get isDemo => true;
+
+  @override
+  Future<VoiceTransactionResponse> processSample({
+    required bool isBangla,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    return VoiceTransactionResponse(
+      transcript: isBangla
+          ? 'রহিমকে ২ কেজি চাল ১৫০ টাকা দরে দিলাম। ১০০ টাকা দিয়েছে।'
+          : 'Sold 2 kg of rice to Rahim at ৳150 per kg; received ৳100.',
+      audioClear: true,
+      confidence: 0.92,
+      kind: TransactionKind.sale,
+      customerName: 'Rahim',
+      productName: 'Rice',
+      quantity: 2,
+      unitPricePaisa: 15000,
+      paidPaisa: 10000,
+    );
+  }
+
+  /// No parser without the server: fail with "no connection" instead of inventing a draft.
+  @override
+  Future<VoiceTransactionResponse> parseText(String text) async =>
+      throw const ApiException('ERR-SYNC-002', 0);
+
+  @override
+  Future<VoiceTransactionResponse> transcribe(String audioPath) async =>
+      throw const ApiException('ERR-SYNC-002', 0);
+}
+
+/// Backend parser: POST /voice/parse returns a draft that is never saved by the server.
+class ApiVoiceTransactionDataSource implements VoiceTransactionDataSource {
+  ApiVoiceTransactionDataSource(this._client);
+
+  final ApiClient _client;
+
+  @override
+  bool get isDemo => false;
+
+  /// The canned sample exists only in the demo; the live screen records instead.
+  @override
+  Future<VoiceTransactionResponse> processSample({required bool isBangla}) =>
+      throw UnsupportedError('demo only');
+
+  @override
+  Future<VoiceTransactionResponse> parseText(String text) async =>
+      voiceDraftFromJson(
+        ((await _client.post('/voice/parse', {'text': text})) as Map)
+            .cast<String, dynamic>(),
+      );
+
+  @override
+  Future<VoiceTransactionResponse> transcribe(String audioPath) async =>
+      voiceDraftFromJson(
+        ((await _client.upload(
+          '/voice/transcriptions',
+          'audio',
+          File(audioPath),
+          'audio/mp4',
+        )) as Map).cast<String, dynamic>(),
+      );
+}
+
+/// Maps VoiceDraftOut (backend/app/schemas/ai.py) to the review screen's model.
+VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
+  final data = (json['extracted_data'] as Map).cast<String, dynamic>();
+  final validation = (json['validation'] as Map).cast<String, dynamic>();
+  String? name(Object? match) => (match as Map?)?['name'] as String?;
+  return VoiceTransactionResponse(
+    transcript: json['transcription'] as String,
+    audioClear: true,
+    confidence: (json['extraction_confidence'] as num).toDouble(),
+    kind: TransactionKind.values.asNameMap()[data['kind']],
+    customerName: name(data['customer']),
+    productName: name(data['product']),
+    quantity: (data['quantity'] as num?)?.toDouble(),
+    unitPricePaisa: data['unit_price_paisa'] as int?,
+    paidPaisa: data['paid_paisa'] as int?,
+    missingFields: (validation['missing_fields'] as List).cast<String>(),
+  );
+}

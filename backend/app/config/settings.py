@@ -1,0 +1,44 @@
+"""Runtime configuration from environment variables / backend/.env. No secrets have defaults."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: str = "development"
+    database_url: str = "postgresql+psycopg://hishab:change_me@localhost:5432/hishabai"
+    jwt_secret: str = ""
+    jwt_expire_minutes: int = 60
+    refresh_expire_days: int = 30
+    # NFR-04.4 / AMB-17: inactivity limit before re-authentication.
+    session_idle_minutes: int = 30
+    password_reset_minutes: int = 15
+    cors_origins: list[str] = []
+    # Day boundaries for reports and dashboards (Bangladesh).
+    shop_timezone: str = "Asia/Dhaka"
+
+    upload_dir: Path = Path("uploads")
+    max_invoice_bytes: int = 10 * 1024 * 1024
+    max_audio_bytes: int = 15 * 1024 * 1024
+
+    # Local AI models (ADR-009). Whisper weights download on first use.
+    whisper_model: str = "small"
+    whisper_device: str = "auto"
+    tesseract_cmd: str = "tesseract"
+    ai_timeout_seconds: int = 180
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    def validate_secrets(self) -> None:
+        if len(self.jwt_secret) < 32 or self.jwt_secret == "change_me":
+            raise RuntimeError("JWT_SECRET must be set to a random value of at least 32 characters.")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

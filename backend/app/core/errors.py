@@ -1,0 +1,173 @@
+"""Uniform error responses: {"error": {"id", "message", "details"?}}. IDs follow the SRS error matrix;
+ERR-API-* and ERR-PHONE-* IDs cover cases the SRS does not define."""
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+log = logging.getLogger("hishabai")
+
+MESSAGES = {
+    "ERR-AUTH-001": "Please enter your name.",
+    "ERR-AUTH-002": "Please enter a valid name.",
+    "ERR-AUTH-003": "Please enter your mobile number.",
+    "ERR-AUTH-004": "Please enter a valid 11-digit Bangladesh mobile number.",
+    "ERR-AUTH-005": "This mobile number is already registered.",
+    "ERR-AUTH-006": "Please enter a valid email address.",
+    "ERR-AUTH-007": "This email address is already registered.",
+    "ERR-AUTH-008": "Please enter your password.",
+    "ERR-AUTH-009": "Password must contain at least 8 characters.",
+    "ERR-AUTH-010": "Password must be 8-128 characters and contain uppercase, lowercase, number and special characters.",
+    "ERR-AUTH-012": "Incorrect mobile/email or password.",
+    "ERR-AUTH-014": "No account is associated with this mobile number or email.",
+    "ERR-AUTH-015": "The password reset request is invalid or has expired.",
+    "ERR-SHOP-001": "Please enter your shop name.",
+    "ERR-SHOP-002": "Please enter a valid shop name.",
+    "ERR-SHOP-003": "Shop name cannot exceed 100 characters.",
+    "ERR-SHOP-004": "Please enter the owner's name.",
+    "ERR-SHOP-005": "Please enter a valid mobile number.",
+    "ERR-SHOP-006": "Please enter a valid email address.",
+    "ERR-SHOP-007": "Please enter the shop address.",
+    "ERR-SHOP-008": "Shop address cannot exceed 255 characters.",
+    "ERR-SHOP-009": "Please select a business type.",
+    "ERR-SHOP-012": "Please enter a valid opening time.",
+    "ERR-SHOP-013": "Please enter a valid closing time.",
+    "ERR-SHOP-014": "Closing time must be later than opening time.",
+    "ERR-SHOP-015": "Shop description cannot exceed 500 characters.",
+    "ERR-SHOP-404": "No shop profile exists for this account.",
+    "ERR-SHOP-409": "This account already has a shop.",
+    "ERR-SHOP-403": "This shop is suspended. Please contact HishabAI support.",
+    "ERR-MEMBER-001": "This mobile number belongs to an account that cannot be added as a worker.",
+    "ERR-MEMBER-002": "This worker already works in a shop.",
+    "ERR-MEMBER-003": "Please enter the worker's name.",
+    "ERR-MEMBER-005": "Unknown worker permission.",
+    "ERR-MEMBER-006": "This worker has not accepted the invitation yet.",
+    "ERR-MEMBER-007": "This worker has recorded entries in your shop. Turn their access off instead of removing them.",
+    "ERR-MEMBER-404": "This worker is not part of your shop.",
+    "ERR-INVITE-001": "The invitation code is invalid or has expired. Ask the shop owner for a new code.",
+    "ERR-ADMIN-001": "Administrator accounts cannot be changed here.",
+    "ERR-ADMIN-002": "Please enter a reason.",
+    "ERR-ADMIN-404": "The account or shop could not be found.",
+    "ERR-CUST-001": "Please enter the customer name.",
+    "ERR-CUST-002": "Please enter a valid customer name.",
+    "ERR-CUST-003": "Please enter a valid mobile number.",
+    "ERR-CUST-004": "This mobile number is already associated with another customer.",
+    "ERR-CUST-005": "Customer address cannot exceed 500 characters.",
+    "ERR-CUST-007": "Due amount cannot be negative.",
+    "ERR-CUST-008": "Please enter a customer name or mobile number.",
+    "ERR-CUST-010": "The selected customer does not exist.",
+    "ERR-CUST-011": "This customer cannot be deactivated while an outstanding due exists.",
+    "ERR-SUP-001": "Please enter the supplier name.",
+    "ERR-SUP-002": "Please enter a valid supplier name.",
+    "ERR-SUP-003": "Please enter a valid mobile number.",
+    "ERR-SUP-004": "Please enter a valid email address.",
+    "ERR-SUP-005": "Supplier address cannot exceed 500 characters.",
+    "ERR-SUP-006": "A supplier with this information already exists.",
+    "ERR-SUP-007": "The selected supplier does not exist.",
+    "ERR-INV-001": "Please enter the product name.",
+    "ERR-INV-002": "Please enter a valid product name.",
+    "ERR-INV-003": "A product with this name already exists.",
+    "ERR-INV-004": "Please select or enter a product category.",
+    "ERR-INV-005": "Please select a product unit.",
+    "ERR-INV-007": "Purchase price cannot be negative.",
+    "ERR-INV-009": "Selling price must be greater than 0.",
+    "ERR-INV-011": "Minimum stock level cannot be negative.",
+    "ERR-INV-013": "Please enter a valid adjustment quantity.",
+    "ERR-INV-014": "Please provide a reason for the stock adjustment.",
+    "ERR-INV-015": "Stock quantity cannot become negative.",
+    "ERR-INV-016": "The selected product does not exist.",
+    "ERR-TRANS-001": "Please select a transaction type.",
+    "ERR-TRANS-002": "Please select a product.",
+    "ERR-TRANS-003": "The selected product does not exist.",
+    "ERR-TRANS-004": "Please select a customer.",
+    "ERR-TRANS-005": "The selected customer does not exist.",
+    "ERR-TRANS-008": "Quantity must be greater than 0.",
+    "ERR-TRANS-009": "Please enter a valid unit price.",
+    "ERR-TRANS-010": "Please enter a valid transaction amount.",
+    "ERR-TRANS-011": "Please enter a valid paid amount.",
+    "ERR-TRANS-012": "Paid amount cannot exceed the total transaction amount.",
+    "ERR-TRANS-014": "Please enter a valid transaction date.",
+    "ERR-TRANS-015": "Please complete all required transaction information.",
+    "ERR-TRANS-017": "The selected transaction could not be found.",
+    "ERR-TRANS-018": "This transaction cannot be modified or cancelled.",
+    "ERR-TRANS-019": "Insufficient stock is available for this sale.",
+    "ERR-TRANS-020": "This transaction has already been recorded.",
+    "ERR-PAY-001": "Please select a customer.",
+    "ERR-PAY-002": "Please select a supplier.",
+    "ERR-PAY-005": "Payment amount must be greater than 0.",
+    "ERR-PAY-006": "Payment cannot exceed the customer's outstanding due.",
+    "ERR-PAY-007": "Payment cannot exceed the supplier's outstanding balance.",
+    "ERR-PAY-008": "Please enter a valid payment date.",
+    "ERR-PAY-009": "Please select a payment method.",
+    "ERR-PAY-010": "Please enter a valid adjustment amount.",
+    "ERR-PAY-011": "Please provide a reason for the due adjustment.",
+    "ERR-PAY-013": "This payment has already been recorded.",
+    "ERR-REPORT-001": "Please select a start date.",
+    "ERR-REPORT-002": "Please select an end date.",
+    "ERR-REPORT-003": "The end date must be on or after the start date.",
+    "ERR-FIN-004": "There is not enough data to estimate cash flow.",
+    "ERR-VOICE-001": "No audio was received. Please try again.",
+    "ERR-VOICE-002": "The speech was unclear. Please say it again.",
+    "ERR-VOICE-003": "Voice processing is unavailable. Enter the transaction manually.",
+    "ERR-VOICE-004": "The transaction draft could not be prepared. Please try again.",
+    "ERR-OCR-001": "Please select an invoice image.",
+    "ERR-OCR-002": "Choose a JPG, JPEG, PNG, or WEBP image.",
+    "ERR-OCR-003": "The image must not exceed 10 MB.",
+    "ERR-OCR-004": "The invoice could not be read. Enter the details manually.",
+    "ERR-OCR-005": "Invoice processing is unavailable.",
+    "ERR-OCR-012": "Invoice rejected; no data was saved.",
+    "ERR-AI-002": "There is not enough data for insights.",
+    "ERR-AI-003": "The insights service is unavailable.",
+    "ERR-NOTIF-404": "The notification could not be found.",
+    "ERR-SYNC-004": "The stored transaction data is invalid and cannot be synchronized.",
+    "ERR-SYNC-006": "The server rejected the transaction because the data is invalid.",
+    "ERR-SEC-001": "Your session has expired. Please log in again.",
+    "ERR-SEC-002": "You are not authorized to perform this action.",
+    "ERR-SEC-004": "You cannot access this record.",
+    "ERR-SEC-005": "The data could not be saved. Please try again.",
+    "ERR-PHONE-001": "Verify your mobile number to see your shop records.",
+    "ERR-PHONE-002": "The verification code is invalid or has expired.",
+    "ERR-API-404": "The requested resource was not found.",
+    "ERR-API-413": "The request is too large.",
+    "ERR-API-422": "The request data is invalid.",
+    "ERR-API-429": "Too many attempts. Please wait and try again.",
+}
+
+
+class AppError(Exception):
+    def __init__(self, error_id: str, status: int = 400, details: object | None = None):
+        super().__init__(error_id)
+        self.error_id = error_id
+        self.status = status
+        self.details = details
+
+
+def error_body(error_id: str, details: object | None = None) -> dict:
+    body = {"id": error_id, "message": MESSAGES.get(error_id, error_id)}
+    if details is not None:
+        body["details"] = details
+    return {"error": body}
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AppError)
+    async def _app_error(_: Request, exc: AppError) -> JSONResponse:
+        return JSONResponse(error_body(exc.error_id, exc.details), status_code=exc.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+        details = [{"field": ".".join(str(p) for p in e["loc"][1:]), "problem": e["msg"]} for e in exc.errors()]
+        return JSONResponse(error_body("ERR-API-422", details), status_code=422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        error_id = {404: "ERR-API-404", 405: "ERR-API-404", 413: "ERR-API-413"}.get(exc.status_code, "ERR-API-422")
+        return JSONResponse(error_body(error_id), status_code=exc.status_code)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
+        # Never leak internals to the client; the stack trace stays in the server log.
+        log.exception("Unhandled error", exc_info=exc)
+        return JSONResponse(error_body("ERR-SEC-005"), status_code=500)
