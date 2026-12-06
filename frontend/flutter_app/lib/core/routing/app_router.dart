@@ -27,7 +27,6 @@ import 'role_navigation.dart';
 import '../../features/customer_portal/data/repositories/customer_portal_repository.dart';
 import '../../features/customer_portal/presentation/providers/customer_portal_controller.dart';
 import '../../features/customer_portal/presentation/screens/customer_shell.dart';
-import '../../features/customer_portal/presentation/screens/phone_verification_screen.dart';
 
 /// Composition root for navigation: the gate (home) plus the named-route table with guards.
 class AppRouter {
@@ -92,7 +91,7 @@ class AppRouter {
         );
       }
       if (user.role == AppRole.customer) {
-        if (!user.phoneVerified) return PhoneVerificationScreen(auth: auth);
+        // shortcut: phone verification gate off until SMS delivery exists; restore PhoneVerificationScreen then.
         return CustomerShell(
           key: ValueKey(user.id),
           user: user,

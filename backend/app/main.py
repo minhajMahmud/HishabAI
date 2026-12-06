@@ -1,5 +1,10 @@
 """HishabAI FastAPI entry point. Routers live in app/api/ and are included here."""
 import logging
+import sys
+from pathlib import Path
+
+# ai_services/ sits at the repo root; without this the server needs PYTHONPATH=.:.. to start.
+sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

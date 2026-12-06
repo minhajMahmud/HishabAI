@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Anchored to backend/ so the server finds .env whatever directory it is started from.
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
 
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://hishab:change_me@localhost:5432/hishabai"
