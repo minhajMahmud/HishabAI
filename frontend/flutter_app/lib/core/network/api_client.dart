@@ -66,17 +66,37 @@ class ApiClient {
     String contentType, {
     Duration timeout = const Duration(minutes: 4),
   }) async {
-    final boundary = 'hishab-${DateTime.now().microsecondsSinceEpoch}';
     final name = file.uri.pathSegments.last.replaceAll('"', '');
+    return uploadBytes(
+      path,
+      field,
+      await file.readAsBytes(),
+      name,
+      contentType,
+      timeout: timeout,
+    );
+  }
+
+  /// Platform-safe multipart upload from raw bytes (works on Web, Mobile, and Desktop).
+  Future<dynamic> uploadBytes(
+    String path,
+    String field,
+    List<int> fileBytes,
+    String filename,
+    String contentType, {
+    Duration timeout = const Duration(minutes: 4),
+  }) async {
+    final boundary = 'hishab-${DateTime.now().microsecondsSinceEpoch}';
+    final safeName = filename.replaceAll('"', '');
     final body = BytesBuilder()
       ..add(utf8.encode('--$boundary\r\n'))
       ..add(
         utf8.encode(
-          'Content-Disposition: form-data; name="$field"; filename="$name"\r\n',
+          'Content-Disposition: form-data; name="$field"; filename="$safeName"\r\n',
         ),
       )
       ..add(utf8.encode('Content-Type: $contentType\r\n\r\n'))
-      ..add(await file.readAsBytes())
+      ..add(fileBytes)
       ..add(utf8.encode('\r\n--$boundary--\r\n'));
     return _send(
       'POST',

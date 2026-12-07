@@ -10,6 +10,7 @@ import '../../../transactions/domain/usecases/transaction_calculator.dart';
 import '../providers/merchant_operations_controller.dart';
 import 'manual_transaction_screen.dart';
 import 'transaction_confirmation_screen.dart';
+import '../../data/datasources/voice_transaction_data_source.dart';
 import '../../data/models/voice_transaction_response.dart';
 
 /// SCR-AI-02 — FR-TRANS-01, FR-TRANS-06, RA-05. Review remains separate from transaction confirmation.
@@ -18,16 +19,21 @@ class VoiceReviewScreen extends StatefulWidget {
     super.key,
     required this.operations,
     required this.response,
+    this.dataSource,
   });
 
   final MerchantOperationsController operations;
   final VoiceTransactionResponse response;
+  final VoiceTransactionDataSource? dataSource;
 
   @override
   State<VoiceReviewScreen> createState() => _VoiceReviewScreenState();
 }
 
 class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
+  late final TextEditingController _transcript = TextEditingController(
+    text: widget.response.transcript,
+  );
   late final TextEditingController _quantity = TextEditingController(
     text: widget.response.quantity?.toString() ?? '',
   );
@@ -41,17 +47,23 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         ? ''
         : (widget.response.paidPaisa! / 100).toStringAsFixed(2),
   );
+  late String _rawKind =
+      widget.response.rawKind ?? (widget.response.kind?.name ?? 'sale');
   late TransactionKind _kind = widget.response.kind ?? TransactionKind.sale;
+  late double _confidence = widget.response.confidence;
   late String? _customerId = _findCustomerId(widget.response.customerName);
   late String? _supplierId = _findSupplierId(widget.response.customerName);
   late String? _productId = _findProductId(widget.response.productName);
   String _paymentMethod = 'CASH';
   bool _lowConfidenceReviewed = false;
+  bool _reverifying = false;
+  bool _savingDirect = false;
   // Stable per review so a retried save cannot create a second record.
   final _clientId = newClientId();
 
   @override
   void dispose() {
+    _transcript.dispose();
     _quantity.dispose();
     _unitPrice.dispose();
     _paid.dispose();
@@ -77,36 +89,51 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         ? null
         : (quantity * unitPrice).round();
     final due = total == null || paid == null ? null : total - paid;
-    final isPurchase = _kind == TransactionKind.purchase;
+    final isPaymentCmd =
+        _rawKind == 'customer_payment' || _rawKind == 'supplier_payment';
+    final isStockCmd = _rawKind == 'stock_adjust';
+    final isPurchase =
+        _rawKind == 'purchase' || _rawKind == 'supplier_payment';
     final selectedPartyId = isPurchase ? _supplierId : _customerId;
     final hasParty =
         selectedPartyId != null &&
         (isPurchase
             ? suppliers.any((item) => item.id == selectedPartyId)
             : customers.any((item) => item.id == selectedPartyId));
-    final needsParty = isPurchase || (due != null && due > 0);
-    final validAmounts =
-        quantity != null &&
-        quantity > 0 &&
-        unitPrice != null &&
-        unitPrice > 0 &&
-        paid != null &&
-        total != null &&
-        paid >= 0 &&
-        paid <= total;
-    final lowConfidence = widget.response.confidence < 0.7;
+    final needsParty =
+        isPurchase || isPaymentCmd || (due != null && due > 0);
+    final validAmounts = isPaymentCmd
+        ? (paid != null && paid > 0)
+        : isStockCmd
+            ? (quantity != null && quantity > 0)
+            : (quantity != null &&
+                quantity > 0 &&
+                unitPrice != null &&
+                unitPrice > 0 &&
+                paid != null &&
+                total != null &&
+                paid >= 0 &&
+                paid <= total);
+    final lowConfidence = _confidence < 0.7;
+    final needsProduct = !isPaymentCmd && _rawKind != 'expense';
     final canContinue =
         validAmounts &&
-        _productId != null &&
-        products.any((item) => item.id == _productId) &&
+        (!needsProduct ||
+            (_productId != null &&
+                products.any((item) => item.id == _productId))) &&
         (!needsParty || hasParty) &&
         (!lowConfidence || _lowConfidenceReviewed);
-    final missing = _missingField(s, quantity, unitPrice, paid);
-    final unknownProduct = _productId == null;
+    final missing = isPaymentCmd || isStockCmd
+        ? null
+        : _missingField(s, quantity, unitPrice, paid);
+    final unknownProduct = needsProduct && _productId == null;
     final unknownCustomer =
         !isPurchase &&
+        !isStockCmd &&
         (_customerId == null &&
-            (widget.response.customerName != null || (due != null && due > 0)));
+            (widget.response.customerName != null ||
+                isPaymentCmd ||
+                (due != null && due > 0)));
 
     return Scaffold(
       appBar: AppBar(title: Text(s.voiceReview)),
@@ -119,15 +146,42 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             actions: [const SizedBox.shrink()],
           ),
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.format_quote),
-              title: Text(s.transcript),
-              subtitle: Text(widget.response.transcript),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.transcript,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: _transcript,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (widget.dataSource != null && !widget.dataSource!.isDemo)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _reverifying ? null : _reverifyTranscript,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: Text(
+                          s.isBn ? 'পুনরায় যাচাই করুন' : 'Re-verify text',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           ListTile(
             title: Text(s.confidence),
-            trailing: Text('${(widget.response.confidence * 100).round()}%'),
+            trailing: Text('${(_confidence * 100).round()}%'),
           ),
           if (missing != null)
             _warning(context, '${s.clarifyMissing} $missing', 'ERR-VOICE-005'),
@@ -145,84 +199,135 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             _warning(context, s.unknownProduct, 'ERR-VOICE-007'),
           if (unknownCustomer)
             _warning(context, s.unknownCustomer, 'ERR-VOICE-008'),
-          DropdownButtonFormField<TransactionKind>(
-            initialValue: _kind,
+          DropdownButtonFormField<String>(
+            initialValue: _rawKind,
             decoration: InputDecoration(labelText: s.transactionType),
             items: [
+              DropdownMenuItem(value: 'sale', child: Text(s.sale)),
+              DropdownMenuItem(value: 'purchase', child: Text(s.purchase)),
               DropdownMenuItem(
-                value: TransactionKind.sale,
-                child: Text(s.sale),
+                value: 'customer_payment',
+                child: Text(s.isBn ? 'কাস্টমার বাকি আদায়' : 'Customer Payment'),
               ),
               DropdownMenuItem(
-                value: TransactionKind.purchase,
-                child: Text(s.purchase),
+                value: 'supplier_payment',
+                child: Text(s.isBn ? 'সাপ্লায়ার পরিশোধ' : 'Supplier Payment'),
+              ),
+              DropdownMenuItem(
+                value: 'stock_adjust',
+                child: Text(s.isBn ? 'স্টক নষ্ট/আপডেট' : 'Stock Adjustment'),
               ),
             ],
             onChanged: (value) => setState(() {
-              _kind = value ?? TransactionKind.sale;
+              _rawKind = value ?? 'sale';
+              _kind = _rawKind == 'purchase'
+                  ? TransactionKind.purchase
+                  : TransactionKind.sale;
               _customerId = _findCustomerId(widget.response.customerName);
               _supplierId = _findSupplierId(widget.response.customerName);
             }),
           ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _productId,
-            decoration: InputDecoration(labelText: s.productName),
-            items: [
-              for (final product in products)
-                DropdownMenuItem(value: product.id, child: Text(product.name)),
+          if (needsProduct) ...[
+            DropdownButtonFormField<String>(
+              initialValue: _productId,
+              decoration: InputDecoration(
+                labelText: s.productName,
+                helperText: _productId == null &&
+                        (widget.response.productName ?? '').isNotEmpty
+                    ? 'Voice: ${widget.response.productName}'
+                    : null,
+              ),
+              items: [
+                for (final product in products)
+                  DropdownMenuItem(value: product.id, child: Text(product.name)),
+              ],
+              onChanged: (value) => setState(() => _productId = value),
+            ),
+            if (_productId == null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _quickAddProductDialog,
+                  icon: const Icon(Icons.add_box_outlined, size: 18),
+                  label: Text(
+                    s.isBn ? '+ নতুন পণ্য যোগ করুন' : '+ Add new product',
+                  ),
+                ),
+              ),
+          ],
+          if (!isStockCmd)
+            if (isPurchase)
+              DropdownButtonFormField<String>(
+                initialValue: _supplierId,
+                decoration: InputDecoration(labelText: s.supplier),
+                items: [
+                  for (final supplier in suppliers)
+                    DropdownMenuItem(
+                      value: supplier.id,
+                      child: Text(supplier.name),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _supplierId = value),
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                initialValue: _customerId,
+                decoration: InputDecoration(
+                  labelText: s.customer,
+                  helperText: _customerId == null &&
+                          (widget.response.customerName ?? '').isNotEmpty
+                      ? 'Voice: ${widget.response.customerName}'
+                      : null,
+                ),
+                items: [
+                  for (final customer in customers)
+                    DropdownMenuItem(
+                      value: customer.id,
+                      child: Text(customer.name),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _customerId = value),
+              ),
+              if (_customerId == null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _quickAddCustomerDialog,
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: Text(
+                      s.isBn ? '+ নতুন গ্রাহক যোগ করুন' : '+ Add new customer',
+                    ),
+                  ),
+                ),
             ],
-            onChanged: (value) => setState(() => _productId = value),
-          ),
-          if (isPurchase)
-            DropdownButtonFormField<String>(
-              initialValue: _supplierId,
-              decoration: InputDecoration(labelText: s.supplier),
-              items: [
-                for (final supplier in suppliers)
-                  DropdownMenuItem(
-                    value: supplier.id,
-                    child: Text(supplier.name),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _supplierId = value),
-            )
-          else
-            DropdownButtonFormField<String>(
-              initialValue: _customerId,
-              decoration: InputDecoration(labelText: s.customer),
-              items: [
-                for (final customer in customers)
-                  DropdownMenuItem(
-                    value: customer.id,
-                    child: Text(customer.name),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _customerId = value),
+          if (!isPaymentCmd)
+            TextFormField(
+              controller: _quantity,
+              decoration: InputDecoration(labelText: s.quantity),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
             ),
-          TextFormField(
-            controller: _quantity,
-            decoration: InputDecoration(labelText: s.quantity),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-          ),
-          TextFormField(
-            controller: _unitPrice,
-            decoration: InputDecoration(
-              labelText: isPurchase ? s.purchasePrice : s.sellingPrice,
+          if (!isPaymentCmd && !isStockCmd) ...[
+            TextFormField(
+              controller: _unitPrice,
+              decoration: InputDecoration(
+                labelText: isPurchase ? s.purchasePrice : s.sellingPrice,
+              ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
             ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-          ),
-          if (total != null)
-            ListTile(title: Text(s.total), trailing: MoneyText(total)),
-          TextFormField(
-            controller: _paid,
-            decoration: InputDecoration(labelText: s.paid),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-          ),
-          if (due != null && due >= 0)
+            if (total != null)
+              ListTile(title: Text(s.total), trailing: MoneyText(total)),
+          ],
+          if (!isStockCmd)
+            TextFormField(
+              controller: _paid,
+              decoration: InputDecoration(labelText: s.paid),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+            ),
+          if (!isPaymentCmd && !isStockCmd && due != null && due >= 0)
             ListTile(title: Text(s.due), trailing: MoneyText(due)),
           DropdownButtonFormField<String>(
             initialValue: _paymentMethod,
@@ -241,8 +346,15 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
           ),
           const SizedBox(height: 16),
           AppButton(
-            label: s.continueLabel,
-            onPressed: canContinue ? () => _continueToConfirmation() : null,
+            label: (isPaymentCmd || isStockCmd)
+                ? s.save
+                : s.continueLabel,
+            busy: _savingDirect,
+            onPressed: (canContinue && !_savingDirect)
+                ? () => (isPaymentCmd || isStockCmd)
+                    ? _saveDirectOperation()
+                    : _continueToConfirmation()
+                : null,
           ),
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -302,36 +414,204 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   }
 
   String? _findCustomerId(String? name) {
-    if (name == null) return null;
-    return widget.operations.customers
-        .where(
-          (item) =>
-              item.isActive && item.name.toLowerCase() == name.toLowerCase(),
-        )
-        .firstOrNull
-        ?.id;
+    if (name == null || name.trim().isEmpty) return null;
+    final target = name.trim().toLowerCase();
+    final active = widget.operations.customers.where((item) => item.isActive);
+    return active
+            .where((item) => item.name.toLowerCase() == target)
+            .firstOrNull
+            ?.id ??
+        active
+            .where((item) {
+              final n = item.name.toLowerCase();
+              return target.contains(n) || n.contains(target);
+            })
+            .firstOrNull
+            ?.id;
   }
 
   String? _findSupplierId(String? name) {
-    if (name == null) return null;
-    return widget.operations.suppliers
-        .where(
-          (item) =>
-              item.isActive && item.name.toLowerCase() == name.toLowerCase(),
-        )
-        .firstOrNull
-        ?.id;
+    if (name == null || name.trim().isEmpty) return null;
+    final target = name.trim().toLowerCase();
+    final active = widget.operations.suppliers.where((item) => item.isActive);
+    return active
+            .where((item) => item.name.toLowerCase() == target)
+            .firstOrNull
+            ?.id ??
+        active
+            .where((item) {
+              final n = item.name.toLowerCase();
+              return target.contains(n) || n.contains(target);
+            })
+            .firstOrNull
+            ?.id;
   }
 
   String? _findProductId(String? name) {
-    if (name == null) return null;
-    return widget.operations.products
-        .where(
-          (item) =>
-              item.isActive && item.name.toLowerCase() == name.toLowerCase(),
-        )
-        .firstOrNull
-        ?.id;
+    if (name == null || name.trim().isEmpty) return null;
+    final target = name.trim().toLowerCase();
+    final active = widget.operations.products.where((item) => item.isActive);
+    return active
+            .where((item) => item.name.toLowerCase() == target)
+            .firstOrNull
+            ?.id ??
+        active
+            .where((item) {
+              final n = item.name.toLowerCase();
+              return target.contains(n) || n.contains(target);
+            })
+            .firstOrNull
+            ?.id;
+  }
+
+  Future<void> _quickAddProductDialog() async {
+    final s = AppStrings.of(context);
+    final nameCtrl = TextEditingController(
+      text: widget.response.productName ?? '',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.isBn ? 'নতুন পণ্য যোগ করুন' : 'Add Product'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          decoration: InputDecoration(labelText: s.productName),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, nameCtrl.text.trim()),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (name == null || name.isEmpty) return;
+    final price = parseMoneyPaisa(_unitPrice.text) ?? 0;
+    final stored = await widget.operations.saveProduct(
+      Product(
+        id: newClientId(),
+        name: name,
+        category: 'General',
+        unit: 'kg',
+        purchasePricePaisa: price,
+        sellingPricePaisa: price > 0 ? price : 100,
+        minimumStock: 0,
+      ),
+    );
+    if (mounted) setState(() => _productId = stored.id);
+  }
+
+  Future<void> _quickAddCustomerDialog() async {
+    final s = AppStrings.of(context);
+    final nameCtrl = TextEditingController(
+      text: widget.response.customerName ?? '',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.isBn ? 'নতুন গ্রাহক যোগ করুন' : 'Add Customer'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          decoration: InputDecoration(labelText: s.customer),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, nameCtrl.text.trim()),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (name == null || name.isEmpty) return;
+    final stored = await widget.operations.saveCustomer(
+      Customer(id: newClientId(), name: name),
+    );
+    if (mounted) setState(() => _customerId = stored.id);
+  }
+
+  Future<void> _reverifyTranscript() async {
+    final text = _transcript.text.trim();
+    if (text.isEmpty || widget.dataSource == null) return;
+    setState(() => _reverifying = true);
+    try {
+      final parsed = await widget.dataSource!.parseText(text);
+      if (!mounted) return;
+      setState(() {
+        _rawKind = parsed.rawKind ?? (parsed.kind?.name ?? 'sale');
+        _kind = parsed.kind ?? TransactionKind.sale;
+        _confidence = parsed.confidence;
+        _lowConfidenceReviewed = false;
+        _customerId = _findCustomerId(parsed.customerName);
+        _supplierId = _findSupplierId(parsed.customerName);
+        _productId = _findProductId(parsed.productName);
+        _quantity.text = parsed.quantity?.toString() ?? '';
+        _unitPrice.text = parsed.unitPricePaisa == null
+            ? ''
+            : (parsed.unitPricePaisa! / 100).toStringAsFixed(2);
+        _paid.text = parsed.paidPaisa == null
+            ? ''
+            : (parsed.paidPaisa! / 100).toStringAsFixed(2);
+      });
+    } finally {
+      if (mounted) setState(() => _reverifying = false);
+    }
+  }
+
+  Future<void> _saveDirectOperation() async {
+    setState(() => _savingDirect = true);
+    try {
+      if (_rawKind == 'customer_payment' || _rawKind == 'supplier_payment') {
+        final direction = _rawKind == 'supplier_payment'
+            ? PaymentDirection.supplierPayment
+            : PaymentDirection.customerReceipt;
+        final partyId = _rawKind == 'supplier_payment'
+            ? _supplierId!
+            : _customerId!;
+        final amount = parseMoneyPaisa(_paid.text)!;
+        await widget.operations.recordPayment(
+          direction: direction,
+          partyId: partyId,
+          amountPaisa: amount,
+          method: _paymentMethod,
+          reference: '',
+          note: _transcript.text.trim(),
+        );
+      } else if (_rawKind == 'stock_adjust') {
+        final product = widget.operations.products
+            .firstWhere((p) => p.id == _productId);
+        final delta = parseQuantity(_quantity.text)!;
+        final nextStock = (product.stock - delta).clamp(0.0, double.infinity);
+        await widget.operations.adjustStock(
+          product.id,
+          actualStock: nextStock,
+          reason: 'wastage',
+          note: _transcript.text.trim(),
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.of(context).isBn ? 'সংরক্ষিত হয়েছে' : 'Saved',
+          ),
+        ),
+      );
+      Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _savingDirect = false);
+    }
   }
 
   void _continueToConfirmation() {

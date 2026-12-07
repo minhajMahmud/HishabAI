@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../../../../core/network/api_client.dart';
 import '../models/invoice_extraction.dart';
@@ -17,28 +18,42 @@ class ApiInvoiceOcrDataSource implements InvoiceOcrDataSource {
   @override
   Future<InvoiceExtraction> loadDemonstration({
     required String imagePath,
+    Uint8List? imageBytes,
+    String? filename,
   }) async {
-    final extension = imagePath.split('.').last.toLowerCase();
+    final name = filename ?? imagePath.split(RegExp(r'[/\\]')).last;
+    final extension = name.split('.').last.toLowerCase();
     final type = switch (extension) {
       'png' => 'image/png',
       'webp' => 'image/webp',
       _ => 'image/jpeg',
     };
-    final m = (await _client.upload(
-      '/invoices',
-      'image',
-      File(imagePath),
-      type,
-    ) as Map).cast<String, dynamic>();
-    final date = m['invoice_date'] as String?;
+    final m = (imageBytes != null
+            ? await _client.uploadBytes(
+                '/invoices',
+                'image',
+                imageBytes,
+                name.isEmpty ? 'invoice.jpg' : name,
+                type,
+              )
+            : await _client.upload(
+                '/invoices',
+                'image',
+                File(imagePath),
+                type,
+              ))
+        as Map;
+    final data = m.cast<String, dynamic>();
+    final date = data['invoice_date'] as String?;
     return InvoiceExtraction(
-      supplierName: m['supplier_name'] as String,
-      invoiceNumber: m['invoice_number'] as String,
+      supplierName: data['supplier_name'] as String,
+      invoiceNumber: data['invoice_number'] as String,
       invoiceDate: date == null ? null : DateTime.parse(date),
-      confidence: (m['confidence'] as num?)?.toDouble() ?? 0,
+      confidence: (data['confidence'] as num?)?.toDouble() ?? 0,
       imagePath: imagePath,
       lines: [
-        for (final line in (m['lines'] as List).cast<Map<String, dynamic>>())
+        for (final line
+            in (data['lines'] as List).cast<Map<String, dynamic>>())
           InvoiceExtractionLine(
             productName: line['product_name'] as String,
             quantity: (line['quantity'] as num).toDouble(),

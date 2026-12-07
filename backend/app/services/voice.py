@@ -12,11 +12,11 @@ from ai_services.transcription.whisper import TranscriptionUnavailable, transcri
 from app.config.settings import Settings
 from app.core.errors import AppError
 from app.integrations import ai
-from app.models import Customer, Product
+from app.models import Customer, Product, Supplier
 from app.schemas.ai import MatchOut, VoiceDraftOut, VoiceExtraction, VoiceValidation
 from app.services.context import Ctx
 
-MIN_TRANSCRIPT_CONFIDENCE = 0.45
+MIN_TRANSCRIPT_CONFIDENCE = 0.15
 MIN_EXTRACTION_CONFIDENCE = 1.0  # every required field must be present before confirmation
 
 
@@ -29,9 +29,12 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
                                                                            Customer.active.is_(True)))]
     products = [(p.id, p.name) for p in db.scalars(select(Product).where(Product.shop_id == ctx.shop_id,
                                                                          Product.active.is_(True)))]
+    suppliers = [(s.id, s.name) for s in db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop_id,
+                                                                           Supplier.active.is_(True)))]
     digest = hashlib.sha256(text.encode()).hexdigest()
-    parsed = ai.run(db, shop_id=ctx.shop_id, kind="voice_parse", model_name="rule-parser-v1", input_ref=digest,
-                    work=lambda: parse(text, customers, products), timeout=10, unavailable_error="ERR-VOICE-004")
+    parsed = ai.run(db, shop_id=ctx.shop_id, kind="voice_parse", model_name="ollama-qwen2.5+rules", input_ref=digest,
+                    work=lambda: parse(text, customers, products, suppliers), timeout=20,
+                    unavailable_error="ERR-VOICE-004")
     errors = []
     if parsed["missing_fields"]:
         errors.append("ERR-VOICE-005")

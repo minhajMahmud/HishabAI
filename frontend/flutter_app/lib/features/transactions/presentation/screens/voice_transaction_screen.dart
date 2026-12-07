@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/widgets/responsive.dart';
@@ -244,10 +245,15 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
                 for (final sample in s.isBn
                     ? const [
                         'রহিমকে ২ কেজি চাল ১৫০ টাকায় বিক্রি',
+                        '১ কেজি চাল কিনছে ৬০ টাকা দিয়ে',
+                        'করিম ৫০০ টাকা জমা দিছে',
+                        'ঢাকা ট্রেডার্সকে ১০০০ টাকা পরিশোধ করলাম',
+                        '৫ কেজি চাল নষ্ট হয়েছে',
                         'বিদ্যুৎ বিল ৫০০ টাকা',
                       ]
                     : const [
                         'Sold 2 kg rice to Rahim for 150 taka',
+                        'Karim 500 taka joma dise',
                         'Electricity bill 500 taka',
                       ])
                   Padding(
@@ -330,8 +336,9 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
         if (mounted) setState(() => _micDenied = true);
         return;
       }
-      final path =
-          '${Directory.systemTemp.path}/hishab_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      final path = kIsWeb
+          ? ''
+          : '${Directory.systemTemp.path}/hishab_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
       await _mic.start(path);
       _levels = _mic.levels().listen((level) {
         if (mounted) setState(() => _level = level);
@@ -372,9 +379,11 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
       try {
         return await widget.dataSource.transcribe(path);
       } finally {
-        // Audio is only needed for the upload; delete it before the draft opens.
-        final file = File(path);
-        if (file.existsSync()) file.deleteSync();
+        // Audio is only needed for the upload; delete it before the draft opens (native only).
+        if (!kIsWeb) {
+          final file = File(path);
+          if (file.existsSync()) file.deleteSync();
+        }
       }
     });
   }
@@ -417,6 +426,7 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
           builder: (_) => VoiceReviewScreen(
             operations: widget.operations,
             response: result,
+            dataSource: widget.dataSource,
           ),
         ),
       );
