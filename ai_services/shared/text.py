@@ -47,7 +47,7 @@ def name_variants(token: str) -> set[str]:
 def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
     """Return (id, name, score) of the candidate whose name best matches a word window, or None."""
     best = None
-    expanded = [name_variants(w) for w in words]
+    expanded = [name_variants(normalize(w)) for w in words]
     for cid, name in candidates:
         target = normalize(name).split()
         if not target:

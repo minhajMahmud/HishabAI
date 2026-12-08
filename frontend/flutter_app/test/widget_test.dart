@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/app.dart';
@@ -1101,6 +1102,8 @@ class _FixedInvoiceOcrDataSource implements InvoiceOcrDataSource {
   @override
   Future<InvoiceExtraction> loadDemonstration({
     required String imagePath,
+    Uint8List? imageBytes,
+    String? filename,
   }) async => extraction;
 }
 
