@@ -3,14 +3,15 @@ import hashlib
 import os
 from datetime import date
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_services.ocr.tesseract import OcrUnavailable, extract_fields, read_lines
+from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm, read_lines
 from app.config.settings import Settings
 from app.core.errors import AppError
 from app.core.time import utcnow
 from app.integrations import ai
-from app.models import InvoiceRecord, Transaction
+from app.models import InvoiceRecord, Product, Supplier, Transaction
 from app.models.common import new_id
 from app.schemas.ai import InvoiceConfirmIn, InvoiceLineOut, InvoiceOut
 from app.services import transactions
@@ -71,9 +72,15 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
     db.add(record)
     db.flush()
 
+    products = [(p.id, p.name) for p in db.scalars(select(Product).where(Product.shop_id == ctx.shop_id,
+                                                                         Product.active.is_(True)))]
+    suppliers = [(s.id, s.name) for s in db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop_id,
+                                                                           Supplier.active.is_(True)))]
+
     def work() -> dict:
         lines, confidence = read_lines(str(path), settings.tesseract_cmd, settings.ai_timeout_seconds)
-        return {**extract_fields(lines), "confidence": confidence, "raw_lines": lines[:200]}
+        return {**extract_fields_with_llm(lines, products=products, suppliers=suppliers),
+                "confidence": confidence, "raw_lines": lines[:200]}
 
     try:
         result = ai.run(db, shop_id=ctx.shop_id, kind="ocr", model_name="tesseract-5/ben+eng", input_ref=record.sha256,
@@ -84,7 +91,7 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
         return record
     record.extraction = result
     record.confidence = result["confidence"]
-    if not result["lines"] and not result["invoice_number"]:
+    if not result.get("raw_lines") and not result["lines"] and not result["invoice_number"]:
         record.status, record.error_id = "FAILED", "ERR-OCR-004"
     else:
         record.status = "EXTRACTED"

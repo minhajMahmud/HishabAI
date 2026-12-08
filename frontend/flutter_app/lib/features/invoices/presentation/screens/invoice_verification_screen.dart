@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
@@ -39,6 +40,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
   late final List<_InvoiceLineFields> _lines = [
     for (final line in widget.extraction.lines)
       _InvoiceLineFields(
+        ocrName: line.productName,
         quantity: line.quantity.toString(),
         purchasePrice: (line.purchasePricePaisa / 100).toStringAsFixed(2),
         sellingPrice: '',
@@ -84,15 +86,25 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           if (widget.extraction.imagePath != null)
             Card(
               clipBehavior: Clip.antiAlias,
-              child: Image.file(
-                File(widget.extraction.imagePath!),
-                height: 220,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => SizedBox(
-                  height: 160,
-                  child: Center(child: Text(s.error('ERR-OCR-001'))),
-                ),
-              ),
+              child: kIsWeb
+                  ? Image.network(
+                      widget.extraction.imagePath!,
+                      height: 220,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => SizedBox(
+                        height: 160,
+                        child: Center(child: Text(s.error('ERR-OCR-001'))),
+                      ),
+                    )
+                  : Image.file(
+                      File(widget.extraction.imagePath!),
+                      height: 220,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => SizedBox(
+                        height: 160,
+                        child: Center(child: Text(s.error('ERR-OCR-001'))),
+                      ),
+                    ),
             ),
           MaterialBanner(
             content: Text(s.demoExtractionNotice),
@@ -118,7 +130,13 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           ),
           DropdownButtonFormField<String>(
             initialValue: _supplierId,
-            decoration: InputDecoration(labelText: s.supplier),
+            decoration: InputDecoration(
+              labelText: s.supplier,
+              helperText: _supplierId == null &&
+                      widget.extraction.supplierName.isNotEmpty
+                  ? 'OCR: ${widget.extraction.supplierName}'
+                  : null,
+            ),
             items: [
               for (final supplier in suppliers)
                 DropdownMenuItem(
@@ -128,14 +146,47 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             ],
             onChanged: (value) => setState(() => _supplierId = value),
           ),
-          if (_supplierId == null)
+          if (_supplierId == null) ...[
             _warning(context, s.chooseSupplier, 'ERR-OCR-011'),
+            if (widget.extraction.supplierName.trim().isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _quickAddSupplier(
+                    widget.extraction.supplierName.trim(),
+                  ),
+                  icon: const Icon(Icons.person_add_outlined, size: 18),
+                  label: Text(
+                    s.isBn
+                        ? '+ "${widget.extraction.supplierName.trim()}" সরবরাহকারী যোগ করুন'
+                        : '+ Add "${widget.extraction.supplierName.trim()}"',
+                  ),
+                ),
+              ),
+          ],
           const SizedBox(height: 12),
           Text(s.invoiceLines, style: Theme.of(context).textTheme.titleMedium),
           for (var i = 0; i < _lines.length; i++)
             _lineCard(context, s, products, i, _lines[i]),
           if (_lines.isEmpty)
             _warning(context, s.error('ERR-OCR-011'), 'ERR-OCR-011'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() {
+                _lines.add(
+                  _InvoiceLineFields(
+                    quantity: '1',
+                    purchasePrice: '',
+                    sellingPrice: '',
+                    productId: null,
+                  ),
+                );
+              }),
+              icon: const Icon(Icons.add),
+              label: Text(s.isBn ? 'আইটেম যোগ করুন' : 'Add item'),
+            ),
+          ),
           TextFormField(
             controller: _paid,
             decoration: InputDecoration(labelText: s.invoicePaidAmount),
@@ -192,13 +243,31 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         children: [
           DropdownButtonFormField<String>(
             initialValue: line.productId,
-            decoration: InputDecoration(labelText: s.productName),
+            decoration: InputDecoration(
+              labelText: s.productName,
+              helperText: line.productId == null && line.ocrName.isNotEmpty
+                  ? 'OCR: ${line.ocrName}'
+                  : null,
+            ),
             items: [
               for (final product in products)
                 DropdownMenuItem(value: product.id, child: Text(product.name)),
             ],
             onChanged: (value) => setState(() => line.productId = value),
           ),
+          if (line.productId == null && line.ocrName.trim().isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _quickAddProduct(line),
+                icon: const Icon(Icons.add_box_outlined, size: 18),
+                label: Text(
+                  s.isBn
+                      ? '+ "${line.ocrName.trim()}" পণ্য যোগ করুন'
+                      : '+ Add "${line.ocrName.trim()}"',
+                ),
+              ),
+            ),
           if (line.productId == null)
             _warning(context, s.chooseProduct, 'ERR-OCR-008'),
           TextFormField(
@@ -294,21 +363,62 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     return null;
   }
 
-  String? _findSupplierId(String name) => widget.operations.suppliers
-      .where(
-        (item) =>
-            item.isActive && item.name.toLowerCase() == name.toLowerCase(),
-      )
-      .firstOrNull
-      ?.id;
+  String? _findSupplierId(String name) {
+    final target = name.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    final active = widget.operations.suppliers.where((item) => item.isActive);
+    return active
+            .where((item) => item.name.toLowerCase() == target)
+            .firstOrNull
+            ?.id ??
+        active
+            .where((item) {
+              final n = item.name.toLowerCase();
+              return target.contains(n) || n.contains(target);
+            })
+            .firstOrNull
+            ?.id;
+  }
 
-  String? _findProductId(String name) => widget.operations.products
-      .where(
-        (item) =>
-            item.isActive && item.name.toLowerCase() == name.toLowerCase(),
-      )
-      .firstOrNull
-      ?.id;
+  String? _findProductId(String name) {
+    final target = name.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    final active = widget.operations.products.where((item) => item.isActive);
+    return active
+            .where((item) => item.name.toLowerCase() == target)
+            .firstOrNull
+            ?.id ??
+        active
+            .where((item) {
+              final n = item.name.toLowerCase();
+              return target.contains(n) || n.contains(target);
+            })
+            .firstOrNull
+            ?.id;
+  }
+
+  Future<void> _quickAddSupplier(String name) async {
+    final stored = await widget.operations.saveSupplier(
+      Supplier(id: newClientId(), name: name),
+    );
+    if (mounted) setState(() => _supplierId = stored.id);
+  }
+
+  Future<void> _quickAddProduct(_InvoiceLineFields line) async {
+    final price = parseMoneyPaisa(line.purchasePrice.text) ?? 0;
+    final stored = await widget.operations.saveProduct(
+      Product(
+        id: newClientId(),
+        name: line.ocrName.trim(),
+        category: 'General',
+        unit: 'kg',
+        purchasePricePaisa: price,
+        sellingPricePaisa: price > 0 ? price : 100,
+        minimumStock: 0,
+      ),
+    );
+    if (mounted) setState(() => line.productId = stored.id);
+  }
 
   void _confirm() {
     final items = [
@@ -343,6 +453,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
 
 class _InvoiceLineFields {
   _InvoiceLineFields({
+    this.ocrName = '',
     required String quantity,
     required String purchasePrice,
     required String sellingPrice,
@@ -351,6 +462,7 @@ class _InvoiceLineFields {
        purchasePrice = TextEditingController(text: purchasePrice),
        sellingPrice = TextEditingController(text: sellingPrice);
 
+  final String ocrName;
   final TextEditingController quantity;
   final TextEditingController purchasePrice;
   final TextEditingController sellingPrice;

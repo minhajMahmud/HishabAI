@@ -14,6 +14,7 @@ enum AppSection {
   workerHome,
   transactions,
   voice,
+  invoices,
   khata,
   inventory,
   more,
@@ -52,6 +53,7 @@ abstract final class RoleNavigation {
       AppSection.dashboard,
       AppSection.transactions,
       AppSection.voice,
+      AppSection.invoices,
       AppSection.khata,
       AppSection.more,
     ],
@@ -141,6 +143,11 @@ abstract final class RoleNavigation {
       s.transactions,
     ),
     AppSection.voice => (Icons.mic_none, Icons.mic, s.voice),
+    AppSection.invoices => (
+      Icons.document_scanner_outlined,
+      Icons.document_scanner,
+      s.isBn ? 'চালান' : 'Invoice',
+    ),
     AppSection.khata => (Icons.menu_book_outlined, Icons.menu_book, s.khata),
     AppSection.inventory => (
       Icons.inventory_2_outlined,

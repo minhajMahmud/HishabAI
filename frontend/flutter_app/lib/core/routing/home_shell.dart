@@ -259,6 +259,17 @@ class _HomeShellState extends State<HomeShell> {
         operations: widget.operations,
         dataSource: widget.voiceDataSource,
       ),
+      AppSection.invoices => InvoiceCaptureScreen(
+        operations: widget.operations,
+        dataSource: widget.invoiceOcrDataSource,
+        onConfirmDraft: (draft) => _push(
+          context,
+          TransactionConfirmationScreen(
+            draft: draft,
+            operations: widget.operations,
+          ),
+        ),
+      ),
       AppSection.khata => CustomerListScreen(
         operations: widget.operations,
         onReauthenticate: widget.onReauthenticate,

@@ -6,6 +6,7 @@ class VoiceTransactionResponse {
     required this.audioClear,
     required this.confidence,
     required this.kind,
+    this.rawKind,
     this.customerName,
     this.productName,
     this.quantity,
@@ -19,6 +20,7 @@ class VoiceTransactionResponse {
   final bool audioClear;
   final double confidence;
   final TransactionKind? kind;
+  final String? rawKind;
   final String? customerName;
   final String? productName;
   final double? quantity;

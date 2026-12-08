@@ -131,3 +131,34 @@ def test_real_tesseract_reads_bangla_english_invoice():
         "Dhaka Traders", "INV-42", "2026-11-28")
     assert [(l["product_name"], l["quantity"]) for l in fields["lines"]] == [("Sugar", 10), ("চিনি", 5)]
     assert fields["total_paisa"] == 140000 and confidence > 0.8
+
+
+def test_voice_supports_customer_payment_supplier_payment_and_stock_adjust(client, merchant):
+    c = make_customer(client, merchant, name="Karim")
+    s = make_supplier(client, merchant, name="Dhaka Traders")
+    p = make_product(client, merchant, name="Chal")
+
+    r1 = client.post(f"{API}/voice/parse", json={"text": "Karim 500 taka joma dise"}, headers=merchant).json()
+    assert r1["status"] == "requires_confirmation"
+    assert r1["extracted_data"]["kind"] == "customer_payment"
+    assert r1["extracted_data"]["customer"]["id"] == c["id"]
+    assert r1["extracted_data"]["paid_paisa"] == 50000
+
+    r2 = client.post(f"{API}/voice/parse", json={"text": "Dhaka Traders ke 1000 taka porishodh korlam"}, headers=merchant).json()
+    assert r2["status"] == "requires_confirmation"
+    assert r2["extracted_data"]["kind"] == "supplier_payment"
+    assert r2["extracted_data"]["customer"]["id"] == s["id"]
+    assert r2["extracted_data"]["paid_paisa"] == 100000
+
+    r3 = client.post(f"{API}/voice/parse", json={"text": "5 kg Chal nosto hoise"}, headers=merchant).json()
+    assert r3["status"] == "requires_confirmation"
+    assert r3["extracted_data"]["kind"] == "stock_adjust"
+    assert r3["extracted_data"]["product"]["id"] == p["id"]
+    assert r3["extracted_data"]["quantity"] == 5
+
+    r4 = client.post(f"{API}/voice/parse", json={"text": "Karim 1 kg Chal kince 60 taka diye"}, headers=merchant).json()
+    assert r4["status"] == "requires_confirmation"
+    assert r4["extracted_data"]["kind"] == "sale"
+    assert r4["extracted_data"]["customer"]["id"] == c["id"]
+    assert r4["extracted_data"]["product"]["id"] == p["id"]
+    assert (r4["extracted_data"]["quantity"], r4["extracted_data"]["total_paisa"], r4["extracted_data"]["paid_paisa"]) == (1, 6000, 6000)

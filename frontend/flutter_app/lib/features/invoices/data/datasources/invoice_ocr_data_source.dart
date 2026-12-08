@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/invoice_extraction.dart';
 
 abstract interface class InvoiceOcrDataSource {
@@ -5,7 +7,11 @@ abstract interface class InvoiceOcrDataSource {
   bool get isDemonstration;
 
   /// Name kept from Part 05; the API implementation runs OCR on the image.
-  Future<InvoiceExtraction> loadDemonstration({required String imagePath});
+  Future<InvoiceExtraction> loadDemonstration({
+    required String imagePath,
+    Uint8List? imageBytes,
+    String? filename,
+  });
 }
 
 class DemoInvoiceOcrDataSource implements InvoiceOcrDataSource {
@@ -17,6 +23,8 @@ class DemoInvoiceOcrDataSource implements InvoiceOcrDataSource {
   @override
   Future<InvoiceExtraction> loadDemonstration({
     required String imagePath,
+    Uint8List? imageBytes,
+    String? filename,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 350));
     final today = DateTime.now();

@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
 import '../../../../core/network/api_client.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../models/voice_transaction_response.dart';
@@ -75,15 +78,31 @@ class ApiVoiceTransactionDataSource implements VoiceTransactionDataSource {
       );
 
   @override
-  Future<VoiceTransactionResponse> transcribe(String audioPath) async =>
-      voiceDraftFromJson(
-        ((await _client.upload(
+  Future<VoiceTransactionResponse> transcribe(String audioPath) async {
+    if (kIsWeb) {
+      final resp = await http.get(Uri.parse(audioPath));
+      if (resp.statusCode >= 400) {
+        throw const ApiException('ERR-VOICE-001', 400);
+      }
+      return voiceDraftFromJson(
+        ((await _client.uploadBytes(
           '/voice/transcriptions',
           'audio',
-          File(audioPath),
-          'audio/mp4',
+          resp.bodyBytes,
+          'voice.webm',
+          'audio/webm',
         )) as Map).cast<String, dynamic>(),
       );
+    }
+    return voiceDraftFromJson(
+      ((await _client.upload(
+        '/voice/transcriptions',
+        'audio',
+        File(audioPath),
+        'audio/mp4',
+      )) as Map).cast<String, dynamic>(),
+    );
+  }
 }
 
 /// Maps VoiceDraftOut (backend/app/schemas/ai.py) to the review screen's model.
@@ -96,6 +115,7 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
     audioClear: true,
     confidence: (json['extraction_confidence'] as num).toDouble(),
     kind: TransactionKind.values.asNameMap()[data['kind']],
+    rawKind: data['kind'] as String?,
     customerName: name(data['customer']),
     productName: name(data['product']),
     quantity: (data['quantity'] as num?)?.toDouble(),

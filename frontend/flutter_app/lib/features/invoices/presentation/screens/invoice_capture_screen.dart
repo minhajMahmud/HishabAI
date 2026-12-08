@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +34,7 @@ class InvoiceCaptureScreen extends StatefulWidget {
 
 class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
   XFile? _image;
+  Uint8List? _imageBytes;
   bool _processing = false;
   String? _error;
 
@@ -47,7 +46,7 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.l),
         children: [
-          if (_image == null)
+          if (_image == null || _imageBytes == null)
             Card(
               child: SizedBox(
                 height: 240,
@@ -60,8 +59,8 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
           else
             Card(
               clipBehavior: Clip.antiAlias,
-              child: Image.file(
-                File(_image!.path),
+              child: Image.memory(
+                _imageBytes!,
                 height: 300,
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => SizedBox(
@@ -117,23 +116,29 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
           await (widget.pickImage?.call(source) ??
               ImagePicker().pickImage(source: source, imageQuality: 90));
       if (!mounted || image == null) return;
-      final extension = image.path.split('.').last.toLowerCase();
+      final name = image.name.isNotEmpty ? image.name : image.path;
+      final extension = name.split('.').last.toLowerCase();
       const allowed = {'jpg', 'jpeg', 'png', 'webp'};
-      if (!allowed.contains(extension)) {
+      const allowedMime = {'image/jpeg', 'image/png', 'image/webp'};
+      final mimeOk = image.mimeType != null && allowedMime.contains(image.mimeType!.toLowerCase());
+      if (!allowed.contains(extension) && !mimeOk) {
         setState(() => _error = 'ERR-OCR-002');
         return;
       }
-      if (await image.length() > 10 * 1024 * 1024) {
+      final bytes = await image.readAsBytes();
+      if (bytes.length > 10 * 1024 * 1024) {
         if (mounted) setState(() => _error = 'ERR-OCR-003');
         return;
       }
+      if (!mounted) return;
       setState(() {
         _image = image;
+        _imageBytes = bytes;
         _error = null;
       });
     } on PlatformException {
       if (mounted) setState(() => _error = 'ERR-OCR-004');
-    } on FileSystemException {
+    } catch (_) {
       if (mounted) setState(() => _error = 'ERR-OCR-001');
     }
   }
@@ -151,6 +156,8 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
     try {
       final extraction = await widget.dataSource.loadDemonstration(
         imagePath: image.path,
+        imageBytes: _imageBytes,
+        filename: image.name.isNotEmpty ? image.name : null,
       );
       if (!mounted) return;
       final result = InvoiceExtraction(

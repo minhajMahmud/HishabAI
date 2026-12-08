@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     whisper_device: str = "auto"
     tesseract_cmd: str = "tesseract"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5:1.5b"
+    ollama_enabled: bool = True
     ai_timeout_seconds: int = 180
 
     @property

@@ -7,3 +7,5 @@ pydantic-settings
 # Part 08 (ADR-009): multipart uploads for invoices/audio; local Whisper speech-to-text.
 python-multipart>=0.0.20
 faster-whisper>=1.1
+imageio-ffmpeg>=0.5
+SpeechRecognition>=3.10
