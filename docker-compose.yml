@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hishabai
+      POSTGRES_USER: hishab
+      POSTGRES_PASSWORD: hishabai_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hishab -d hishabai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:1.5b"]
+    restart: "no"
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://hishab:hishabai_dev_password@db:5432/hishabai
+      JWT_SECRET: hishabai_local_dev_secret_key_9f8e7d6c5b4a3210abcdef1234567890
+      JWT_EXPIRE_MINUTES: 60
+      SESSION_IDLE_MINUTES: 30
+      UPLOAD_DIR: uploads
+      WHISPER_MODEL: tiny
+      WHISPER_DEVICE: auto
+      TESSERACT_CMD: tesseract
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:1.5b
+      OLLAMA_ENABLED: "true"
+      CORS_ORIGINS: '["http://localhost:5050","http://127.0.0.1:5050","http://localhost:8080","*"]'
+    volumes:
+      - backend_uploads:/app/backend/uploads
+      - whisper_cache:/root/.cache
+
+volumes:
+  postgres_data:
+  ollama_data:
+  backend_uploads:
+  whisper_cache:

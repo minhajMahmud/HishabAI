@@ -93,7 +93,11 @@ def _transcribe_google_bn(samples) -> dict | None:
         import speech_recognition as sr
     except ImportError:
         return None
-    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+    if len(samples) == 0:
+        return None
+    peak = float(np.max(np.abs(samples)))
+    boosted = (samples / peak * 0.9) if peak > 1e-4 else samples
+    pcm = (np.clip(boosted, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
     audio = sr.AudioData(pcm, 16000, 2)
     recognizer = sr.Recognizer()
     try:
