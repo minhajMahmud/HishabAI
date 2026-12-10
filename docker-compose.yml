@@ -52,7 +52,7 @@ services:
       JWT_EXPIRE_MINUTES: 60
       SESSION_IDLE_MINUTES: 30
       UPLOAD_DIR: uploads
-      WHISPER_MODEL: small
+      WHISPER_MODEL: tiny
       WHISPER_DEVICE: auto
       TESSERACT_CMD: tesseract
       OLLAMA_BASE_URL: http://ollama:11434
