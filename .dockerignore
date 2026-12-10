@@ -1,0 +1,13 @@
+.git
+.venv
+**/__pycache__
+**/*.pyc
+backend/.venv
+backend/dev.db
+backend/uploads
+frontend
+docs
+scripts
+*.zip
+*.pptx
+*.pdf
