@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../widgets/voice_activity_indicator.dart';
 import '../../../../core/localization/app_strings.dart';
@@ -190,6 +191,67 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
               icon: const Icon(Icons.edit_note),
               label: Text(s.enterManually),
             ),
+            const SizedBox(height: AppSpacing.l),
+            Text(
+              s.isBn ? 'ভয়েস এন্ট্রি নিয়ম' : 'Voice Entry Rules',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s),
+            for (final (idx, rule) in (s.isBn
+                    ? const [
+                        'যদি ভয়েস অস্পষ্ট হয়, আপনাকে আবার বলতে বলা হবে',
+                        'এআই যদি নিশ্চিত না হয়, লেনদেন সরাসরি সেভ হবে না',
+                        'যদি পণ্য বা গ্রাহক না মেলে, সতর্কতা দেখানো হবে',
+                      ]
+                    : const [
+                        'If speech is unclear, you will be asked to repeat',
+                        'AI drafts are never saved until you confirm',
+                        'Unmatched products or customers are flagged clearly',
+                      ])
+                .indexed)
+              HoverLift(
+                scale: 1.015,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.m,
+                      vertical: AppSpacing.m,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${idx + 1}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.m),
+                        Expanded(
+                          child: Text(
+                            rule,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: AppColors.text),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

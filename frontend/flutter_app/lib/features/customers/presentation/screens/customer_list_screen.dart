@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/motion.dart';
@@ -155,19 +156,33 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
                             final customer = customers[index];
                             return FadeSlideIn(
                               index: index,
-                              child: Card(
-                                margin: EdgeInsets.zero,
-                                clipBehavior: Clip.antiAlias,
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: AppColors.primary
-                                        .withValues(alpha: 0.12),
-                                    foregroundColor: AppColors.primaryDark,
-                                    child: Text(
-                                      customer.name.characters.first
-                                          .toUpperCase(),
+                              child: HoverLift(
+                                scale: 1.015,
+                                highlightBorder: true,
+                                child: Card(
+                                  margin: EdgeInsets.zero,
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ListTile(
+                                    leading: Container(
+                                      width: 40,
+                                      height: 40,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryLight,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.m,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        customer.name.characters.first
+                                            .toUpperCase(),
+                                        style: const TextStyle(
+                                          color: AppColors.primaryDark,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 16,
+                                        ),
+                                      ),
                                     ),
-                                  ),
                                   title: Text(customer.name),
                                   subtitle: Text(
                                     [
@@ -196,6 +211,7 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
                                   ),
                                 ),
                               ),
+                            ),
                             );
                           },
                         ),

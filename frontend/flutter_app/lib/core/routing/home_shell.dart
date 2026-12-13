@@ -297,33 +297,129 @@ class _HomeShellState extends State<HomeShell> {
       MenuGroup.account: s.sectionAccount,
     };
     return Scaffold(
-      appBar: AppBar(title: Text(s.more)),
-      body: ResponsiveContent(
-        maxWidth: 760,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.l,
-            0,
-            AppSpacing.l,
-            AppSpacing.xl,
-          ),
-          children: [
-            for (final (i, MapEntry(key: group, value: entries))
-                in groups.entries.indexed) ...[
-              SectionHeader(titles[group]!),
-              FadeSlideIn(
-                index: i,
-                child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (final entry in entries) _menuTile(context, s, entry),
-                    ],
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: ResponsiveContent(
+          maxWidth: 760,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.l,
+              AppSpacing.s,
+              AppSpacing.l,
+              AppSpacing.xl,
+            ),
+            children: [
+              Row(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.m),
+                    onTap: () => _selectSection(
+                      _isOwner ? AppSection.dashboard : AppSection.workerHome,
+                    ),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadius.m),
+                        border: Border.all(color: AppColors.outline),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back,
+                        size: 18,
+                        color: AppColors.text,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 10),
+                  Text(
+                    s.more,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.m),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(AppRadius.l),
+                  border: Border.all(color: AppColors.outline),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryLight,
+                        borderRadius: BorderRadius.circular(AppRadius.m),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.shopName,
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.businessType,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              for (final (i, MapEntry(key: group, value: entries))
+                  in groups.entries.indexed) ...[
+                SectionHeader(titles[group]!),
+                FadeSlideIn(
+                  index: i,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.l),
+                      border: Border.all(color: AppColors.outline),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        for (var idx = 0; idx < entries.length; idx++) ...[
+                          _menuTile(context, s, entries[idx]),
+                          if (idx < entries.length - 1)
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: AppColors.outline,
+                              indent: 14,
+                              endIndent: 14,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
