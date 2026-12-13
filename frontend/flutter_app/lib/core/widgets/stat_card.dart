@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'hover_card.dart';
 import 'money_text.dart';
 import 'motion.dart';
 
@@ -28,9 +29,12 @@ class StatCard extends StatelessWidget {
     final theme = Theme.of(context);
     final style = AppTypography.money(theme.textTheme.titleLarge)
         ?.copyWith(color: valueColor ?? AppColors.text);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
+    return HoverLift(
+      scale: 1.02,
+      highlightBorder: true,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
         padding: const EdgeInsets.all(AppSpacing.l),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,6 +87,7 @@ class StatCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

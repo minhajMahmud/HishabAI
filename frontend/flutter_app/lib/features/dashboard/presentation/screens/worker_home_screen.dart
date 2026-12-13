@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/stat_card.dart';
@@ -195,6 +196,132 @@ class WorkerHomeScreen extends StatelessWidget {
                       onTap: onSyncStatus,
                     ),
                   SectionHeader(s.quickActions),
+                  if (onVoice != null || can(ShopPermission.sales)) ...[
+                    Row(
+                      children: [
+                        if (onVoice != null)
+                          Expanded(
+                            child: HoverLift(
+                              scale: 1.03,
+                              highlightBorder: true,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(AppRadius.l),
+                                onTap: onVoice,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpacing.l,
+                                    horizontal: AppSpacing.m,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        AppColors.primary,
+                                        AppColors.primaryDark,
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.l,
+                                    ),
+                                    boxShadow: AppShadows.soft,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.mic,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(height: AppSpacing.s),
+                                      Text(
+                                        s.voice,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (onVoice != null &&
+                            (onScanInvoice != null ||
+                                can(ShopPermission.sales)))
+                          const SizedBox(width: AppSpacing.s),
+                        if (onScanInvoice != null)
+                          Expanded(
+                            child: HoverLift(
+                              scale: 1.03,
+                              highlightBorder: true,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(AppRadius.l),
+                                onTap: onScanInvoice,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpacing.l,
+                                    horizontal: AppSpacing.m,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.l,
+                                    ),
+                                    border: Border.all(
+                                      color: AppColors.outline,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: const BoxDecoration(
+                                          color: AppColors.primaryLight,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.document_scanner_outlined,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: AppSpacing.s),
+                                      Text(
+                                        s.scanInvoice,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              color: AppColors.text,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.m),
+                  ],
                   if (actions.isEmpty)
                     StateView(
                       icon: Icons.lock_outline,

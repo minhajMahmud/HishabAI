@@ -120,7 +120,8 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
 }
 
 ThemeData buildAppTheme() {
-  final radius = BorderRadius.circular(AppRadius.m);
+  final radius = BorderRadius.circular(14);
+  final cardRadius = BorderRadius.circular(AppRadius.l);
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.primary,
     primary: AppColors.primary,
@@ -262,7 +263,7 @@ ThemeData buildAppTheme() {
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       shape: RoundedRectangleBorder(
-        borderRadius: radius,
+        borderRadius: cardRadius,
         side: const BorderSide(color: AppColors.outline),
       ),
     ),

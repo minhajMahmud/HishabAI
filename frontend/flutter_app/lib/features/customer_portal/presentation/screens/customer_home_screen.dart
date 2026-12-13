@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -216,9 +217,13 @@ class _Action extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final color = enabled ? AppColors.primary : AppColors.textMuted;
-    final tile = PressFeedback(
+    final tile = HoverLift(
       enabled: enabled,
-      child: Card(
+      scale: 1.03,
+      highlightBorder: true,
+      child: PressFeedback(
+        enabled: enabled,
+        child: Card(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -244,6 +249,7 @@ class _Action extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
     if (enabled) return tile;
     // Disabled action stays visible with its reason, for touch (tap) and pointer (hover) users.

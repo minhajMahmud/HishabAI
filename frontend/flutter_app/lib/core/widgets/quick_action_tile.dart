@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'hover_card.dart';
 import 'motion.dart';
 
 /// Tinted rounded-square quick-action tile used across Owner, Worker, and Customer home screens.
@@ -24,8 +25,11 @@ class QuickActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final effectiveColor = enabled ? tint : AppColors.textMuted;
-    final tile = PressFeedback(
+    final tile = HoverLift(
       enabled: enabled,
+      scale: 1.05,
+      child: PressFeedback(
+        enabled: enabled,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -69,6 +73,7 @@ class QuickActionTile extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
     if (enabled || tooltip == null) return tile;
     return Tooltip(

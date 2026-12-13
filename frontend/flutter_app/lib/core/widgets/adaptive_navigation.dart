@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'hover_card.dart';
 
 /// One top-level navigation destination.
 class NavDestination {
@@ -53,18 +54,10 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
         if (constraints.maxWidth < AppBreakpoints.expanded) {
           return Scaffold(
             body: content,
-            bottomNavigationBar: NavigationBar(
+            bottomNavigationBar: _FigmaBottomNav(
+              destinations: destinations,
               selectedIndex: selectedIndex,
-              onDestinationSelected: onSelected,
-              destinations: [
-                for (final d in destinations)
-                  NavigationDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
-                    label: d.label,
-                    tooltip: d.label,
-                  ),
-              ],
+              onSelected: onSelected,
             ),
           );
         }
@@ -102,6 +95,131 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _FigmaBottomNav extends StatelessWidget {
+  const _FigmaBottomNav({
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<NavDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.outline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 76,
+          child: Row(
+            children: [
+              for (var i = 0; i < destinations.length; i++)
+                _buildItem(context, destinations[i], i),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildItem(BuildContext context, NavDestination d, int index) {
+    final selected = index == selectedIndex;
+    final isElevated =
+        d.icon == Icons.mic_none ||
+        d.icon == Icons.mic ||
+        d.icon == Icons.document_scanner_outlined ||
+        d.icon == Icons.document_scanner;
+    final color = selected ? AppColors.primary : AppColors.textMuted;
+
+    return Expanded(
+      child: HoverLift(
+        scale: isElevated ? 1.08 : 1.04,
+        child: InkWell(
+          onTap: () => onSelected(index),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (isElevated)
+                Transform.translate(
+                  offset: const Offset(0, -10),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: selected
+                            ? const [AppColors.primaryDark, AppColors.primaryDeep]
+                            : const [AppColors.primary, AppColors.primaryDark],
+                      ),
+                      border: Border.all(color: Colors.white, width: 2.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(
+                            alpha: selected ? 0.38 : 0.24,
+                          ),
+                          blurRadius: selected ? 14 : 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      selected ? d.selectedIcon : d.icon,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? AppColors.primaryLight
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    selected ? d.selectedIcon : d.icon,
+                    color: color,
+                    size: 22,
+                  ),
+                ),
+              if (!isElevated) const SizedBox(height: 2),
+              Transform.translate(
+                offset: isElevated ? const Offset(0, -6) : Offset.zero,
+                child: Text(
+                  d.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: isElevated ? AppColors.primary : color,
+                    fontWeight: selected || isElevated
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

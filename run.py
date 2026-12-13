@@ -11,6 +11,7 @@ import argparse
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -87,6 +88,19 @@ def _run_local_backend() -> int:
     )
 
 
+def _pick_web_port(preferred: tuple[int, ...] = (5050, 8080, 8088, 3000)) -> int:
+    for port in preferred:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("0.0.0.0", port))
+            return port
+        except OSError:
+            continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("0.0.0.0", 0))
+        return int(s.getsockname()[1])
+
+
 def _run_frontend() -> int:
     flutter = shutil.which("flutter")
     if not flutter and platform.system() == "Windows":
@@ -96,6 +110,8 @@ def _run_frontend() -> int:
     if not flutter:
         print("Error: 'flutter' not found in PATH.", file=sys.stderr)
         return 1
+    port = _pick_web_port()
+    print(f"Starting Flutter Web on http://localhost:{port} ...")
     return subprocess.call(
         [
             flutter,
@@ -103,7 +119,8 @@ def _run_frontend() -> int:
             "-d",
             "chrome",
             "--web-port",
-            "5050",
+            str(port),
+            "--no-web-resources-cdn",
             "--dart-define=API_BASE_URL=http://127.0.0.1:8000",
         ],
         cwd=FRONTEND,

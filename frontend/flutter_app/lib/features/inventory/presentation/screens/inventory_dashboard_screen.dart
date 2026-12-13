@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
@@ -68,8 +70,9 @@ class InventoryDashboardScreen extends StatelessWidget {
             return reference != null &&
                 DateTime.now().difference(reference).inDays >= 21;
           }).toList();
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.l),
+          return ResponsiveContent(
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.l),
             children: [
               Row(
                 children: [
@@ -106,6 +109,7 @@ class InventoryDashboardScreen extends StatelessWidget {
               const SizedBox(height: 16),
               _section(context, s.deadStock, deadStock),
             ],
+            ),
           );
         },
       ),
@@ -135,15 +139,33 @@ class InventoryDashboardScreen extends StatelessWidget {
     String title,
     int count,
     IconData icon,
-  ) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Icon(icon, color: AppColors.primary),
-          Text('$count', style: Theme.of(context).textTheme.headlineSmall),
-          Text(title, textAlign: TextAlign.center, maxLines: 2),
-        ],
+  ) => HoverLift(
+    scale: 1.03,
+    highlightBorder: true,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(AppRadius.m),
+              ),
+              child: Icon(icon, color: AppColors.primary, size: 20),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$count',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(title, textAlign: TextAlign.center, maxLines: 2),
+          ],
+        ),
       ),
     ),
   );
@@ -163,19 +185,23 @@ class InventoryDashboardScreen extends StatelessWidget {
         )
       else
         for (final product in products)
-          Card(
-            child: ListTile(
-              title: Text(product.name),
-              subtitle: Text(
-                '${product.stock} ${product.unit} · minimum ${product.minimumStock}',
-              ),
-              trailing: MoneyText(product.sellingPricePaisa),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ProductDetailsScreen(
-                    product: product,
-                    operations: operations,
+          HoverLift(
+            scale: 1.015,
+            highlightBorder: true,
+            child: Card(
+              child: ListTile(
+                title: Text(product.name),
+                subtitle: Text(
+                  '${product.stock} ${product.unit} · minimum ${product.minimumStock}',
+                ),
+                trailing: MoneyText(product.sellingPricePaisa),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProductDetailsScreen(
+                      product: product,
+                      operations: operations,
+                    ),
                   ),
                 ),
               ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/localization/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/hover_card.dart';
 import '../../core/widgets/money_text.dart';
 import '../models/merchant_records.dart';
 
@@ -30,8 +31,12 @@ class TransactionListItem extends StatelessWidget {
         s.expense,
       ),
     };
-    return Card(
-      margin: EdgeInsets.zero,
+    return HoverLift(
+      scale: 1.015,
+      highlightBorder: true,
+      enabled: onTap != null,
+      child: Card(
+        margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
@@ -55,6 +60,7 @@ class TransactionListItem extends StatelessWidget {
               ),
         ),
       ),
+    ),
     );
   }
 }
