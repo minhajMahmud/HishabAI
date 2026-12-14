@@ -184,7 +184,7 @@ void main() {
       expect(find.text(en.recordingInProgress), findsOneWidget);
 
       await tester.runAsync(() async {
-        await tester.tap(find.widgetWithText(FilledButton, en.stopRecording));
+        await tester.tap(find.text(en.stopRecording));
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pumpAndSettle();

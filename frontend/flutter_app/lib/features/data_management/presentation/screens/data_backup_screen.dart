@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-DATA-01 — FR-SEC-02, AMB-16. Backup status is read-only and not yet available locally.
@@ -27,50 +28,52 @@ class _DataBackupScreenState extends State<DataBackupScreen> {
     final s = AppStrings.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(s.dataAndBackup)),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.l),
+      body: HxPage(
+        spacing: 12,
         children: [
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: Text(s.lastBackup),
-              subtitle: Text(s.backupUnavailable),
-            ),
+          HxNotice(
+            tone: HxTone.warning,
+            icon: Icons.cloud_off_outlined,
+            title: s.lastBackup,
+            body: s.backupUnavailable,
           ),
-          Card(
-            child: FutureBuilder<int>(
-              future: _storageSize,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return ListTile(
-                    leading: const Icon(Icons.error_outline),
-                    title: Text(s.localStorageUsage),
-                    subtitle: Text(s.dataReadError),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const ListTile(leading: CircularProgressIndicator());
-                }
-                return ListTile(
-                  leading: const Icon(Icons.storage_outlined),
-                  title: Text(s.localStorageUsage),
-                  trailing: Text(_formatBytes(snapshot.data!)),
-                );
-              },
-            ),
-          ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.sync_outlined),
-              title: Text(s.pendingRecords),
-              trailing: Text('${widget.operations.syncQueue.length}'),
-              onTap: widget.onOpenSyncStatus,
-            ),
+          HxCard(
+            children: [
+              FutureBuilder<int>(
+                future: _storageSize,
+                builder: (context, snapshot) => HxRow(
+                  leading: _icon(Icons.storage_outlined),
+                  title: s.localStorageUsage,
+                  subtitle: snapshot.hasError ? s.dataReadError : null,
+                  trailingText: snapshot.hasData
+                      ? _formatBytes(snapshot.data!)
+                      : snapshot.hasError
+                      ? '—'
+                      : '…',
+                ),
+              ),
+              HxRow(
+                leading: _icon(Icons.sync_outlined),
+                title: s.pendingRecords,
+                trailingText: '${widget.operations.syncQueue.length}',
+                onTap: widget.onOpenSyncStatus,
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+
+  Widget _icon(IconData icon) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: AppColors.primaryLight,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Icon(icon, color: AppColors.primary, size: 20),
+  );
 
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';

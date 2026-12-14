@@ -14,7 +14,7 @@ const bn = AppStrings.bn;
 Future<void> registerCustomer(WidgetTester tester) async {
   await tester.tap(find.text(bn.createAccount));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(bn.iAmACustomer));
+  await tester.tap(find.text(bn.customerRole));
   await tester.pumpAndSettle();
   final fields = find.byType(TextFormField);
   await tester.enterText(fields.at(0), 'Karim');
@@ -23,8 +23,8 @@ Future<void> registerCustomer(WidgetTester tester) async {
   await tester.enterText(fields.at(4), 'Karim@123');
   await tester.ensureVisible(find.byType(Checkbox));
   await tester.tap(find.byType(Checkbox));
-  await tester.ensureVisible(find.text(bn.register));
-  await tester.tap(find.text(bn.register));
+  await tester.ensureVisible(find.text(bn.signupAsCustomer));
+  await tester.tap(find.text(bn.signupAsCustomer));
   await tester.pumpAndSettle();
 }
 
@@ -78,7 +78,7 @@ void main() {
       // Home: greeting, amount owed, actions, recent purchase.
       expect(find.text(bn.greeting('Karim')), findsOneWidget);
       expect(find.text(bn.yourDue), findsOneWidget);
-      expect(find.text('৳500.00'), findsWidgets);
+      expect(find.text('৳ 500'), findsWidgets);
       expect(find.text('Soybean oil'), findsOneWidget);
       // Online payment is visible but disabled.
       await tester.tap(find.text(bn.payOnline));
@@ -113,7 +113,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextFormField).at(0), '01822222222');
     await tester.enterText(find.byType(TextFormField).at(1), 'Staff@123');
-    await tester.tap(find.text(bn.login));
+    await tester.tap(find.text(bn.loginAsOwner));
     await tester.pumpAndSettle();
 
     // Not yet added by an owner: told who to ask, never offered shop setup.
@@ -134,7 +134,7 @@ void main() {
       await tester.tap(find.text('Soybean oil'));
       await tester.pumpAndSettle();
       expect(find.text(bn.purchaseDetails), findsOneWidget);
-      expect(find.text('5 litre × ৳180.00'), findsOneWidget);
+      expect(find.text('5 litre × ৳ 180'), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
@@ -163,7 +163,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, bn.logout));
       await tester.pumpAndSettle();
-      expect(find.text(bn.login), findsWidgets);
+      expect(find.text(bn.loginAsOwner), findsWidgets);
     },
   );
 

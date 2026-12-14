@@ -44,17 +44,19 @@ class SyncService {
       if (batch.isEmpty) return null;
       final List<dynamic> results;
       try {
-        results = await _client.post('/sync/operations', {
-          'operations': [
-            for (final op in batch)
-              {
-                'op_id': op.opId,
-                'type': op.type,
-                'payload': op.payload,
-                'created_at': op.createdAt.toUtc().toIso8601String(),
-              },
-          ],
-        }) as List<dynamic>;
+        results =
+            await _client.post('/sync/operations', {
+                  'operations': [
+                    for (final op in batch)
+                      {
+                        'op_id': op.opId,
+                        'type': op.type,
+                        'payload': op.payload,
+                        'created_at': op.createdAt.toUtc().toIso8601String(),
+                      },
+                  ],
+                })
+                as List<dynamic>;
       } on ApiException catch (error) {
         return error.errorId == 'ERR-SYNC-002'
             ? 'ERR-SYNC-002'

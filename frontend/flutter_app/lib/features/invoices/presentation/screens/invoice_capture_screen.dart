@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
@@ -42,69 +42,132 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.scanInvoice)),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.l),
+      appBar: AppBar(
+        title: Text(_processing ? s.readingInvoiceTitle : s.scanInvoice),
+      ),
+      body: HxPage(
         children: [
-          if (_image == null || _imageBytes == null)
-            Card(
-              child: SizedBox(
-                height: 240,
-                child: StateView(
-                  icon: Icons.document_scanner_outlined,
-                  message: s.selectedInvoice,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: SizedBox(
+              height: _processing ? 140 : 400,
+              child: _image == null || _imageBytes == null
+                  ? const _Viewfinder()
+                  : ColoredBox(
+                      color: AppColors.primaryDeep,
+                      child: Image.memory(
+                        _imageBytes!,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => StateView(
+                          icon: Icons.broken_image_outlined,
+                          message: s.error('ERR-OCR-001'),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (_processing) ...[
+            HxCard(
+              divided: false,
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Center(child: HxAvatar('AI', size: 56, emoji: '🤖')),
+                const SizedBox(height: 12),
+                Text(
+                  s.aiReadingInvoice,
+                  textAlign: TextAlign.center,
+                  style: Hx.section.copyWith(fontSize: 17),
                 ),
-              ),
-            )
-          else
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Image.memory(
-                _imageBytes!,
-                height: 300,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => SizedBox(
-                  height: 160,
-                  child: StateView(
-                    icon: Icons.broken_image_outlined,
-                    message: s.error('ERR-OCR-001'),
+                const SizedBox(height: 6),
+                Text(
+                  s.aiReadingWait,
+                  textAlign: TextAlign.center,
+                  style: Hx.body,
+                ),
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: const LinearProgressIndicator(
+                    minHeight: 6,
+                    backgroundColor: AppColors.primaryLight,
                   ),
                 ),
-              ),
+              ],
             ),
-          const SizedBox(height: AppSpacing.m),
-          if (widget.dataSource.isDemonstration)
-            MaterialBanner(
-              content: Text(s.demoExtractionNotice),
-              leading: const Icon(Icons.info_outline),
-              actions: [const SizedBox.shrink()],
+            Hx.gap,
+            HxCard(
+              divided: false,
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final (done, label) in [
+                  (true, s.stepPhotoReceived),
+                  (false, s.stepReadingText),
+                  (false, s.stepMatching),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      children: [
+                        Icon(
+                          done
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          size: 22,
+                          color: done ? AppColors.success : AppColors.outline,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: Hx.title.copyWith(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          if (_error != null) ...[
-            const SizedBox(height: AppSpacing.s),
+          ] else ...[
             Text(
-              s.error(_error!),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              s.frameHint,
+              textAlign: TextAlign.center,
+              style: Hx.body.copyWith(fontSize: 14),
+            ),
+            if (widget.dataSource.isDemonstration) ...[
+              Hx.gap,
+              HxNotice(tone: HxTone.info, title: s.demoExtractionNotice),
+            ],
+            if (_error != null) ...[
+              Hx.gap,
+              HxNotice(tone: HxTone.danger, title: s.error(_error!)),
+            ],
+            const SizedBox(height: 16),
+            if (_image != null) ...[
+              HxButton(
+                kind: HxButtonKind.accent,
+                icon: Icons.auto_awesome_outlined,
+                label: widget.dataSource.isDemonstration
+                    ? s.showDemoExtraction
+                    : s.readInvoice,
+                onPressed: _showDemonstration,
+              ),
+              Hx.gap,
+            ],
+            HxButton(
+              kind: _image == null ? HxButtonKind.filled : HxButtonKind.tinted,
+              icon: Icons.photo_camera_outlined,
+              label: s.takePhoto,
+              onPressed: () => _pick(ImageSource.camera),
+            ),
+            Hx.gap,
+            HxButton(
+              kind: HxButtonKind.white,
+              icon: Icons.photo_library_outlined,
+              label: s.chooseFromGallery,
+              onPressed: () => _pick(ImageSource.gallery),
             ),
           ],
-          const SizedBox(height: AppSpacing.m),
-          OutlinedButton.icon(
-            onPressed: _processing ? null : () => _pick(ImageSource.camera),
-            icon: const Icon(Icons.camera_alt_outlined),
-            label: Text(s.takePhoto),
-          ),
-          OutlinedButton.icon(
-            onPressed: _processing ? null : () => _pick(ImageSource.gallery),
-            icon: const Icon(Icons.photo_library_outlined),
-            label: Text(s.chooseFromGallery),
-          ),
-          if (_image != null)
-            AppButton(
-              label: widget.dataSource.isDemonstration
-                  ? s.showDemoExtraction
-                  : s.readInvoice,
-              busy: _processing,
-              onPressed: _processing ? null : _showDemonstration,
-            ),
         ],
       ),
     );
@@ -120,7 +183,9 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
       final extension = name.split('.').last.toLowerCase();
       const allowed = {'jpg', 'jpeg', 'png', 'webp'};
       const allowedMime = {'image/jpeg', 'image/png', 'image/webp'};
-      final mimeOk = image.mimeType != null && allowedMime.contains(image.mimeType!.toLowerCase());
+      final mimeOk =
+          image.mimeType != null &&
+          allowedMime.contains(image.mimeType!.toLowerCase());
       if (!allowed.contains(extension) && !mimeOk) {
         setState(() => _error = 'ERR-OCR-002');
         return;
@@ -186,4 +251,91 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
       if (mounted) setState(() => _processing = false);
     }
   }
+}
+
+/// Dark camera frame with white corner brackets and faint invoice lines.
+class _Viewfinder extends StatelessWidget {
+  const _Viewfinder();
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: AppColors.primaryDeep,
+    child: Stack(
+      children: [
+        Center(
+          child: FractionallySizedBox(
+            widthFactor: 0.68,
+            heightFactor: 0.72,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final f in [0.75, 0.9, 0.6, 0.85, 0.5, 0.8])
+                      FractionallySizedBox(
+                        widthFactor: f,
+                        child: Container(
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        for (final (top, left) in [
+          (true, true),
+          (true, false),
+          (false, true),
+          (false, false),
+        ])
+          Positioned(
+            top: top ? 28 : null,
+            bottom: top ? null : 28,
+            left: left ? 28 : null,
+            right: left ? null : 28,
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: top
+                        ? const BorderSide(color: Colors.white, width: 4)
+                        : BorderSide.none,
+                    bottom: top
+                        ? BorderSide.none
+                        : const BorderSide(color: Colors.white, width: 4),
+                    left: left
+                        ? const BorderSide(color: Colors.white, width: 4)
+                        : BorderSide.none,
+                    right: left
+                        ? BorderSide.none
+                        : const BorderSide(color: Colors.white, width: 4),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        const Center(
+          child: Icon(
+            Icons.document_scanner_outlined,
+            size: 40,
+            color: Colors.white54,
+          ),
+        ),
+      ],
+    ),
+  );
 }

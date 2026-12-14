@@ -4,10 +4,11 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/routing/role_navigation.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../providers/auth_controller.dart';
 
 /// SCR-AUTH-02 Registration — FR-AUTH-01, NFR-04.3 (hashing server-side).
@@ -68,45 +69,33 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.createAccount)),
+      appBar: AppBar(),
       body: FormBody(
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
-                Icons.menu_book_rounded,
-                size: 48,
-                color: AppColors.primary,
-              ),
-              const SizedBox(height: AppSpacing.s),
-              Text(
-                s.appTagline,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: AppSpacing.l),
-              Text(
-                s.accountType,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: AppSpacing.s),
-              SegmentedButton<AppRole>(
-                segments: [
-                  ButtonSegment(
-                    value: AppRole.shopOwner,
-                    icon: const Icon(Icons.storefront_outlined),
-                    label: Text(s.iRunAShop),
-                  ),
-                  ButtonSegment(
-                    value: AppRole.customer,
-                    icon: const Icon(Icons.person_outline),
-                    label: Text(s.iAmACustomer),
-                  ),
+              HxBrandHeader(title: s.openNewAccount, subtitle: s.signupTagline),
+              HxSegments<AppRole>(
+                options: [
+                  (AppRole.shopOwner, s.ownerRole),
+                  (AppRole.customer, s.customerRole),
                 ],
-                selected: {_role},
-                onSelectionChanged: (v) => setState(() => _role = v.single),
+                selected: _role,
+                onSelected: (value) => setState(() => _role = value),
+              ),
+              const SizedBox(height: 10),
+              HxNotice(
+                tone: HxTone.info,
+                title: _role == AppRole.shopOwner
+                    ? s.ownerRoleNote
+                    : s.customerRoleNote,
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.pushNamed(context, AppRoutes.acceptInvite),
+                child: Text(s.employeeJoinNote, textAlign: TextAlign.center),
               ),
               const SizedBox(height: AppSpacing.l),
               AppTextField(
@@ -165,10 +154,17 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               ),
               const SizedBox(height: AppSpacing.m),
               FormError(_errorId),
-              AppButton(label: s.register, busy: _busy, onPressed: _submit),
+              HxButton(
+                kind: HxButtonKind.filled,
+                label: _role == AppRole.shopOwner
+                    ? s.signupAsOwner
+                    : s.signupAsCustomer,
+                busy: _busy,
+                onPressed: _submit,
+              ),
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: Text(s.haveAccount),
+                child: Text(s.alreadyHaveAccount),
               ),
             ],
           ),

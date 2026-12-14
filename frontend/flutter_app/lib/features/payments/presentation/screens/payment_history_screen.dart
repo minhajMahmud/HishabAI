@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
@@ -30,37 +31,32 @@ class PaymentHistoryScreen extends StatelessWidget {
               message: s.noPayments,
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: operations.payments.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final payment = operations.payments[index];
-              final received =
-                  payment.direction == PaymentDirection.customerReceipt;
-              return Card(
-                child: ListTile(
-                  title: Text(payment.partyName),
-                  subtitle: Text(
-                    '${received ? s.receivePayment : s.paySupplier} · ${payment.method}',
-                  ),
-                  trailing: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      MoneyText(
-                        payment.amountPaisa,
-                        color: received ? AppColors.success : AppColors.due,
-                      ),
-                      Text(
-                        payment.syncStatus,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+          return HxPage(
+            children: [
+              HxCard(
+                children: [
+                  for (final payment in operations.payments)
+                    Builder(
+                      builder: (context) {
+                        final received =
+                            payment.direction ==
+                            PaymentDirection.customerReceipt;
+                        return HxRow(
+                          leading: HxAvatar(payment.partyName),
+                          title: payment.partyName,
+                          subtitle:
+                              '${received ? s.receivePayment : s.paySupplier} · ${payment.method} · ${payment.syncStatus}',
+                          trailingText:
+                              '${received ? '+' : '−'}${formatMoney(payment.amountPaisa)}',
+                          trailingColor: received
+                              ? AppColors.success
+                              : AppColors.due,
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ],
           );
         },
       ),

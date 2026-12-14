@@ -57,9 +57,9 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
   static String _errorId(Object error) =>
       error is ApiException ? error.errorId : 'ERR-SEC-005';
 
-  void _snack(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _add() async {
     if (_busy || !_form.currentState!.validate()) return;
@@ -250,10 +250,7 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
                   if (!snapshot.hasData) return const StateView.loading();
                   final items = snapshot.data!;
                   if (items.isEmpty) {
-                    return StateView(
-                      icon: Icons.history,
-                      message: s.noResults,
-                    );
+                    return StateView(icon: Icons.history, message: s.noResults);
                   }
                   return ListView.separated(
                     controller: scroll,
@@ -584,8 +581,9 @@ class _PermissionChips extends StatelessWidget {
               FilterChip(
                 label: Text(s.permissionLabel(p)),
                 selected: selected.contains(p),
-                onSelected: (on) =>
-                    onChanged(on ? {...selected, p} : ({...selected}..remove(p))),
+                onSelected: (on) => onChanged(
+                  on ? {...selected, p} : ({...selected}..remove(p)),
+                ),
               ),
           ],
         ),

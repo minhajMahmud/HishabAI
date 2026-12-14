@@ -380,32 +380,38 @@ class _StepHeader extends StatelessWidget {
                 thickness: 2,
               ),
             ),
-          Semantics(
-            selected: i == current,
-            label: '${i + 1}/${labels.length} $label',
-            excludeSemantics: true,
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: i <= current
-                      ? AppColors.primary
-                      : theme.colorScheme.surfaceContainerHighest,
-                  foregroundColor: i <= current
-                      ? Colors.white
-                      : theme.colorScheme.onSurfaceVariant,
-                  child: i < current
-                      ? const Icon(Icons.check, size: 16)
-                      : Text('${i + 1}'),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: i == current ? FontWeight.w700 : null,
+          Flexible(
+            flex: 2,
+            child: Semantics(
+              selected: i == current,
+              label: '${i + 1}/${labels.length} $label',
+              excludeSemantics: true,
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: i <= current
+                        ? AppColors.primary
+                        : theme.colorScheme.surfaceContainerHighest,
+                    foregroundColor: i <= current
+                        ? Colors.white
+                        : theme.colorScheme.onSurfaceVariant,
+                    child: i < current
+                        ? const Icon(Icons.check, size: 16)
+                        : Text('${i + 1}'),
                   ),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: i == current ? FontWeight.w700 : null,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

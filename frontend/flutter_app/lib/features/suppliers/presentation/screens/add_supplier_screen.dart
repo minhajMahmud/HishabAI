@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
@@ -40,41 +40,64 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.supplier == null ? s.addSupplier : s.editSupplier),
+    final editing = widget.supplier != null;
+    Widget field(
+      TextEditingController controller,
+      String label, {
+      String? hint,
+      TextInputType? keyboard,
+      String? Function(String?)? validator,
+      int? maxLength,
+    }) => HxField(
+      child: TextFormField(
+        controller: controller,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          counterText: maxLength == null ? null : '',
+        ),
+        keyboardType: keyboard,
+        maxLength: maxLength,
+        textInputAction: TextInputAction.next,
+        validator: validator,
       ),
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(editing ? s.editSupplier : s.addNewSupplier)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
           children: [
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(labelText: s.supplierName),
+            HxFormHeader(
+              icon: Icons.local_shipping_outlined,
+              caption: editing ? widget.supplier!.name : null,
+            ),
+            field(
+              _name,
+              '${s.supplierName} *',
               validator: (value) =>
                   (value?.trim().isNotEmpty ?? false) ? null : s.supplierName,
             ),
-            TextFormField(
-              controller: _contact,
-              decoration: InputDecoration(labelText: s.contactPerson),
+            field(_contact, s.contactPerson),
+            field(
+              _phone,
+              s.mobileNumber,
+              hint: '01XXXXXXXXX',
+              keyboard: TextInputType.phone,
             ),
-            TextFormField(
-              controller: _phone,
-              decoration: InputDecoration(labelText: s.phoneOptional),
-              keyboardType: TextInputType.phone,
-            ),
-            TextFormField(
-              controller: _email,
-              decoration: const InputDecoration(labelText: 'Email'),
-              keyboardType: TextInputType.emailAddress,
-            ),
-            TextFormField(
-              controller: _address,
-              decoration: InputDecoration(labelText: s.address),
+            field(_email, 'Email', keyboard: TextInputType.emailAddress),
+            field(
+              _address,
+              s.addressOptional,
+              hint: s.addressPlaceholder,
               maxLength: 255,
             ),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            HxFormActions(
+              saveLabel: editing ? s.save : s.saveSupplier,
+              busy: _busy,
+              onSave: _save,
+              cancelLabel: s.cancelAction,
+            ),
           ],
         ),
       ),
@@ -96,7 +119,9 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
           outstandingPaisa: widget.supplier?.outstandingPaisa ?? 0,
         ),
       );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      showHxToast(context, AppStrings.of(context).saved);
+      Navigator.pop(context);
     } on ArgumentError catch (error) {
       _showError(error.message.toString());
     } on StateError catch (error) {
@@ -108,7 +133,5 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => showHxToast(context, message, error: true);
 }

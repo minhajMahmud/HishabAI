@@ -4,10 +4,10 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/routing/app_routes.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../providers/auth_controller.dart';
 
 /// SCR-AUTH-01 Login — FR-AUTH-02, NFR-04.1.
@@ -25,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _employeeTab = false;
   String? _errorId;
 
   @override
@@ -56,7 +57,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final theme = Theme.of(context);
+    // Same login endpoint for both; the server decides the role. The tab only adapts the copy.
+    final employee = _employeeTab;
     return Scaffold(
       body: FormBody(
         child: Form(
@@ -65,25 +67,18 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.menu_book_rounded,
-                  size: 64,
-                  color: AppColors.primary,
+                HxBrandHeader(
+                  title: s.appTitle,
+                  subtitle: employee ? s.employeeLoginTagline : s.brandTagline,
                 ),
-                const SizedBox(height: AppSpacing.m),
-                Text(
-                  s.appTitle,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineMedium,
+                HxSegments<bool>(
+                  options: [(false, s.ownerRole), (true, s.employeeRole)],
+                  selected: employee,
+                  onSelected: (value) => setState(() => _employeeTab = value),
                 ),
-                Text(
-                  s.appTagline,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: AppSpacing.xxl),
+                const SizedBox(height: 14),
                 AppTextField(
-                  label: s.mobileOrEmail,
+                  label: employee ? s.mobile : s.mobileOrEmail,
                   controller: _identifier,
                   keyboardType: TextInputType.emailAddress,
                   autofillHints: const [
@@ -105,28 +100,41 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Text(s.sessionExpired, textAlign: TextAlign.center),
                   ),
                 FormError(_errorId),
-                AppButton(label: s.login, busy: _busy, onPressed: _submit),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.forgotPassword),
-                    child: Text(s.forgotPassword),
+                HxButton(
+                  kind: HxButtonKind.filled,
+                  label: employee ? s.loginAsEmployee : s.loginAsOwner,
+                  busy: _busy,
+                  onPressed: _submit,
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: employee
+                      ? null
+                      : () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.forgotPassword,
+                        ),
+                  child: Text(
+                    employee ? s.employeeForgot : s.forgotReset,
+                    textAlign: TextAlign.center,
+                    style: Hx.body,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.l),
-                AppButton(
-                  label: s.createAccount,
-                  outlined: true,
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.register),
+                const SizedBox(height: 4),
+                HxButton(
+                  label: employee ? s.joinWithShopCode : s.openNewAccount,
+                  onPressed: () => Navigator.pushNamed(
+                    context,
+                    employee ? AppRoutes.acceptInvite : AppRoutes.register,
+                  ),
                 ),
-                TextButton.icon(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.acceptInvite),
-                  icon: const Icon(Icons.badge_outlined),
-                  label: Text(s.haveInviteCode),
-                ),
+                if (!employee)
+                  TextButton.icon(
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.acceptInvite),
+                    icon: const Icon(Icons.badge_outlined),
+                    label: Text(s.haveInviteCode),
+                  ),
               ],
             ),
           ),

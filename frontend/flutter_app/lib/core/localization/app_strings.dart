@@ -78,7 +78,7 @@ class AppStrings {
 
   // Shop profile
   String get shopSetupTitle => _t('দোকানের তথ্য দিন', 'Set up your shop');
-  String get shopProfile => _t('দোকানের প্রোফাইল', 'Shop profile');
+  String get shopProfile => _t('শপ প্রোফাইল', 'Shop profile');
   String get sectionBasic => _t('মৌলিক তথ্য', 'Basic information');
   String get sectionContact => _t('যোগাযোগ', 'Contact');
   String get sectionHours => _t('ব্যবসার সময়', 'Business hours');
@@ -157,31 +157,31 @@ class AppStrings {
   String get purchase => _t('কেনা', 'Purchase');
   String get expense => _t('খরচ', 'Expense');
   String get customerDue => _t('বাকি', 'Customer due');
-  String get inventory => _t('মজুদ', 'Inventory');
-  String get suppliers => _t('সরবরাহকারী', 'Suppliers');
+  String get inventory => _t('স্টক', 'Inventory');
+  String get suppliers => _t('সাপ্লায়ার', 'Suppliers');
   String get paymentHistory => _t('পেমেন্ট ইতিহাস', 'Payment history');
   String get syncStatus => _t('সিঙ্ক অবস্থা', 'Sync status');
-  String get addCustomer => _t('গ্রাহক যোগ করুন', 'Add customer');
-  String get editCustomer => _t('গ্রাহক সম্পাদনা', 'Edit customer');
-  String get customerName => _t('গ্রাহকের নাম', 'Customer name');
+  String get addCustomer => _t('কাস্টমার যোগ করুন', 'Add customer');
+  String get editCustomer => _t('কাস্টমার সম্পাদনা', 'Edit customer');
+  String get customerName => _t('কাস্টমারের নাম', 'Customer name');
   String get address => _t('ঠিকানা', 'Address');
   String get phoneOptional => _t('মোবাইল (ঐচ্ছিক)', 'Phone (optional)');
   String get openingDue => _t('প্রারম্ভিক বাকি', 'Opening due');
   String get currentDue => _t('বর্তমান বাকি', 'Current due');
   String get totalDue => _t('মোট বাকি', 'Total due');
-  String get customerDetails => _t('গ্রাহকের তথ্য', 'Customer details');
+  String get customerDetails => _t('কাস্টমারের তথ্য', 'Customer details');
   String get ledger => _t('খাতা', 'Ledger');
-  String get noCustomers => _t('কোনো গ্রাহক নেই', 'No customers yet');
-  String get addSupplier => _t('সরবরাহকারী যোগ করুন', 'Add supplier');
-  String get editSupplier => _t('সরবরাহকারী সম্পাদনা', 'Edit supplier');
-  String get supplierName => _t('সরবরাহকারীর নাম', 'Supplier name');
+  String get noCustomers => _t('কোনো কাস্টমার নেই', 'No customers yet');
+  String get addSupplier => _t('সাপ্লায়ার যোগ করুন', 'Add supplier');
+  String get editSupplier => _t('সাপ্লায়ার সম্পাদনা', 'Edit supplier');
+  String get supplierName => _t('সাপ্লায়ারের নাম', 'Supplier name');
   String get contactPerson => _t('যোগাযোগের ব্যক্তি', 'Contact person');
   String get outstanding => _t('বকেয়া', 'Outstanding');
-  String get noSuppliers => _t('কোনো সরবরাহকারী নেই', 'No suppliers yet');
+  String get noSuppliers => _t('কোনো সাপ্লায়ার নেই', 'No suppliers yet');
   String get addProduct => _t('পণ্য যোগ করুন', 'Add product');
   String get products => _t('পণ্য', 'Products');
   String get noProducts => _t('কোনো পণ্য নেই', 'No products yet');
-  String get lowStock => _t('কম মজুদ', 'Low stock');
+  String get lowStock => _t('কম স্টক', 'Low stock');
   String get deadStock => _t('অচল পণ্য', 'Dead stock');
   String get productDetails => _t('পণ্যের তথ্য', 'Product details');
   String get allProducts => _t('সব পণ্য', 'All products');
@@ -196,15 +196,15 @@ class AppStrings {
   String get unit => _t('একক', 'Unit');
   String get purchasePrice => _t('ক্রয় মূল্য', 'Purchase price');
   String get sellingPrice => _t('বিক্রয় মূল্য', 'Selling price');
-  String get minimumStock => _t('সর্বনিম্ন মজুদ', 'Minimum stock');
-  String get currentStock => _t('বর্তমান মজুদ', 'Current stock');
-  String get openingStock => _t('প্রারম্ভিক মজুদ', 'Opening stock');
-  String get adjustStock => _t('মজুদ সমন্বয়', 'Adjust stock');
+  String get minimumStock => _t('সর্বনিম্ন স্টক', 'Minimum stock');
+  String get currentStock => _t('বর্তমান স্টক', 'Current stock');
+  String get openingStock => _t('প্রারম্ভিক স্টক', 'Opening stock');
+  String get adjustStock => _t('স্টক সমন্বয়', 'Adjust stock');
   String get adjustmentReason => _t('সমন্বয়ের কারণ', 'Adjustment reason');
   String get addTransaction => _t('লেনদেন যোগ করুন', 'Add transaction');
   String get transactionType => _t('লেনদেনের ধরন', 'Transaction type');
-  String get customer => _t('গ্রাহক', 'Customer');
-  String get supplier => _t('সরবরাহকারী', 'Supplier');
+  String get customer => _t('কাস্টমার', 'Customer');
+  String get supplier => _t('সাপ্লায়ার', 'Supplier');
   String get walkInSale => _t('সাধারণ বিক্রি', 'Walk-in sale');
   String get quantity => _t('পরিমাণ', 'Quantity');
   String get amount => _t('পরিমাণ', 'Amount');
@@ -221,7 +221,7 @@ class AppStrings {
   String get dateRange => _t('তারিখের সীমা', 'Date range');
   String get clearFilters => _t('ফিল্টার মুছুন', 'Clear filters');
   String get receivePayment => _t('পেমেন্ট গ্রহণ', 'Receive payment');
-  String get paySupplier => _t('সরবরাহকারীকে পেমেন্ট', 'Pay supplier');
+  String get paySupplier => _t('সাপ্লায়ারকে পেমেন্ট', 'Pay supplier');
   String get paymentMethod => _t('পেমেন্ট পদ্ধতি', 'Payment method');
   String get cash => _t('নগদ', 'Cash');
   String get bank => _t('ব্যাংক', 'Bank');
@@ -317,19 +317,19 @@ class AppStrings {
     'কিছু এন্ট্রি সার্ভারে পাঠানো যায়নি। সিঙ্ক অবস্থা দেখুন।',
     'Some entries could not be sent to the server. Check sync status.',
   );
-  String get cashReceived => _t('নগদ গ্রহণ', 'Cash received');
-  String get creditSales => _t('বাকিতে বিক্রি', 'Credit sales');
-  String get customerDues =>
-      _t('গ্রাহকের মোট বাকি', 'Outstanding customer dues');
-  String get cashBalance => _t('নগদ ব্যালেন্স', 'Current cash balance');
+  String get cashReceived => _t('নগদ প্রাপ্তি', 'Cash received');
+  String get creditSales => _t('বাকি বিক্রি', 'Credit sales');
+  String get customerDues => _t('কাস্টমারের বাকি', 'Outstanding customer dues');
+  String get cashBalance =>
+      _t('বর্তমান ক্যাশ ব্যালেন্স', 'Current cash balance');
   String get supplierPayments =>
-      _t('আসন্ন সরবরাহকারী পেমেন্ট', 'Upcoming supplier payments');
+      _t('সাপ্লায়ার পাওনা', 'Upcoming supplier payments');
   String get noDataYet => _t(
     'এখনো কোনো লেনদেন নেই। হিসাব শুরু করলে এখানে দেখা যাবে।',
     'No transactions yet. Figures appear here once you start recording.',
   );
-  String get latestInsight => _t('সর্বশেষ অন্তর্দৃষ্টি', 'Latest insight');
-  String get insights => _t('ব্যবসার অন্তর্দৃষ্টি', 'Business insights');
+  String get latestInsight => _t('এআই পরামর্শ', 'Latest insight');
+  String get insights => _t('এআই পরামর্শ', 'Business insights');
   String get scanInvoice => _t('চালান স্ক্যান', 'Scan invoice');
   String get cashFlowForecast =>
       _t('নগদ প্রবাহের পূর্বাভাস', 'Cash-flow estimate');
@@ -353,7 +353,7 @@ class AppStrings {
     'I have reviewed this low-confidence information',
   );
   String get unknownCustomer => _t(
-    'গ্রাহক মেলেনি। তালিকা থেকে গ্রাহক বাছুন।',
+    'কাস্টমার মেলেনি। তালিকা থেকে কাস্টমার বাছুন।',
     'Customer not matched. Choose a customer from the list.',
   );
   String get unknownProduct => _t(
@@ -408,8 +408,8 @@ class AppStrings {
     'sales' => _t('বিক্রি', 'Sales'),
     'purchases' => _t('ক্রয় ও খরচ', 'Purchases & expenses'),
     'customers' => _t('ক্রেতা', 'Customers'),
-    'suppliers' => _t('সরবরাহকারী', 'Suppliers'),
-    'inventory' => _t('মজুদ', 'Inventory'),
+    'suppliers' => _t('সাপ্লায়ার', 'Suppliers'),
+    'inventory' => _t('স্টক', 'Inventory'),
     'payments' => _t('টাকা গ্রহণ/প্রদান', 'Payments'),
     'voice' => _t('ভয়েস এন্ট্রি', 'Voice entry'),
     'invoices' => _t('চালান স্ক্যান', 'Invoice scan'),
@@ -431,15 +431,15 @@ class AppStrings {
       'Add customers and edit their details.',
     ),
     'suppliers' => _t(
-      'সরবরাহকারী যোগ ও তথ্য বদলাতে পারবেন।',
+      'সাপ্লায়ার যোগ ও তথ্য বদলাতে পারবেন।',
       'Add suppliers and edit their details.',
     ),
     'inventory' => _t(
-      'পণ্য যোগ, দাম বদল ও মজুদ সমন্বয় করতে পারবেন।',
+      'পণ্য যোগ, দাম বদল ও স্টক সমন্বয় করতে পারবেন।',
       'Add and edit products and adjust stock.',
     ),
     'payments' => _t(
-      'ক্রেতার কাছ থেকে টাকা নেওয়া ও সরবরাহকারীকে টাকা দেওয়া লিখতে পারবেন।',
+      'ক্রেতার কাছ থেকে টাকা নেওয়া ও সাপ্লায়ারকে টাকা দেওয়া লিখতে পারবেন।',
       'Record money received from customers and paid to suppliers.',
     ),
     'voice' => _t(
@@ -451,11 +451,11 @@ class AppStrings {
       'Scan invoice photos; they check each one before saving.',
     ),
     'reports' => _t(
-      'আজকের হিসাব ও বিক্রি/মজুদ রিপোর্ট দেখতে পারবেন।',
+      'আজকের হিসাব ও বিক্রি/স্টক রিপোর্ট দেখতে পারবেন।',
       "See today's figures and sales and stock reports.",
     ),
     'notifications' => _t(
-      'কম মজুদ ও বাকির নোটিফিকেশন দেখতে পারবেন।',
+      'কম স্টক ও বাকির নোটিফিকেশন দেখতে পারবেন।',
       'See low-stock and due reminders.',
     ),
     'corrections' => _t(
@@ -475,9 +475,9 @@ class AppStrings {
   String permissionGroupLabel(PermissionGroup group) => switch (group) {
     PermissionGroup.transactions => _t('লেনদেন', 'Transactions'),
     PermissionGroup.customers => _t('ক্রেতা', 'Customers'),
-    PermissionGroup.inventory => _t('মজুদ', 'Inventory'),
+    PermissionGroup.inventory => _t('স্টক', 'Inventory'),
     PermissionGroup.suppliers => _t(
-      'ক্রয় ও সরবরাহকারী',
+      'ক্রয় ও সাপ্লায়ার',
       'Purchases & suppliers',
     ),
     PermissionGroup.finance => _t('টাকা ও হিসাব', 'Finance'),
@@ -491,7 +491,7 @@ class AppStrings {
       'Sales assistant',
     ),
     PermissionTemplate.inventoryAssistant => _t(
-      'মজুদ সহকারী',
+      'স্টক সহকারী',
       'Inventory assistant',
     ),
     PermissionTemplate.accountant => _t('হিসাবরক্ষক', 'Accountant'),
@@ -539,7 +539,7 @@ class AppStrings {
     final entity = switch (entityType) {
       'transaction' => _t('লেনদেন', 'transaction'),
       'customer' => _t('ক্রেতা', 'customer'),
-      'supplier' => _t('সরবরাহকারী', 'supplier'),
+      'supplier' => _t('সাপ্লায়ার', 'supplier'),
       'product' => _t('পণ্য', 'product'),
       'payment' => _t('পেমেন্ট', 'payment'),
       'invoice' => _t('চালান', 'invoice'),
@@ -566,7 +566,7 @@ class AppStrings {
       'update' => _t('$entity বদল', 'Updated $entity'),
       'cancel' => _t('$entity বাতিল', 'Cancelled $entity'),
       'correct' => _t('$entity সংশোধন', 'Corrected $entity'),
-      'adjust_stock' => _t('মজুদ সমন্বয়', 'Stock movement recorded'),
+      'adjust_stock' => _t('স্টক সমন্বয়', 'Stock movement recorded'),
       'adjust_due' => _t('বাকি সমন্বয়', 'Due adjusted'),
       'confirm' => _t('চালান নিশ্চিত', 'Invoice confirmed'),
       'reject' => _t('চালান বাতিল', 'Invoice rejected'),
@@ -743,7 +743,7 @@ class AppStrings {
   String get invoiceLines => _t('পণ্যের তালিকা', 'Invoice items');
   String get confirmPurchase => _t('কেনা নিশ্চিত করুন', 'Confirm purchase');
   String get rejectInvoice => _t('চালান বাতিল', 'Reject invoice');
-  String get chooseSupplier => _t('সরবরাহকারী বাছুন', 'Choose a supplier');
+  String get chooseSupplier => _t('সাপ্লায়ার বাছুন', 'Choose a supplier');
   String get chooseProduct => _t('পণ্য বাছুন', 'Choose a product');
   String get invoicePaidAmount => _t('এখন পরিশোধ', 'Paid now');
   String get demoInsightsNotice => _t(
@@ -751,7 +751,7 @@ class AppStrings {
     'Demonstration examples—not generated from your shop data.',
   );
   String get salesInsights => _t('বিক্রি', 'Sales');
-  String get stockInsights => _t('মজুদ', 'Stock');
+  String get stockInsights => _t('স্টক', 'Stock');
   String get dueInsights => _t('বাকি', 'Dues');
   String get cashFlowInsights => _t('নগদ প্রবাহ', 'Cash flow');
   String get insightExplanation => _t('কেন দেখানো হচ্ছে', 'Why this insight');
@@ -769,7 +769,7 @@ class AppStrings {
   String get expectedCollections =>
       _t('সম্ভাব্য আদায়', 'Expected collections');
   String get expectedSupplierPayments =>
-      _t('সম্ভাব্য সরবরাহকারী পেমেন্ট', 'Expected supplier payments');
+      _t('সম্ভাব্য সাপ্লায়ার পেমেন্ট', 'Expected supplier payments');
   String get expectedRequirement =>
       _t('সম্ভাব্য নগদ প্রয়োজন', 'Expected cash requirement');
   String get availableCash => _t('বর্তমান নগদ', 'Available cash');
@@ -786,7 +786,7 @@ class AppStrings {
       _t('এখনো কোনো পূর্বাভাস নেই', 'No forecast is available yet');
   String get reopenCamera => _t('আবার ছবি তুলুন', 'Retake photo');
   String get enterInvoiceDateHint => _t('YYYY-MM-DD', 'YYYY-MM-DD');
-  String get totalDueForInvoice => _t('সরবরাহকারীর বাকি', 'Supplier due');
+  String get totalDueForInvoice => _t('সাপ্লায়ারের বাকি', 'Supplier due');
   String get selectExistingEntity =>
       _t('বিদ্যমান তালিকা থেকে মিলিয়ে নিন', 'Match an existing record');
   String get reviewBeforeSave => _t(
@@ -802,18 +802,18 @@ class AppStrings {
   String get revenue => _t('আয়', 'Revenue');
   String get costOfGoodsSold =>
       _t('বিক্রিত পণ্যের ক্রয়মূল্য', 'Cost of goods sold');
-  String get grossProfit => _t('মোট লাভ', 'Gross profit');
-  String get netProfit => _t('নিট লাভ', 'Net profit');
+  String get grossProfit => _t('মোট মুনাফা', 'Gross profit');
+  String get netProfit => _t('নিট মুনাফা', 'Net profit');
   String get expenses => _t('খরচ', 'Expenses');
   String get expensesAndPurchases =>
       _t('খরচ ও কেনাকাটা', 'Expenses & purchases');
-  String get inventoryReport => _t('মজুদের রিপোর্ট', 'Inventory report');
-  String get customerDueReport => _t('গ্রাহকের বাকি', 'Customer dues');
+  String get inventoryReport => _t('স্টকের রিপোর্ট', 'Inventory report');
+  String get customerDueReport => _t('কাস্টমারের বাকি', 'Customer dues');
   String get supplierOutstandingReport =>
-      _t('সরবরাহকারীর বকেয়া', 'Supplier outstanding');
+      _t('সাপ্লায়ারের বকেয়া', 'Supplier outstanding');
   String get salesReport => _t('বিক্রির রিপোর্ট', 'Sales report');
   String get totalSales => _t('মোট বিক্রি', 'Total sales');
-  String get stockStatus => _t('মজুদের অবস্থা', 'Stock status');
+  String get stockStatus => _t('স্টকের অবস্থা', 'Stock status');
   String get normalStock => _t('স্বাভাবিক', 'Normal');
   String get daily => _t('দৈনিক', 'Daily');
   String get weekly => _t('সাপ্তাহিক', 'Weekly');
@@ -845,22 +845,22 @@ class AppStrings {
 
   // Notifications and data status
   String get allNotifications => _t('সব', 'All');
-  String get stockNotifications => _t('মজুদ', 'Stock');
-  String get dueNotifications => _t('গ্রাহকের বাকি', 'Dues');
-  String get supplierNotifications => _t('সরবরাহকারী', 'Supplier');
+  String get stockNotifications => _t('স্টক', 'Stock');
+  String get dueNotifications => _t('কাস্টমারের বাকি', 'Dues');
+  String get supplierNotifications => _t('সাপ্লায়ার', 'Supplier');
   String get businessNotifications => _t('ব্যবসা', 'Business');
   String get markAllRead => _t('সব পড়া হয়েছে', 'Mark all read');
   String get noNotifications => _t('কোনো নোটিফিকেশন নেই', 'No notifications');
   String notificationTitle(String type) => switch (type) {
-    'lowStock' => _t('কম মজুদের সতর্কতা', 'Low-stock alert'),
-    'customerDue' => _t('গ্রাহকের বাকি', 'Customer due reminder'),
-    'supplierOutstanding' => _t('সরবরাহকারীর বকেয়া', 'Supplier outstanding'),
+    'lowStock' => _t('কম স্টকের সতর্কতা', 'Low-stock alert'),
+    'customerDue' => _t('কাস্টমারের বাকি', 'Customer due reminder'),
+    'supplierOutstanding' => _t('সাপ্লায়ারের বকেয়া', 'Supplier outstanding'),
     _ => _t('ব্যবসার সতর্কতা', 'Business alert'),
   };
   String notificationDetail(String type, String target, String amount) =>
       switch (type) {
         'lowStock' => _t(
-          '$target-এর মজুদ সর্বনিম্ন সীমায় বা তার নিচে।',
+          '$target-এর স্টক সর্বনিম্ন সীমায় বা তার নিচে।',
           '$target is at or below its minimum stock level.',
         ),
         'customerDue' => _t(
@@ -911,6 +911,357 @@ class AppStrings {
   String get logoutPendingSync => _t(
     'কিছু তথ্য সিঙ্কের অপেক্ষায় আছে। লগআউট করলে স্থানীয় তথ্য মুছবে না।',
     'Some records are pending sync. Logging out will not remove local data.',
+  );
+
+  // Figma screen copy
+  String timeGreeting(DateTime now) => now.hour < 12
+      ? _t('শুভ সকাল', 'Good morning')
+      : now.hour < 17
+      ? _t('শুভ দুপুর', 'Good afternoon')
+      : _t('শুভ সন্ধ্যা', 'Good evening');
+  String relativeDay(DateTime when, DateTime now) {
+    final days = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime(when.year, when.month, when.day)).inDays;
+    return switch (days) {
+      <= 0 => _t('আজ', 'Today'),
+      1 => _t('গতকাল', 'Yesterday'),
+      _ => _t('$days দিন আগে', '$days days ago'),
+    };
+  }
+
+  String get deactivate => _t('ডিঅ্যাক্টিভেট করুন', 'Deactivate');
+  String get activate => _t('সক্রিয় করুন', 'Activate');
+  String get deactivateTitle =>
+      _t('অ্যাকাউন্ট ডিঅ্যাক্টিভেট করবেন?', 'Deactivate this account?');
+  String get deactivateBody => _t(
+    'ডিঅ্যাক্টিভেট করলে এই কাস্টমারের তথ্য ও লেনদেন আর সক্রিয় তালিকায় দেখা যাবে না। আপনি কি নিশ্চিত?',
+    'Their details and transactions will no longer show in the active list. Are you sure?',
+  );
+  String get confirmAction => _t('নিশ্চিত করুন', 'Confirm');
+  String get deactivated =>
+      _t('অ্যাকাউন্ট ডিঅ্যাক্টিভেট হয়েছে', 'Account deactivated');
+  String get deactivateNeedsZeroDue => _t(
+    'বকেয়া শূন্য হলে তবেই ডিঅ্যাক্টিভেট করা যাবে।',
+    'Clear the due before deactivating.',
+  );
+  String reminderMessage(String name, String amount) => _t(
+    'প্রিয় $name, আপনার বকেয়া $amount। সুবিধামতো সময়ে পরিশোধ করুন। ধন্যবাদ।',
+    'Dear $name, your due is $amount. Please pay at your convenience. Thank you.',
+  );
+  String get reminderCopied => _t(
+    'তাগাদার বার্তা কপি হয়েছে — SMS বা WhatsApp-এ পেস্ট করে পাঠান',
+    'Reminder copied — paste it into SMS or WhatsApp',
+  );
+  String get supplierDetails => _t('সাপ্লায়ার বিস্তারিত', 'Supplier details');
+  String get ledgerSummary => _t('লেজার সারাংশ', 'Ledger summary');
+  String get payableNow => _t('এখন পরিশোধযোগ্য', 'Payable now');
+  String get cancelAction => _t('বাতিল করুন', 'Cancel');
+  String get saveCustomer => _t('কাস্টমার সংরক্ষণ করুন', 'Save customer');
+  String get saveSupplier => _t('সাপ্লায়ার সংরক্ষণ করুন', 'Save supplier');
+  String get mobileNumber => _t('মোবাইল নম্বর', 'Mobile number');
+  String get addressOptional => _t('ঠিকানা (ঐচ্ছিক)', 'Address (optional)');
+  String get accountStart => _t('হিসাবের শুরু', 'Opening balance');
+  String get openingDueNote => _t(
+    '"শুরুতে বাকি" শুধু পুরনো বকেয়া যোগ করতে দিন। এরপর প্রতিটি লেনদেন যোগ হলে বাকি নিজে থেকেই আপডেট হবে।',
+    'Use "opening due" only for old dues. After that every transaction updates the due automatically.',
+  );
+  String get openingDueLabel => _t('শুরুতে বাকি আছে (৳)', 'Opening due (৳)');
+  String get namePlaceholder => _t('যেমনঃ রহিম মিয়া', 'e.g. Rahim Mia');
+  String get addressPlaceholder =>
+      _t('দোকান/বাসার ঠিকানা লিখুন', 'Shop or home address');
+  String get yourItems => _t('আপনার মালের তালিকা', 'Your items');
+  String buySell(String buy, String sell) =>
+      _t('কেনা $buy • বিক্রি $sell', 'Buy $buy • Sell $sell');
+  String profitPer(String amount, String unit) =>
+      _t('লাভ $amount প্রতি $unit', 'Profit $amount per $unit');
+  String get low => _t('কম', 'Low');
+  String todaySalesSummary(int count, String total) => _t(
+    'আজ $countটি বিক্রি • মোট $total',
+    '$count sales today • total $total',
+  );
+  String get priceChangeTitle => _t('দাম পরিবর্তন', 'Change prices');
+  String get priceChangeHint => _t(
+    'যে পণ্যের দাম বদলাতে চান, তার পাশে "দাম বদলান" চাপুন।',
+    'Tap "Change price" next to the product you want to update.',
+  );
+  String get changePrice => _t('দাম বদলান', 'Change price');
+  String inStockNow(String qty) =>
+      _t('এখন স্টকে আছে: $qty', 'In stock now: $qty');
+  String currentPricePer(String unit) =>
+      _t('এখনকার দাম (প্রতি $unit)', 'Current price (per $unit)');
+  String get buyPrice => _t('কেনা দাম', 'Buy price');
+  String get sellPrice => _t('বিক্রির দাম', 'Sell price');
+  String get enterNewPrice => _t('নতুন দাম লিখুন', 'Enter new price');
+  String newBuyPricePer(String unit) =>
+      _t('নতুন কেনা দাম (প্রতি $unit)', 'New buy price (per $unit)');
+  String newSellPricePer(String unit) =>
+      _t('নতুন বিক্রির দাম (প্রতি $unit)', 'New sell price (per $unit)');
+  String profitPreview(String unit, String amount) => _t(
+    'প্রতি $unit-এ আপনার লাভ হবে $amount',
+    'You will make $amount per $unit',
+  );
+  String get lossWarning => _t(
+    'বিক্রয় মূল্য থেকে ক্রয় মূল্য বেশি হলে লাভ হবে না — খেয়াল রাখুন',
+    'If the buy price is above the sell price you make no profit — take care',
+  );
+  String get priceUpdated => _t('দাম আপডেট হয়েছে', 'Price updated');
+  String get priceUpdatedTitle => _t('দাম আপডেট', 'Price update');
+  String get priceUpdatedBody => _t(
+    'নতুন দাম এখন থেকে বিক্রি ও লাভের হিসাবে ব্যবহার হবে।',
+    'The new price is used for sales and profit from now on.',
+  );
+  String get changeMorePrices =>
+      _t('আরও পণ্যের দাম বদলান', 'Change more prices');
+  String get backToStock => _t('স্টকে ফিরে যান', 'Back to stock');
+  String get addNewProduct => _t('নতুন পণ্য যোগ করুন', 'Add new product');
+  String get productNameHint => _t('যেমনঃ মিনিকেট চাল', 'e.g. Miniket rice');
+  String get quantityLabel => _t('পরিমাণ', 'Quantity');
+  String get purchasePricePerUnit =>
+      _t('ক্রয় মূল্য (প্রতি একক) ৳', 'Purchase price (per unit) ৳');
+  String get sellingPricePerUnit =>
+      _t('বিক্রয় মূল্য (প্রতি একক) ৳', 'Selling price (per unit) ৳');
+  List<String> get unitChoices => isBn
+      ? const ['বস্তা', 'কেজি', 'লিটার', 'পিস']
+      : const ['sack', 'kg', 'litre', 'piece'];
+  String get speechUnclear =>
+      _t('কথা স্পষ্ট শোনা যায়নি', 'Could not hear clearly');
+  String get speechUnclearBody => _t(
+    'মাইক চেপে লেনদেনের কথাটি আবার বলুন।',
+    'Tap the mic and say the transaction again.',
+  );
+  String get nothingSaved => _t('কোনো লেনদেন সেভ হয়নি', 'Nothing was saved');
+  String get nothingSavedBody => _t(
+    'অস্পষ্ট কথার ভিত্তিতে খাতায় কিছু যোগ করা হয়নি।',
+    'Nothing was added to the khata from unclear speech.',
+  );
+  String get speakTipsTitle =>
+      _t('স্পষ্টভাবে বলার পরামর্শ', 'Tips for speaking clearly');
+  String get speakTips => _t(
+    '• শান্ত জায়গায়, মাইকের কাছে কথা বলুন।\n• কাস্টমার, পণ্য ও পরিমাণ ধীরে বলুন।\n• নগদ কত দিলেন, তা পরিষ্কার করে বলুন।',
+    '• Speak close to the mic in a quiet place.\n• Say customer, product and quantity slowly.\n• Say clearly how much cash was paid.',
+  );
+  String get orType => _t('অথবা লিখে দিন', 'Or type it');
+  String youSaid(int percent) =>
+      _t('আপনি বলেছেন (এআই নিশ্চিত $percent%)', 'You said (AI $percent% sure)');
+  String get aiNotSure =>
+      _t('এআই নিশ্চিতভাবে বুঝতে পারেনি', 'The AI is not sure');
+  String get aiNotSureBody => _t(
+    'লেনদেন সেভ হয়নি। আবার বলুন অথবা নিজে তথ্য ঠিক করুন।',
+    'Nothing is saved. Say it again or correct the details yourself.',
+  );
+  String get productNotFound =>
+      _t('পণ্যটি খুঁজে পাওয়া যায়নি', 'Product not found');
+  String get customerNotFound =>
+      _t('কাস্টমারকে খুঁজে পাওয়া যায়নি', 'Customer not found');
+  String get notSavedPick => _t(
+    'লেনদেন সেভ হয়নি। তালিকা থেকে সঠিকটি বেছে নিন অথবা আবার বলুন।',
+    'Nothing is saved. Pick the right one from the list or say it again.',
+  );
+  String get chooseRightCustomer =>
+      _t('সঠিক কাস্টমার বেছে নিন', 'Choose the right customer');
+  String sameNameCustomers(int n) => _t(
+    'একই নামে $n জন কাস্টমার আছেন। আইডি ও মোবাইল নম্বর মিলিয়ে একজন বেছে নিন।',
+    '$n customers share this name. Match the ID and mobile to pick one.',
+  );
+  String get fixYourself => _t('নিজে ঠিক করুন', 'Fix it yourself');
+  String get reverify => _t('পুনরায় যাচাই করুন', 'Re-verify text');
+  String get type => _t('ধরন', 'Type');
+  String get cashPaid => _t('নগদ পরিশোধ', 'Cash paid');
+  String get transactionHistoryTitle =>
+      _t('লেনদেনের ইতিহাস', 'Transaction history');
+  String get transactionDetails =>
+      _t('লেনদেনের বিস্তারিত', 'Transaction details');
+  String get last7Days => _t('গত ৭ দিন', 'Last 7 days');
+  String get todayShort => _t('আজ', 'Today');
+  String countItems(int n) => _t('$nটি', '$n');
+  String itemsCount(int n) => _t('$nটি পণ্য', '$n items');
+  String get viewDetails => _t('বিস্তারিত দেখুন', 'View details');
+  String get fullyPaid => _t('সম্পূর্ণ পরিশোধিত', 'Fully paid');
+  String get partlyPaid => _t('আংশিক পরিশোধিত', 'Partly paid');
+  String get unpaid => _t('অপরিশোধিত', 'Unpaid');
+  String dueAmount(String amount) => _t('বাকি $amount', 'Due $amount');
+  String get allShown => _t(
+    'এই সময়ের সব লেনদেন দেখানো হয়েছে',
+    'All transactions for this period are shown',
+  );
+  String transactionNo(String id) =>
+      _t('লেনদেন নং: $id', 'Transaction no: $id');
+  String get customerAccountTxn =>
+      _t('কাস্টমার অ্যাকাউন্টের লেনদেন', 'Customer account transaction');
+  String get generalTransaction => _t('সাধারণ লেনদেন', 'General transaction');
+  String get generalTransactionBody => _t(
+    'কাস্টমার অ্যাকাউন্ট নেই। কোনো ব্যক্তির নাম সংরক্ষণ করা হয়নি।',
+    'No customer account. No person was recorded.',
+  );
+  String get productDetailsTitle => _t('পণ্যের বিবরণ', 'Items');
+  String get paymentBreakdown => _t('পরিশোধের হিসাব', 'Payment breakdown');
+  String get totalPrice => _t('মোট মূল্য', 'Total price');
+  String get thisTxnDue => _t('এই লেনদেনের বাকি', 'Due on this transaction');
+  String get dueAddedToKhata =>
+      _t('বাকি খাতায় যোগ হয়েছে।', 'The due was added to the khata.');
+  String get paidInFull =>
+      _t('সম্পূর্ণ টাকা গ্রহণ করা হয়েছে।', 'The full amount was received.');
+  String get currentKhataDue =>
+      _t('খাতায় বর্তমান মোট বাকি', 'Current total due in khata');
+  String get backToHistory =>
+      _t('লেনদেনের ইতিহাসে ফিরুন', 'Back to transaction history');
+  String get cancelled => _t('বাতিল', 'Cancelled');
+  String get newTransaction => _t('নতুন লেনদেন', 'New transaction');
+  String get verifyAction => _t('যাচাই করুন', 'Review');
+  String get transactionSaved =>
+      _t('লেনদেন সংরক্ষিত হয়েছে', 'Transaction saved');
+  String get ownerRole => _t('মালিক', 'Owner');
+  String get employeeRole => _t('কর্মচারী', 'Employee');
+  String get customerRole => _t('কাস্টমার', 'Customer');
+  String get brandTagline =>
+      _t('মুখে বলুন, খাতা হয়ে যাবে', 'Just say it, the khata is done');
+  String get employeeLoginTagline => _t(
+    'মালিকের দেওয়া শপ কোড দিয়ে যুক্ত হয়ে লগইন করুন',
+    'Log in after joining with the shop code from your owner',
+  );
+  String get loginAsOwner => _t('মালিক হিসেবে লগইন করুন', 'Log in as owner');
+  String get loginAsEmployee =>
+      _t('কর্মচারী হিসেবে লগইন করুন', 'Log in as employee');
+  String get openNewAccount =>
+      _t('নতুন অ্যাকাউন্ট খুলুন', 'Open a new account');
+  String get joinWithShopCode =>
+      _t('শপ কোড দিয়ে দোকানে যোগ দিন', 'Join a shop with a shop code');
+  String get employeeForgot => _t(
+    'পাসওয়ার্ড ভুলে গেছেন? মালিকের কাছে রিসেট চান',
+    'Forgot password? Ask your owner to reset it',
+  );
+  String get forgotReset =>
+      _t('পাসওয়ার্ড ভুলে গেছেন? রিসেট করুন', 'Forgot password? Reset it');
+  String get signupTagline => _t(
+    '১ মিনিটেই আপনার ডিজিটাল খাতা শুরু করুন',
+    'Start your digital khata in a minute',
+  );
+  String get ownerRoleNote => _t(
+    'মালিক: দোকানের সব হিসাব, রিপোর্ট ও কর্মচারী নিয়ন্ত্রণ করুন',
+    'Owner: manage all accounts, reports and employees',
+  );
+  String get customerRoleNote => _t(
+    'কাস্টমার: দোকানের সাথে আপনার বাকি ও কেনাকাটা দেখুন',
+    'Customer: see your dues and purchases with shops',
+  );
+  String get employeeJoinNote => _t(
+    'কর্মচারী? মালিকের দেওয়া শপ কোড দিয়ে যোগ দিন',
+    'Employee? Join with the shop code from your owner',
+  );
+  String get signupAsOwner =>
+      _t('মালিক হিসেবে অ্যাকাউন্ট খুলুন', 'Open owner account');
+  String get signupAsCustomer =>
+      _t('কাস্টমার হিসেবে অ্যাকাউন্ট খুলুন', 'Open customer account');
+  String get alreadyHaveAccount => _t(
+    'ইতিমধ্যে অ্যাকাউন্ট আছে? লগইন করুন',
+    'Already have an account? Log in',
+  );
+  String get custom => _t('কাস্টম', 'Custom');
+  String profitLossSummary(String period) =>
+      _t('লাভ-ক্ষতি সারাংশ ($period)', 'Profit & loss ($period)');
+  String get salesRevenue => _t('বিক্রয়', 'Sales');
+  String get goodsCost => _t('পণ্যের খরচ', 'Cost of goods');
+  String get otherExpenses => _t('অন্যান্য খরচ', 'Other expenses');
+  String get frameHint => _t(
+    'চালানটি ফ্রেমের ভেতরে রাখুন, আলো ভালো রাখুন',
+    'Keep the invoice inside the frame, in good light',
+  );
+  String get readingInvoiceTitle => _t('চালান পড়ছি', 'Reading invoice');
+  String get aiReadingInvoice =>
+      _t('AI আপনার চালান পড়ছে…', 'AI is reading your invoice…');
+  String get aiReadingWait => _t(
+    'একটু অপেক্ষা করুন — চালান থেকে আইটেম ও দাম আলাদা করা হচ্ছে',
+    'Please wait — items and prices are being separated',
+  );
+  String get stepPhotoReceived => _t('ছবি পাওয়া গেছে', 'Photo received');
+  String get stepReadingText => _t('লেখা পড়া হচ্ছে…', 'Reading the text…');
+  String get stepMatching =>
+      _t('আইটেম ও দাম মেলানো হবে', 'Items and prices will be matched');
+  String aiReadThis(int percent) => _t(
+    'AI এই তথ্য পড়েছে (নিশ্চিত $percent%)। ভুল থাকলে ঠিক করে নিন।',
+    'AI read this ($percent% sure). Correct anything that is wrong.',
+  );
+  String productNumber(int n) => _t('পণ্য $n', 'Item $n');
+  String get addItem => _t('+ আইটেম যোগ করুন', '+ Add item');
+  String get confirmToStock =>
+      _t('নিশ্চিত করে স্টকে যোগ করুন', 'Confirm and add to stock');
+  String get confirmUpdatesNote => _t(
+    'নিশ্চিত করলে স্টক ও সাপ্লায়ারের পাওনা আপডেট হবে',
+    'Confirming updates stock and the supplier balance',
+  );
+  String get invoiceInfo => _t('চালানের তথ্য', 'Invoice details');
+  String get recentTransactions =>
+      _t('সাম্প্রতিক লেনদেন', 'Recent transactions');
+  String get voiceEntry => _t('ভয়েস এন্ট্রি', 'Voice entry');
+  String get manualEntry => _t('ম্যানুয়াল এন্ট্রি', 'Manual entry');
+  String get viewTransactions => _t('লেনদেন দেখুন', 'View transactions');
+  String get aiTipBody => _t(
+    'বিক্রি, বাকি ও ক্যাশের ভিত্তিতে পরামর্শ দেখুন। (অনুমান মাত্র)',
+    'See tips based on sales, dues and cash. (Estimate only)',
+  );
+  String get lastTransaction => _t('শেষ লেনদেন', 'Last transaction');
+  String get addNewCustomer => _t('নতুন কাস্টমার যোগ করুন', 'Add new customer');
+  String get addNewSupplier =>
+      _t('নতুন সাপ্লায়ার যোগ করুন', 'Add new supplier');
+  String get customerKhata => _t('কাস্টমার খাতা', 'Customer khata');
+  String get supplierKhata => _t('সাপ্লায়ার খাতা', 'Supplier khata');
+  String get searchNameOrMobile =>
+      _t('নাম বা মোবাইল দিয়ে খুঁজুন', 'Search by name or mobile');
+  String get totalOutstanding => _t('মোট বকেয়া', 'Total outstanding');
+  String get totalTransacted => _t('মোট লেনদেন', 'Total transactions');
+  String get totalPaid => _t('পরিশোধ', 'Paid');
+  String takePayment(String amount) =>
+      _t('পেমেন্ট নিন ($amount)', 'Take payment ($amount)');
+  String get sendReminder => _t('তাগাদা পাঠান', 'Send reminder');
+  String get transactionHistory => _t('লেনদেন ইতিহাস', 'Transaction history');
+  String get stockTitle => _t('স্টক (মজুদ মাল)', 'Stock');
+  String get searchProduct =>
+      _t('পণ্যের নাম লিখে খুঁজুন', 'Search by product name');
+  String get newProduct => _t('নতুন পণ্য যোগ', 'Add product');
+  String get updatePrices => _t('দাম পরিবর্তন করুন', 'Update prices');
+  String get unsold => _t('অবিক্রীত', 'Unsold');
+  String get all => _t('সব', 'All');
+  String get byCategory => _t('ক্যাটাগরি অনুযায়ী দেখুন', 'Browse by category');
+  String productCount(int n) => _t('$nটি পণ্য', '$n products');
+  String get recentSales => _t('সাম্প্রতিক বিক্রি', 'Recent sales');
+  String lowStockTitle(String name) =>
+      _t('$name প্রায় শেষ', '$name is running out');
+  String lowStockBody(String qty) =>
+      _t('আছে মাত্র $qty। এখনই কিনে রাখুন।', 'Only $qty left. Restock soon.');
+  String deadStockTitle(String name) =>
+      _t('$name বিক্রি হচ্ছে না', '$name is not selling');
+  String get deadStockBody => _t(
+    'অনেক দিন বিক্রি হয়নি। নতুন কেনার আগে দেখুন।',
+    'Not sold for a while. Check before buying more.',
+  );
+  String get offlineMode => _t('অফলাইন মোড', 'Offline mode');
+  String get dataBackup => _t('ডেটা ব্যাকআপ', 'Data backup');
+  String get reportsAnalytics =>
+      _t('রিপোর্ট ও অ্যানালিটিক্স', 'Reports & analytics');
+  String get example => _t('উদাহরণ', 'Example');
+  String get voiceExample => _t(
+    '"রহিম ভাই ১ বস্তা মিনিকেট চাল বাকি নিল, নগদ দিল ৫০০ টাকা"',
+    '"Rahim took 1 sack of rice on credit, paid 500 taka cash"',
+  );
+  String get pressMicSpeak =>
+      _t('মাইক চেপে বাংলায় বলুন', 'Tap the mic and speak in Bangla');
+  String get listeningSpeak => _t('শুনছি… বলুন', 'Listening… speak now');
+  String get processingDots => _t('প্রক্রিয়া করা হচ্ছে…', 'Processing…');
+  String get voiceRules => _t('ভয়েস এন্ট্রি নিয়ম', 'Voice entry rules');
+  String get voiceRule1 => _t(
+    'যদি ভয়েস অস্পষ্ট হয়, আপনাকে আবার বলতে বলা হবে',
+    'If the voice is unclear, you will be asked to say it again',
+  );
+  String get voiceRule2 => _t(
+    'এআই যদি নিশ্চিত না হয়, লেনদেন সেভ হবে না',
+    'If the AI is not sure, the transaction is not saved',
+  );
+  String get voiceRule3 => _t(
+    'যদি পণ্য বা গ্রাহক ভুল হয়, সতর্কতা দেখানো হবে',
+    'If the product or customer is wrong, you will be warned',
   );
 }
 
@@ -1139,7 +1490,7 @@ const _errors = <String, (String, String)>{
     'The product was not matched. Choose an existing product.',
   ),
   'ERR-VOICE-008': (
-    'গ্রাহক মেলেনি। বিদ্যমান গ্রাহক বাছুন।',
+    'কাস্টমার মেলেনি। বিদ্যমান কাস্টমার বাছুন।',
     'The customer was not matched. Choose an existing customer.',
   ),
   'ERR-VOICE-009': (

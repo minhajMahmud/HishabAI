@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/estimate_label.dart';
 import '../../domain/entities/business_insight.dart';
 
@@ -16,41 +16,38 @@ class InsightDetailScreen extends StatelessWidget {
     final s = AppStrings.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(s.insightExplanation)),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.l),
+      body: HxPage(
+        spacing: 12,
         children: [
-          MaterialBanner(
-            content: Text(s.demoInsightsNotice),
-            leading: const Icon(Icons.info_outline),
-            actions: [const SizedBox.shrink()],
+          HxNotice(tone: HxTone.info, title: s.demoInsightsNotice),
+          HxCard(
+            divided: false,
+            color: Hx.warnTint,
+            padding: const EdgeInsets.all(16),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      insight.title,
+                      style: Hx.title.copyWith(fontSize: 17),
+                    ),
+                  ),
+                  if (insight.isEstimate) const EstimateLabel(),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(insight.description, style: Hx.body),
+            ],
           ),
-          const SizedBox(height: AppSpacing.m),
-          Text(insight.title, style: Theme.of(context).textTheme.titleLarge),
-          if (insight.isEstimate) const EstimateLabel(),
-          const SizedBox(height: AppSpacing.m),
-          Text(insight.description),
-          const SizedBox(height: AppSpacing.l),
-          Text(
-            s.recommendation,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          Text(insight.recommendation),
-          const SizedBox(height: AppSpacing.l),
-          Text(
-            s.insightExplanation,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          Text(insight.explanation),
-          if (insight.supportingMetric != null) ...[
-            const SizedBox(height: AppSpacing.l),
-            Text(
-              s.supportingData,
-              style: Theme.of(context).textTheme.titleMedium,
+          HxInfoCard(title: s.recommendation, body: insight.recommendation),
+          HxInfoCard(title: s.insightExplanation, body: insight.explanation),
+          if (insight.supportingMetric != null)
+            HxInfoCard(
+              title: s.supportingData,
+              body: insight.supportingMetric!,
             ),
-            Text(insight.supportingMetric!),
-          ],
-          const SizedBox(height: AppSpacing.l),
-          Text('${s.currentPeriod}: ${insight.period}'),
+          Text('${s.currentPeriod}: ${insight.period}', style: Hx.subtitle),
         ],
       ),
     );

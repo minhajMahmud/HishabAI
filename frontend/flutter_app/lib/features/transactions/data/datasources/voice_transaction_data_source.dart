@@ -86,21 +86,25 @@ class ApiVoiceTransactionDataSource implements VoiceTransactionDataSource {
       }
       return voiceDraftFromJson(
         ((await _client.uploadBytes(
-          '/voice/transcriptions',
-          'audio',
-          resp.bodyBytes,
-          'voice.webm',
-          'audio/webm',
-        )) as Map).cast<String, dynamic>(),
+                  '/voice/transcriptions',
+                  'audio',
+                  resp.bodyBytes,
+                  'voice.webm',
+                  'audio/webm',
+                ))
+                as Map)
+            .cast<String, dynamic>(),
       );
     }
     return voiceDraftFromJson(
       ((await _client.upload(
-        '/voice/transcriptions',
-        'audio',
-        File(audioPath),
-        'audio/mp4',
-      )) as Map).cast<String, dynamic>(),
+                '/voice/transcriptions',
+                'audio',
+                File(audioPath),
+                'audio/mp4',
+              ))
+              as Map)
+          .cast<String, dynamic>(),
     );
   }
 }

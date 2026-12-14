@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -58,8 +59,9 @@ class CustomerHomeScreen extends StatelessWidget {
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         '${shop.shopName} · ${shop.shopAddress}',
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: AppColors.textMuted),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.l),
                       FadeSlideIn(
@@ -183,8 +185,9 @@ class _DueCard extends StatelessWidget {
             child: AnimatedNumberText(
               value: duePaisa,
               format: formatMoney,
-              style: AppTypography.money(text.displaySmall)
-                  ?.copyWith(color: Colors.white),
+              style: AppTypography.money(
+                text.displaySmall,
+              )?.copyWith(color: Colors.white),
             ),
           ),
           const SizedBox(height: AppSpacing.s),
@@ -216,30 +219,37 @@ class _Action extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final color = enabled ? AppColors.primary : AppColors.textMuted;
-    final tile = PressFeedback(
+    final tile = HoverLift(
       enabled: enabled,
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.l,
-              horizontal: AppSpacing.s,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: color),
-                const SizedBox(height: AppSpacing.s),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  style: TextStyle(color: enabled ? null : AppColors.textMuted),
-                ),
-              ],
+      scale: 1.03,
+      highlightBorder: true,
+      child: PressFeedback(
+        enabled: enabled,
+        child: Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.l,
+                horizontal: AppSpacing.s,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: color),
+                  const SizedBox(height: AppSpacing.s),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    style: TextStyle(
+                      color: enabled ? null : AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
