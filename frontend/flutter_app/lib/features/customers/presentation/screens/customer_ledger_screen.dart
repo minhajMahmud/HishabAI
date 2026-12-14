@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/state_view.dart';
@@ -35,7 +36,7 @@ class CustomerLedgerScreen extends StatelessWidget {
   }
 }
 
-/// Khata rows, newest first, with "gave" (due up) and "got" (due down) in separate columns.
+/// Khata rows, newest first: + red when credit was given (due up), − green when paid (due down).
 /// Reloads when [operations] changes, so a new sale or payment appears without leaving the screen.
 class CustomerLedgerList extends StatefulWidget {
   const CustomerLedgerList({
@@ -112,110 +113,30 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
             ),
           );
         }
-        final muted = Theme.of(context).textTheme.labelMedium
-            ?.copyWith(color: AppColors.textMuted);
+        final now = DateTime.now();
         return FadeSlideIn(
-          child: Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.l,
-                    vertical: AppSpacing.s,
-                  ),
-                  child: Row(
-                    children: [
-                      const Spacer(),
-                      _AmountCell(child: Text(s.gaveColumn, style: muted)),
-                      _AmountCell(child: Text(s.gotColumn, style: muted)),
-                    ],
+          child: HxCard(
+            children: [
+              for (final entry in entries)
+                Semantics(
+                  label:
+                      '${entry.deltaPaisa > 0 ? s.gaveColumn : s.gotColumn} ${formatMoney(entry.deltaPaisa.abs())}',
+                  child: HxRow(
+                    title: entry.description,
+                    subtitle:
+                        '${s.relativeDay(entry.occurredAt, now)}, ${formatDateTime(entry.occurredAt).split(' ').last} · ${s.due}: ${formatMoney(entry.balancePaisa)} · ${s.syncStatusLabel(entry.syncStatus)}',
+                    // + = gave on credit (due grows), − = payment received.
+                    trailingText:
+                        '${entry.deltaPaisa > 0 ? '+' : '−'}${formatMoney(entry.deltaPaisa.abs())}',
+                    trailingColor: entry.deltaPaisa > 0
+                        ? AppColors.due
+                        : AppColors.success,
                   ),
                 ),
-                for (final entry in entries) ...[
-                  const Divider(height: 1),
-                  _KhataRow(entry: entry),
-                ],
-              ],
-            ),
+            ],
           ),
         );
       },
     );
   }
-}
-
-class _KhataRow extends StatelessWidget {
-  const _KhataRow({required this.entry});
-
-  final LedgerEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final text = Theme.of(context).textTheme;
-    final gave = entry.deltaPaisa > 0;
-    final amount = MoneyText(
-      entry.deltaPaisa.abs(),
-      color: gave ? AppColors.due : AppColors.success,
-      style: AppTypography.money(text.titleSmall),
-    );
-    return Semantics(
-      label:
-          '${gave ? s.gaveColumn : s.gotColumn} ${formatMoney(entry.deltaPaisa.abs())}',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.l,
-          vertical: AppSpacing.m,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.description,
-                    style: text.bodyLarge,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    '${formatDateTime(entry.occurredAt)} · ${s.syncStatusLabel(entry.syncStatus)}',
-                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                  ),
-                  Text(
-                    '${s.due}: ${formatMoney(entry.balancePaisa)}',
-                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            _AmountCell(child: gave ? amount : null),
-            _AmountCell(child: gave ? null : amount),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Fixed-width, right-aligned money column; large amounts scale down instead of overflowing.
-class _AmountCell extends StatelessWidget {
-  const _AmountCell({this.child});
-
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 88,
-    child: Align(
-      alignment: Alignment.centerRight,
-      child: child == null
-          ? null
-          : FittedBox(fit: BoxFit.scaleDown, child: child),
-    ),
-  );
 }

@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../shared/models/merchant_records.dart';
+import '../widgets/product_row.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-INV-05 — FR-INV-05. Records the physical count as a signed inventory movement.
@@ -56,12 +57,23 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
       appBar: AppBar(title: Text(s.adjustStock)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
-            ListTile(
-              title: Text(widget.product.name),
-              subtitle: Text('${s.currentStock}: ${widget.product.stock}'),
+            HxCard(
+              children: [
+                HxRow(
+                  leading: HxAvatar(
+                    widget.product.name,
+                    emoji: productEmoji(
+                      widget.product.name,
+                      widget.product.category,
+                    ),
+                  ),
+                  title: widget.product.name,
+                  subtitle: '${s.currentStock}: ${widget.product.stock}',
+                ),
+              ],
             ),
             TextFormField(
               controller: _count,
@@ -92,8 +104,12 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
               controller: _note,
               decoration: InputDecoration(labelText: s.noteOptional),
             ),
-            const SizedBox(height: 12),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            HxButton(
+              kind: HxButtonKind.filled,
+              label: s.save,
+              busy: _busy,
+              onPressed: _save,
+            ),
           ],
         ),
       ),
@@ -128,7 +144,5 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => showHxToast(context, message, error: true);
 }

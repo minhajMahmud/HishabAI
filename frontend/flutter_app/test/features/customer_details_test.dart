@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/core/widgets/hishab_ui.dart';
 import 'package:hishab_ai/features/customers/presentation/screens/customer_details_screen.dart';
 import 'package:hishab_ai/features/customers/presentation/screens/customer_list_screen.dart';
 import 'package:hishab_ai/features/payments/presentation/screens/record_payment_screen.dart';
@@ -57,7 +58,7 @@ void main() {
     addTearDown(view.reset);
   });
 
-  testWidgets('khata shows due, newest entry first, gave/got columns', (
+  testWidgets('khata shows due, newest entry first, signed amounts', (
     tester,
   ) async {
     await pumpDetails(
@@ -70,19 +71,15 @@ void main() {
       ),
     );
 
-    expect(find.text('৳500.00'), findsOneWidget);
-    expect(find.text(en.gaveColumn), findsOneWidget);
-    expect(find.text(en.gotColumn), findsOneWidget);
+    expect(find.text('৳ 500'), findsOneWidget);
     final payment = tester.getTopLeft(find.text('Payment received'));
     final sale = tester.getTopLeft(find.text('Sale: Rice'));
     expect(payment.dy, lessThan(sale.dy));
-    // Received money sits in the right-hand "got" column, given money in "gave".
-    expect(
-      tester.getCenter(find.text('৳400.00')).dx,
-      greaterThan(tester.getCenter(find.text('৳900.00')).dx),
-    );
+    // Credit given raises the due (+), money received lowers it (−).
+    expect(find.text('+৳ 900'), findsOneWidget);
+    expect(find.text('−৳ 400'), findsOneWidget);
 
-    await tester.tap(find.text(en.gotPayment));
+    await tester.tap(find.text(en.takePayment('৳ 500')));
     await tester.pumpAndSettle();
     expect(find.byType(RecordPaymentScreen), findsOneWidget);
     Navigator.of(tester.element(find.byType(RecordPaymentScreen))).pop();
@@ -102,11 +99,8 @@ void main() {
       tester,
       const Customer(id: 'c1', name: 'Nadia', isActive: false),
     );
-    final button = tester.widget<FilledButton>(
-      find.ancestor(
-        of: find.text(en.gaveOnCredit),
-        matching: find.byWidgetPredicate((w) => w is FilledButton),
-      ),
+    final button = tester.widget<HxButton>(
+      find.widgetWithText(HxButton, en.gaveOnCredit),
     );
     expect(button.onPressed, isNull);
   });
@@ -144,7 +138,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(y('Anis'), lessThan(y('Bina')));
 
-      await tester.tap(find.text(en.withDueOnly));
+      await tester.tap(find.textContaining(en.withDueOnly));
       await tester.pumpAndSettle();
       expect(find.text('Chand'), findsNothing);
       expect(find.text('Anis'), findsOneWidget);

@@ -52,21 +52,24 @@ const _draft = Shop(
 );
 
 void main() {
-  test('a lost create response is reported, and the retry finds the shop instead of making a second', () async {
-    final repo = _FlakyShops()..loseNextResponse = true;
-    final shops = ShopController(repo);
-    await shops.loadFor('u1');
+  test(
+    'a lost create response is reported, and the retry finds the shop instead of making a second',
+    () async {
+      final repo = _FlakyShops()..loseNextResponse = true;
+      final shops = ShopController(repo);
+      await shops.loadFor('u1');
 
-    expect(await shops.save(_draft), 'ERR-SYNC-002');
-    expect(shops.shop, isNull); // never assumed created
-    expect(shops.showWelcome, isFalse);
+      expect(await shops.save(_draft), 'ERR-SYNC-002');
+      expect(shops.shop, isNull); // never assumed created
+      expect(shops.showWelcome, isFalse);
 
-    expect(await shops.save(_draft), isNull);
-    expect(shops.shop?.ownerUserId, 'u1');
-    expect(shops.showWelcome, isTrue);
-    expect(repo.creates, 2);
-    expect(await repo.findByOwner('u1'), isNotNull);
-  });
+      expect(await shops.save(_draft), isNull);
+      expect(shops.shop?.ownerUserId, 'u1');
+      expect(shops.showWelcome, isTrue);
+      expect(repo.creates, 2);
+      expect(await repo.findByOwner('u1'), isNotNull);
+    },
+  );
 
   test('other server errors are shown by their own ID', () async {
     final shops = ShopController(_RefusingShops());

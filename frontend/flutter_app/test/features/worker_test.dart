@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/app.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/core/widgets/adaptive_navigation.dart';
+import 'package:hishab_ai/core/widgets/hishab_ui.dart';
 import 'package:hishab_ai/core/network/api_client.dart';
 import 'package:hishab_ai/core/routing/role_navigation.dart';
 import 'package:hishab_ai/features/authentication/data/repositories/mock_auth_repository.dart';
@@ -144,7 +146,7 @@ Future<void> _signInWorker(WidgetTester tester, Set<String> permissions) async {
   );
   await tester.enterText(find.byType(TextFormField).at(0), '01811111111');
   await tester.enterText(find.byType(TextFormField).at(1), 'Selim@123');
-  await tester.tap(find.text(bn.login));
+  await tester.tap(find.text(bn.loginAsOwner));
   await tester.pumpAndSettle();
 }
 
@@ -164,7 +166,7 @@ void main() {
       ShopPermission.sales,
       ShopPermission.customers,
     });
-    final nav = find.byType(NavigationBar);
+    final nav = find.byType(AppBottomNav);
     for (final label in [bn.home, bn.transactions, bn.khata, bn.inventory]) {
       expect(
         find.descendant(of: nav, matching: find.text(label)),
@@ -178,7 +180,7 @@ void main() {
     );
 
     // Home: only granted shortcuts; no money figures without `reports`, no stock alert without `inventory`.
-    expect(find.text('Selim'), findsOneWidget); // worker name
+    expect(find.textContaining('Selim'), findsOneWidget); // worker name
     expect(find.text(bn.addSale), findsOneWidget);
     expect(find.text(bn.addCustomer), findsOneWidget);
     for (final hidden in [
@@ -209,10 +211,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Karim'));
     await tester.pumpAndSettle();
-    final gotPayment = tester.widget<OutlinedButton>(
-      find.ancestor(
-        of: find.text(bn.gotPayment),
-        matching: find.byType(OutlinedButton),
+    final paymentPrefix = bn.takePayment('').split('(').first;
+    final gotPayment = tester.widget<HxButton>(
+      find.byWidgetPredicate(
+        (w) => w is HxButton && w.label.startsWith(paymentPrefix),
       ),
     );
     expect(gotPayment.onPressed, isNull);
@@ -228,7 +230,7 @@ void main() {
     await _signInWorker(tester, {ShopPermission.sales});
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(AppBottomNav),
         matching: find.text(bn.inventory),
       ),
     );
@@ -315,7 +317,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(en.remove));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, en.remove));
+      await tester.tap(find.widgetWithText(HxButton, en.remove));
       await tester.pumpAndSettle();
       expect(repo.staff, isEmpty);
       expect(find.text(en.noWorkers), findsOneWidget);
@@ -355,7 +357,7 @@ void main() {
       ),
     );
     final fields = find.byType(TextFormField);
-    await tester.tap(find.widgetWithText(FilledButton, en.joinShop));
+    await tester.tap(find.widgetWithText(HxButton, en.joinShop));
     await tester.pumpAndSettle();
     expect(find.text(en.codeRequired), findsOneWidget);
     expect(repo.accepted, isNull);
@@ -364,7 +366,7 @@ void main() {
     await tester.enterText(fields.at(1), '12345678');
     await tester.enterText(fields.at(2), 'Selim@123');
     await tester.enterText(fields.at(3), 'Selim@123');
-    await tester.tap(find.widgetWithText(FilledButton, en.joinShop));
+    await tester.tap(find.widgetWithText(HxButton, en.joinShop));
     // pump, not pumpAndSettle: in the app this screen is popped; here it is the root and its button stays busy.
     await tester.pump();
     expect(repo.accepted?.code, '12345678');
@@ -375,12 +377,12 @@ void main() {
     await tester.pumpWidget(HishabApp(authRepository: MockAuthRepository()));
     await tester.tap(find.text(bn.createAccount));
     await tester.pumpAndSettle();
-    expect(find.text(bn.iRunAShop), findsOneWidget);
-    expect(find.text(bn.iAmACustomer), findsOneWidget);
-    final segmented = tester.widget<SegmentedButton<AppRole>>(
-      find.byType(SegmentedButton<AppRole>),
+    expect(find.text(bn.ownerRole), findsOneWidget);
+    expect(find.text(bn.customerRole), findsOneWidget);
+    final segmented = tester.widget<HxSegments<AppRole>>(
+      find.byType(HxSegments<AppRole>),
     );
-    expect(segmented.segments.map((e) => e.value), [
+    expect(segmented.options.map((e) => e.$1), [
       AppRole.shopOwner,
       AppRole.customer,
     ]);

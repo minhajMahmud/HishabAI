@@ -2,10 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/hover_card.dart';
-import '../../../../core/widgets/motion.dart';
-import '../../../../core/widgets/responsive.dart';
-import '../../../../core/widgets/stat_card.dart';
+import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/widgets/transaction_list_item.dart';
@@ -16,7 +14,6 @@ import '../../../shop_profile/domain/entities/shop_member.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/manual_transaction_screen.dart';
 import '../../../transactions/presentation/screens/transaction_details_screen.dart';
-import 'dashboard_screen.dart';
 
 /// Shop Worker home (srs_amendment_roles.md AR-WORK-06): shortcuts for the operations the owner allowed,
 /// connection and sync state, and recent entries. Money summaries need `reports`; stock alerts need
@@ -106,41 +103,10 @@ class WorkerHomeScreen extends StatelessWidget {
           Icons.add_box_outlined,
           () => open(AddProductScreen(operations: operations)),
         ),
-      if (onVoice != null) (s.voice, Icons.mic_none, onVoice!),
       if (onScanInvoice != null)
         (s.scanInvoice, Icons.document_scanner_outlined, onScanInvoice!),
     ];
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(shopName),
-            if (workerName.isNotEmpty)
-              Text(workerName, style: Theme.of(context).textTheme.labelMedium),
-          ],
-        ),
-        actions: [
-          if (onNotifications != null)
-            ListenableBuilder(
-              listenable: operations,
-              builder: (context, _) {
-                final unread = operations.notifications
-                    .where((n) => !n.isRead)
-                    .length;
-                return IconButton(
-                  tooltip: s.notifications,
-                  onPressed: onNotifications,
-                  icon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: Text('$unread'),
-                    child: const Icon(Icons.notifications_outlined),
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
       body: AnimatedBuilder(
         animation: operations,
         builder: (context, _) {
@@ -161,166 +127,141 @@ class WorkerHomeScreen extends StatelessWidget {
             (sum, c) => sum + (c.duePaisa > 0 ? c.duePaisa : 0),
           );
           final pending = operations.syncQueue.length;
+          final unread = operations.notifications
+              .where((n) => !n.isRead)
+              .length;
           final recent = [...operations.transactions]
             ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
-          final stats = [
+          final tiles = <Widget>[
             if (can(ShopPermission.reports)) ...[
-              (s.todaySales, today(TransactionKind.sale), Icons.trending_up),
+              HxStatTile(
+                label: s.todaySales,
+                value: formatMoney(today(TransactionKind.sale)),
+              ),
               if (can(ShopPermission.purchases)) ...[
-                (
-                  s.todayPurchases,
-                  today(TransactionKind.purchase),
-                  Icons.shopping_cart_outlined,
+                HxStatTile(
+                  label: s.todayPurchases,
+                  value: formatMoney(today(TransactionKind.purchase)),
                 ),
-                (
-                  s.todayExpenses,
-                  today(TransactionKind.expense),
-                  Icons.trending_down,
+                HxStatTile(
+                  label: s.todayExpenses,
+                  value: formatMoney(today(TransactionKind.expense)),
+                  color: AppColors.due,
                 ),
               ],
-              (s.customerDues, dues, Icons.people_outline),
+              HxStatTile(
+                label: s.customerDues,
+                value: formatMoney(dues),
+                color: AppColors.due,
+              ),
             ],
+            if (can(ShopPermission.inventory))
+              HxStatTile(
+                label: s.lowStock,
+                value: '$lowStock',
+                color: lowStock > 0 ? AppColors.warning : AppColors.text,
+              ),
+            HxStatTile(
+              label: s.pendingSync,
+              value: '$pending',
+              onTap: onSyncStatus,
+            ),
           ];
-          return RefreshIndicator(
-            onRefresh: onRefresh,
-            child: ResponsiveContent(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.l),
+          final manual = can(ShopPermission.sales)
+              ? () => newTransaction(TransactionKind.sale)
+              : null;
+          return SafeArea(
+            bottom: false,
+            child: RefreshIndicator(
+              onRefresh: onRefresh,
+              child: HxPage(
                 children: [
-                  if (syncError != null)
-                    _SyncBanner(
-                      message: syncError == 'ERR-SYNC-002'
+                  // Greeting row: initial, greeting + worker, shop name, bell.
+                  Row(
+                    children: [
+                      HxAvatar(shopName, size: 42),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              workerName.isEmpty
+                                  ? s.timeGreeting(now)
+                                  : '${s.timeGreeting(now)}, $workerName',
+                              style: Hx.subtitle,
+                            ),
+                            Text(
+                              shopName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (onNotifications != null)
+                        IconButton(
+                          tooltip: s.notifications,
+                          onPressed: onNotifications,
+                          style: IconButton.styleFrom(
+                            backgroundColor: AppColors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: Badge(
+                            isLabelVisible: unread > 0,
+                            label: Text('$unread'),
+                            child: const Icon(Icons.notifications_outlined),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (syncError != null) ...[
+                    HxNotice(
+                      tone: syncError == 'ERR-SYNC-002'
+                          ? HxTone.warning
+                          : HxTone.danger,
+                      icon: syncError == 'ERR-SYNC-002'
+                          ? Icons.cloud_off_outlined
+                          : Icons.sync_problem_outlined,
+                      title: syncError == 'ERR-SYNC-002'
                           ? s.offlineBanner(pending)
                           : s.syncProblemBanner,
-                      offline: syncError == 'ERR-SYNC-002',
                       onTap: onSyncStatus,
                     ),
-                  SectionHeader(s.quickActions),
-                  if (onVoice != null || can(ShopPermission.sales)) ...[
-                    Row(
-                      children: [
-                        if (onVoice != null)
-                          Expanded(
-                            child: HoverLift(
-                              scale: 1.03,
-                              highlightBorder: true,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(AppRadius.l),
-                                onTap: onVoice,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: AppSpacing.l,
-                                    horizontal: AppSpacing.m,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        AppColors.primary,
-                                        AppColors.primaryDark,
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.l,
-                                    ),
-                                    boxShadow: AppShadows.soft,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.18,
-                                          ),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.mic,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                      const SizedBox(height: AppSpacing.s),
-                                      Text(
-                                        s.voice,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall
-                                            ?.copyWith(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                    const SizedBox(height: 12),
+                  ],
+                  HxSection(s.quickActions),
+                  if (onVoice != null || manual != null) ...[
+                    HxPair(
+                      onVoice != null
+                          ? _BigTile(
+                              label: s.voiceEntry,
+                              icon: Icons.mic,
+                              filled: true,
+                              onTap: onVoice!,
+                            )
+                          : _BigTile(
+                              label: s.manualEntry,
+                              icon: Icons.edit_note,
+                              onTap: manual!,
                             ),
-                          ),
-                        if (onVoice != null &&
-                            (onScanInvoice != null ||
-                                can(ShopPermission.sales)))
-                          const SizedBox(width: AppSpacing.s),
-                        if (onScanInvoice != null)
-                          Expanded(
-                            child: HoverLift(
-                              scale: 1.03,
-                              highlightBorder: true,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(AppRadius.l),
-                                onTap: onScanInvoice,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: AppSpacing.l,
-                                    horizontal: AppSpacing.m,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surface,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.l,
-                                    ),
-                                    border: Border.all(
-                                      color: AppColors.outline,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: const BoxDecoration(
-                                          color: AppColors.primaryLight,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.document_scanner_outlined,
-                                          color: AppColors.primary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: AppSpacing.s),
-                                      Text(
-                                        s.scanInvoice,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall
-                                            ?.copyWith(
-                                              color: AppColors.text,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                      onVoice != null && manual != null
+                          ? _BigTile(
+                              label: s.manualEntry,
+                              icon: Icons.edit_note,
+                              onTap: manual,
+                            )
+                          : null,
                     ),
-                    const SizedBox(height: AppSpacing.m),
+                    const SizedBox(height: 12),
                   ],
                   if (actions.isEmpty)
                     StateView(
@@ -333,63 +274,26 @@ class WorkerHomeScreen extends StatelessWidget {
                       physics: const NeverScrollableScrollPhysics(),
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 160,
-                            mainAxisExtent: 92,
-                            mainAxisSpacing: AppSpacing.s,
-                            crossAxisSpacing: AppSpacing.s,
+                            maxCrossAxisExtent: 360,
+                            mainAxisExtent: 48,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 10,
                           ),
                       children: [
-                        for (final (i, (label, icon, onTap)) in actions.indexed)
-                          FadeSlideIn(
-                            index: i,
-                            child: ActionTile(
-                              label: label,
-                              icon: icon,
-                              onTap: onTap,
-                            ),
-                          ),
+                        for (final (label, icon, onTap) in actions)
+                          HxButton(label: label, icon: icon, onPressed: onTap),
                       ],
                     ),
-                  const SizedBox(height: AppSpacing.m),
-                  Wrap(
-                    spacing: AppSpacing.s,
-                    runSpacing: AppSpacing.s,
-                    children: [
-                      for (final (label, paisa, icon) in stats)
-                        SizedBox(
-                          width: 200,
-                          child: StatCard(
-                            label: label,
-                            value: '',
-                            paisa: paisa,
-                            icon: icon,
-                          ),
-                        ),
-                      if (can(ShopPermission.inventory))
-                        SizedBox(
-                          width: 200,
-                          child: StatCard(
-                            label: s.lowStock,
-                            value: '$lowStock',
-                            icon: Icons.warning_amber_outlined,
-                            valueColor: lowStock > 0 ? AppColors.warning : null,
-                          ),
-                        ),
-                      SizedBox(
-                        width: 200,
-                        child: InkWell(
-                          onTap: onSyncStatus,
-                          child: StatCard(
-                            label: s.pendingSync,
-                            value: '$pending',
-                            icon: Icons.sync_outlined,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SectionHeader(
-                    s.transactions,
+                  const SizedBox(height: 16),
+                  for (var i = 0; i < tiles.length; i += 2) ...[
+                    HxPair(
+                      tiles[i],
+                      i + 1 < tiles.length ? tiles[i + 1] : null,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  HxSection(
+                    s.recentTransactions,
                     trailing: TextButton(
                       onPressed: onTransactions,
                       child: Text(s.viewAll),
@@ -401,18 +305,15 @@ class WorkerHomeScreen extends StatelessWidget {
                       message: s.noTransactions,
                     )
                   else
-                    for (final (i, t) in recent.take(5).indexed)
-                      FadeSlideIn(
-                        index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.s),
-                          child: TransactionListItem(
-                            transaction: t,
-                            onTap: () => open(
-                              TransactionDetailsScreen(
-                                transaction: t,
-                                operations: operations,
-                              ),
+                    for (final t in recent.take(5))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: TransactionListItem(
+                          transaction: t,
+                          onTap: () => open(
+                            TransactionDetailsScreen(
+                              transaction: t,
+                              operations: operations,
                             ),
                           ),
                         ),
@@ -427,31 +328,62 @@ class WorkerHomeScreen extends StatelessWidget {
   }
 }
 
-/// Connection or upload problem; entries stay on the phone and are never shown as saved on the server.
-class _SyncBanner extends StatelessWidget {
-  const _SyncBanner({
-    required this.message,
-    required this.offline,
+/// Large quick-entry tile (design: 120 tall, r20; voice is the filled one).
+class _BigTile extends StatelessWidget {
+  const _BigTile({
+    required this.label,
+    required this.icon,
     required this.onTap,
+    this.filled = false,
   });
 
-  final String message;
-  final bool offline;
+  final String label;
+  final IconData icon;
   final VoidCallback onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    final color = offline ? AppColors.warning : AppColors.due;
-    return Card(
-      color: color.withValues(alpha: 0.1),
-      child: ListTile(
-        leading: Icon(
-          offline ? Icons.cloud_off_outlined : Icons.sync_problem_outlined,
-          color: color,
-        ),
-        title: Text(message),
-        trailing: const Icon(Icons.chevron_right),
+    final fg = filled ? Colors.white : AppColors.text;
+    return Material(
+      color: filled ? AppColors.accent : AppColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: onTap,
+        child: SizedBox(
+          height: 120,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: filled
+                      ? Colors.white.withValues(alpha: 0.2)
+                      : AppColors.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: filled ? Colors.white : AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

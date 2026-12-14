@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
@@ -107,38 +109,43 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
               .round();
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.addTransaction)),
+      appBar: AppBar(title: Text(s.newTransaction)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
-            DropdownButtonFormField<TransactionKind>(
-              initialValue: _kind,
-              decoration: InputDecoration(labelText: s.transactionType),
-              // Only kinds the user may record (worker permissions; the server checks too).
-              items: [
-                if (widget.operations.can(ShopPermission.sales))
-                  DropdownMenuItem(
-                    value: TransactionKind.sale,
-                    child: Text(s.sale),
+            // Only kinds the user may record (worker permissions; the server checks too).
+            HxChipBar(
+              chips: [
+                for (final (kind, label, allowed) in [
+                  (
+                    TransactionKind.sale,
+                    s.sale,
+                    widget.operations.can(ShopPermission.sales),
                   ),
-                if (widget.operations.can(ShopPermission.purchases)) ...[
-                  DropdownMenuItem(
-                    value: TransactionKind.purchase,
-                    child: Text(s.purchase),
+                  (
+                    TransactionKind.purchase,
+                    s.purchase,
+                    widget.operations.can(ShopPermission.purchases),
                   ),
-                  DropdownMenuItem(
-                    value: TransactionKind.expense,
-                    child: Text(s.expense),
+                  (
+                    TransactionKind.expense,
+                    s.expense,
+                    widget.operations.can(ShopPermission.purchases),
                   ),
-                ],
+                ])
+                  if (allowed)
+                    HxChip(
+                      label: label,
+                      selected: _kind == kind,
+                      onTap: () => setState(() {
+                        _kind = kind;
+                        _partyId = null;
+                        _productId = null;
+                      }),
+                    ),
               ],
-              onChanged: (kind) => setState(() {
-                _kind = kind ?? TransactionKind.sale;
-                _partyId = null;
-                _productId = null;
-              }),
             ),
             if (_kind != TransactionKind.expense) ...[
               DropdownButtonFormField<String>(
@@ -196,9 +203,10 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                 validator: (value) => value == null ? s.productName : null,
               ),
               if (selectedProduct != null && _kind == TransactionKind.sale)
-                ListTile(
-                  title: Text(s.currentStock),
-                  trailing: Text(
+                HxNotice(
+                  tone: HxTone.info,
+                  icon: Icons.inventory_2_outlined,
+                  title: s.inStockNow(
                     '${selectedProduct.stock} ${selectedProduct.unit}',
                   ),
                 ),
@@ -264,7 +272,10 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
             ],
             TextFormField(
               controller: _paid,
-              decoration: InputDecoration(labelText: s.paid, prefixText: '৳ '),
+              decoration: InputDecoration(
+                labelText: s.cashPaid,
+                prefixText: '৳ ',
+              ),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -289,17 +300,25 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
               onChanged: (value) =>
                   setState(() => _paymentMethod = value ?? 'CASH'),
             ),
-            ListTile(title: Text(s.total), trailing: MoneyText(total)),
-            ListTile(
-              title: Text(s.due),
-              trailing: MoneyText(total - (parseMoneyPaisa(_paid.text) ?? 0)),
+            HxCard(
+              children: [
+                HxKeyValue(s.total, formatMoney(total)),
+                HxKeyValue(
+                  s.due,
+                  formatMoney(total - (parseMoneyPaisa(_paid.text) ?? 0)),
+                  valueColor: AppColors.due,
+                ),
+              ],
             ),
             TextFormField(
               controller: _note,
               decoration: InputDecoration(labelText: s.noteOptional),
             ),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: _continue, child: Text(s.continueLabel)),
+            HxButton(
+              kind: HxButtonKind.filled,
+              label: s.verifyAction,
+              onPressed: _continue,
+            ),
           ],
         ),
       ),

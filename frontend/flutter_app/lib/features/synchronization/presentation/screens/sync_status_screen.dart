@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../features/transactions/presentation/providers/merchant_operations_controller.dart';
 
@@ -14,11 +17,13 @@ class SyncStatusScreen extends StatelessWidget {
   final Future<String?> Function()? onSyncNow;
 
   Future<void> _sync(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     final s = AppStrings.of(context);
     final error = await onSyncNow!();
-    messenger.showSnackBar(
-      SnackBar(content: Text(error == null ? s.syncComplete : s.error(error))),
+    if (!context.mounted) return;
+    showHxToast(
+      context,
+      error == null ? s.syncComplete : s.error(error),
+      error: error != null,
     );
   }
 
@@ -50,37 +55,34 @@ class SyncStatusScreen extends StatelessWidget {
                   '${s.noPendingSync}\n${onSyncNow == null ? s.localOnlyNotice : s.serverSyncNotice}',
             );
           }
-          return Column(
+          return HxPage(
+            spacing: 12,
             children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.cloud_upload_outlined),
-                    title: Text(
-                      '${s.pendingSync}: ${operations.syncQueue.length}',
-                    ),
-                    subtitle: Text(
-                      onSyncNow == null
-                          ? s.localOnlyNotice
-                          : s.serverSyncNotice,
-                    ),
-                  ),
-                ),
+              HxNotice(
+                tone: HxTone.warning,
+                icon: Icons.cloud_upload_outlined,
+                title: '${s.pendingSync}: ${operations.syncQueue.length}',
+                body: onSyncNow == null
+                    ? s.localOnlyNotice
+                    : s.serverSyncNotice,
               ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: operations.syncQueue.length,
-                  itemBuilder: (context, index) {
-                    final item = operations.syncQueue[index];
-                    return ListTile(
-                      leading: const Icon(Icons.schedule),
-                      title: Text(item.entityType),
-                      subtitle: Text(item.createdAt.toLocal().toString()),
-                      trailing: Chip(label: Text(item.status)),
-                    );
-                  },
+              if (onSyncNow != null)
+                HxButton(
+                  kind: HxButtonKind.filled,
+                  icon: Icons.sync,
+                  label: s.syncNow,
+                  onPressed: () => _sync(context),
                 ),
+              HxCard(
+                children: [
+                  for (final item in operations.syncQueue)
+                    HxRow(
+                      title: item.entityType,
+                      subtitle: formatDateTime(item.createdAt),
+                      trailingText: item.status,
+                      trailingColor: AppColors.warning,
+                    ),
+                ],
               ),
             ],
           );

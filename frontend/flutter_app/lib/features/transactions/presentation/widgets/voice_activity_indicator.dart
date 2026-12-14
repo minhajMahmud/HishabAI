@@ -80,13 +80,13 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
   Widget build(BuildContext context) {
     final listening = widget.activity == VoiceActivity.listening;
     final processing = widget.activity == VoiceActivity.processing;
-    final color = listening ? AppColors.due : AppColors.primary;
+    final color = listening ? AppColors.due : AppColors.accent;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 168,
-          height: 168,
+          width: 180,
+          height: 180,
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, child) => Stack(
@@ -112,8 +112,8 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                   customBorder: const CircleBorder(),
                   onTap: processing ? null : widget.onTap,
                   child: SizedBox(
-                    width: 96,
-                    height: 96,
+                    width: 120,
+                    height: 120,
                     child: AnimatedSwitcher(
                       duration: AppMotion.medium,
                       transitionBuilder: (child, animation) =>
@@ -121,7 +121,7 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                       child: processing
                           ? const Padding(
                               key: ValueKey('busy'),
-                              padding: EdgeInsets.all(30),
+                              padding: EdgeInsets.all(40),
                               child: CircularProgressIndicator(
                                 color: Colors.white,
                                 strokeWidth: 3,
@@ -131,7 +131,7 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                               listening ? Icons.stop_rounded : Icons.mic,
                               key: ValueKey(listening),
                               color: Colors.white,
-                              size: 44,
+                              size: 52,
                             ),
                     ),
                   ),
@@ -180,7 +180,7 @@ class _Ring extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = 96 + 72 * progress;
+    final size = 120 + 60 * progress;
     return Container(
       width: size,
       height: size,

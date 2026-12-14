@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/app.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/core/widgets/hishab_ui.dart';
 import 'package:hishab_ai/core/routing/app_routes.dart';
 import 'package:hishab_ai/features/authentication/data/repositories/mock_auth_repository.dart';
 import 'package:hishab_ai/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -49,7 +50,7 @@ Future<MockAuthRepository> seededAuth() async {
 Future<void> login(WidgetTester tester) async {
   await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
   await tester.enterText(find.byType(TextFormField).at(1), 'Rahim@123');
-  await tester.tap(find.text(bn.login));
+  await tester.tap(find.text(bn.loginAsOwner));
   await tester.pumpAndSettle();
 }
 
@@ -72,7 +73,7 @@ void main() {
       ),
     );
     expect(find.text(bn.appTitle), findsOneWidget);
-    await tester.tap(find.text(bn.login));
+    await tester.tap(find.text(bn.loginAsOwner));
     await tester.pump();
     expect(find.text(bn.error('ERR-AUTH-003')), findsOneWidget);
     expect(find.text(bn.error('ERR-AUTH-008')), findsOneWidget);
@@ -82,7 +83,7 @@ void main() {
     await tester.pumpWidget(HishabApp(authRepository: await seededAuth()));
     await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
     await tester.enterText(find.byType(TextFormField).at(1), 'Wrong@123');
-    await tester.tap(find.text(bn.login));
+    await tester.tap(find.text(bn.loginAsOwner));
     await tester.pumpAndSettle();
     expect(find.text(bn.error('ERR-AUTH-012')), findsOneWidget);
   });
@@ -151,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rice').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(en.continueLabel));
+    await tester.tap(find.text(en.verifyAction));
     await tester.pumpAndSettle();
     expect(repository.transactionWrites, 0);
     expect(repository.ledgerEntries, isEmpty);
@@ -236,11 +237,13 @@ void main() {
     await tester.pump();
     expect(repository.transactionWrites, 1);
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
+      tester
+          .widget<HxButton>(find.widgetWithText(HxButton, en.saveTransaction))
+          .busy,
+      isTrue,
     );
 
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.text(en.saveTransaction));
     expect(repository.transactionWrites, 1);
 
     gate.complete();
@@ -263,14 +266,14 @@ void main() {
     await tester.enterText(fields.at(1), '01812345678');
     await tester.enterText(fields.at(3), 'Rahim@123');
     await tester.enterText(fields.at(4), 'Rahim@123');
-    await tester.ensureVisible(find.text(bn.register));
-    await tester.tap(find.text(bn.register));
+    await tester.ensureVisible(find.text(bn.signupAsOwner));
+    await tester.tap(find.text(bn.signupAsOwner));
     await tester.pumpAndSettle();
     // Terms are required before an account is created.
     expect(find.text(bn.termsRequired), findsOneWidget);
     expect(find.text(bn.shopSetupTitle), findsNothing);
     await tester.tap(find.byType(Checkbox));
-    await tester.tap(find.text(bn.register));
+    await tester.tap(find.text(bn.signupAsOwner));
     await tester.pumpAndSettle();
 
     // Step 1: owner name and mobile are pre-filled from the account.
@@ -287,7 +290,9 @@ void main() {
       find.widgetWithText(TextFormField, bn.shopName),
       'রহিম জেনারেল স্টোর',
     );
-    await tester.tap(find.text(bn.businessType));
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text(bn.businessTypeLabel('grocery')).last);
     await tester.pumpAndSettle();
@@ -339,7 +344,7 @@ void main() {
       find.text('রহিম জেনারেল স্টোর'),
       findsOneWidget,
     ); // dashboard app bar
-    expect(find.text(bn.todaySales), findsOneWidget);
+    expect(find.textContaining(bn.todaySales), findsOneWidget);
     expect(find.text(bn.gettingStarted), findsOneWidget);
   });
 
@@ -414,19 +419,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text("Today's sales"), findsOneWidget);
-      expect(find.text('৳8.00'), findsOneWidget);
-      expect(find.text('৳107.00'), findsOneWidget);
-      expect(find.text('৳6.00'), findsAtLeastNWidgets(1));
+      expect(find.text("Today's sales ৳ 8"), findsOneWidget);
+      expect(find.text('৳ 107'), findsOneWidget);
+      expect(find.textContaining('৳ 6'), findsAtLeastNWidgets(1));
       // No customers yet: the setup checklist stays, with products ticked off.
       expect(find.text('Add customer'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
       await tester.scrollUntilVisible(
-        find.text('Rice'),
+        find.text(en.lowStockTitle('Rice')),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Rice'), findsOneWidget);
+      expect(find.text(en.lowStockTitle('Rice')), findsOneWidget);
     },
   );
 
@@ -496,11 +500,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('৳20.00'), findsOneWidget);
-    expect(find.text('৳12.00'), findsOneWidget);
-    expect(find.text('৳8.00'), findsOneWidget);
-    expect(find.text('৳3.00'), findsOneWidget);
-    expect(find.text('৳5.00'), findsAtLeastNWidgets(1));
+    expect(find.text('৳ 20'), findsOneWidget);
+    expect(find.text('৳ 12'), findsOneWidget);
+    expect(find.text('৳ 8'), findsOneWidget);
+    expect(find.text('৳ 3'), findsOneWidget);
+    expect(find.text('৳ 5'), findsAtLeastNWidgets(1));
   });
 
   testWidgets('voice sample must pass review and explicit confirmation', (
@@ -596,16 +600,19 @@ void main() {
       expect(find.text('Please clarify this field: Quantity'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -600));
       await tester.pumpAndSettle();
-      var continueButton = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, en.continueLabel),
+      var continueButton = tester.widget<HxButton>(
+        find.widgetWithText(HxButton, en.continueLabel),
       );
       expect(continueButton.onPressed, isNull);
 
-      await tester.enterText(find.byType(TextFormField).first, '2');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, en.quantity),
+        '2',
+      );
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
-      continueButton = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, en.continueLabel),
+      continueButton = tester.widget<HxButton>(
+        find.widgetWithText(HxButton, en.continueLabel),
       );
       expect(continueButton.onPressed, isNotNull);
     },
@@ -639,7 +646,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text(en.stopRecording));
     await tester.pumpAndSettle();
-    expect(find.text(en.error('ERR-VOICE-002')), findsOneWidget);
+    expect(find.text(en.speechUnclear), findsOneWidget);
     expect(find.text(en.sayAgain), findsOneWidget);
     expect(find.text(en.enterManually), findsOneWidget);
   });
@@ -793,8 +800,11 @@ void main() {
       await tester.tap(find.text(en.takePhoto));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(en.chooseFromGallery));
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      // Real file IO: tap inside runAsync so the picked image loads outside fake async.
+      await tester.runAsync(() async {
+        await tester.tap(find.text(en.chooseFromGallery));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
       await tester.pumpAndSettle();
       expect(
         pickedSources,
@@ -809,11 +819,13 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(4), '140.00');
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text(en.confirmPurchase),
+        find.text(en.confirmToStock),
         500,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text(en.confirmPurchase));
+      await tester.ensureVisible(find.text(en.confirmToStock));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(en.confirmToStock));
       await tester.pumpAndSettle();
       expect(find.text(en.confirmTransaction), findsOneWidget);
       expect(find.text(en.supplier), findsOneWidget);
@@ -824,6 +836,8 @@ void main() {
         500,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text(en.saveTransaction));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(en.saveTransaction));
       await tester.pumpAndSettle();
       expect(repository.transactionWrites, 1);
@@ -967,10 +981,10 @@ void main() {
 
     await tester.tap(find.text(en.logout));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, en.logout));
+    await tester.tap(find.widgetWithText(HxButton, en.logout).last);
     await tester.pumpAndSettle();
-    expect(find.text(en.login), findsWidgets);
-    expect(find.text(en.createAccount), findsOneWidget);
+    expect(find.text(en.loginAsOwner), findsWidgets);
+    expect(find.text(en.openNewAccount), findsOneWidget);
     // Back navigation must not reveal protected screens after logout.
     expect(
       tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
@@ -1024,7 +1038,7 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
       await tester.enterText(find.byType(TextFormField).at(1), 'Rahim@123');
-      await tester.tap(find.text(en.login));
+      await tester.tap(find.text(en.loginAsOwner));
       await tester.pumpAndSettle();
       expect(find.text('Rahim Store'), findsOneWidget);
     },
@@ -1038,14 +1052,14 @@ void main() {
     navigator.pushNamed(AppRoutes.settings);
     await tester.pumpAndSettle();
     expect(find.text(bn.settings), findsNothing);
-    expect(find.text(bn.login), findsWidgets);
+    expect(find.text(bn.loginAsOwner), findsWidgets);
   });
 
   testWidgets('forgot password → reset with mock code → back to login', (
     tester,
   ) async {
     await tester.pumpWidget(HishabApp(authRepository: await seededAuth()));
-    await tester.tap(find.text(bn.forgotPassword));
+    await tester.tap(find.text(bn.forgotReset));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '01999999999');
     await tester.tap(find.text(bn.sendCode));

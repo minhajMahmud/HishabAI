@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
@@ -80,12 +81,18 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(s.invoiceReview)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: HxPage(
+        spacing: 12,
         children: [
+          HxNotice(
+            tone: HxTone.info,
+            icon: Icons.smart_toy_outlined,
+            title: s.aiReadThis((widget.extraction.confidence * 100).round()),
+          ),
+          HxNotice(tone: HxTone.info, title: s.demoExtractionNotice),
           if (widget.extraction.imagePath != null)
-            Card(
-              clipBehavior: Clip.antiAlias,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
               child: kIsWeb
                   ? Image.network(
                       widget.extraction.imagePath!,
@@ -106,15 +113,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                       ),
                     ),
             ),
-          MaterialBanner(
-            content: Text(s.demoExtractionNotice),
-            leading: const Icon(Icons.info_outline),
-            actions: [const SizedBox.shrink()],
-          ),
-          ListTile(
-            title: Text(s.confidence),
-            trailing: Text('${(widget.extraction.confidence * 100).round()}%'),
-          ),
+          HxSection(s.invoiceInfo),
           TextFormField(
             controller: _invoiceNumber,
             decoration: InputDecoration(labelText: s.invoiceNumber),
@@ -132,7 +131,8 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             initialValue: _supplierId,
             decoration: InputDecoration(
               labelText: s.supplier,
-              helperText: _supplierId == null &&
+              helperText:
+                  _supplierId == null &&
                       widget.extraction.supplierName.isNotEmpty
                   ? 'OCR: ${widget.extraction.supplierName}'
                   : null,
@@ -152,9 +152,8 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  onPressed: () => _quickAddSupplier(
-                    widget.extraction.supplierName.trim(),
-                  ),
+                  onPressed: () =>
+                      _quickAddSupplier(widget.extraction.supplierName.trim()),
                   icon: const Icon(Icons.person_add_outlined, size: 18),
                   label: Text(
                     s.isBn
@@ -164,8 +163,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 ),
               ),
           ],
-          const SizedBox(height: 12),
-          Text(s.invoiceLines, style: Theme.of(context).textTheme.titleMedium),
+          HxSection(s.invoiceLines),
           for (var i = 0; i < _lines.length; i++)
             _lineCard(context, s, products, i, _lines[i]),
           if (_lines.isEmpty)
@@ -184,7 +182,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 );
               }),
               icon: const Icon(Icons.add),
-              label: Text(s.isBn ? 'আইটেম যোগ করুন' : 'Add item'),
+              label: Text(s.addItem),
             ),
           ),
           TextFormField(
@@ -194,11 +192,16 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             onChanged: (_) => setState(() {}),
           ),
           if (total != null)
-            ListTile(title: Text(s.total), trailing: MoneyText(total)),
-          if (due != null && due >= 0)
-            ListTile(
-              title: Text(s.totalDueForInvoice),
-              trailing: MoneyText(due),
+            HxCard(
+              children: [
+                HxKeyValue(s.total, formatMoney(total)),
+                if (due != null && due >= 0)
+                  HxKeyValue(
+                    s.totalDueForInvoice,
+                    formatMoney(due),
+                    valueColor: due > 0 ? AppColors.due : AppColors.success,
+                  ),
+              ],
             ),
           DropdownButtonFormField<String>(
             initialValue: _paymentMethod,
@@ -216,14 +219,16 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 setState(() => _paymentMethod = value ?? 'CASH'),
           ),
           if (errorId != null) _warning(context, s.error(errorId), errorId),
-          const SizedBox(height: 12),
-          AppButton(
-            label: s.confirmPurchase,
+          Text(s.confirmUpdatesNote, style: Hx.subtitle),
+          HxButton(
+            kind: HxButtonKind.filled,
+            label: s.confirmToStock,
             onPressed: errorId == null ? _confirm : null,
           ),
-          TextButton(
+          HxButton(
+            icon: Icons.photo_camera_outlined,
+            label: s.rejectInvoice,
             onPressed: () => Navigator.pop(context),
-            child: Text(s.rejectInvoice),
           ),
         ],
       ),
@@ -236,11 +241,29 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     List<Product> products,
     int index,
     _InvoiceLineFields line,
-  ) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
+  ) => HxCard(
+    divided: false,
+    padding: const EdgeInsets.all(14),
+    children: [
+      Column(
+        spacing: 12,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              s.productNumber(index + 1),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
           DropdownButtonFormField<String>(
             initialValue: line.productId,
             decoration: InputDecoration(
@@ -288,25 +311,25 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('${s.total} · ${s.purchasePrice}'),
-            trailing: MoneyText(_lineTotal(line) ?? 0),
+          HxKeyValue(
+            '${s.total} · ${s.purchasePrice}',
+            formatMoney(_lineTotal(line) ?? 0),
           ),
-          Text(s.selectExistingEntity),
+          Text(s.selectExistingEntity, style: Hx.subtitle),
         ],
       ),
-    ),
+    ],
   );
 
-  Widget _warning(BuildContext context, String message, String errorId) => Card(
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: ListTile(
-      leading: const Icon(Icons.warning_amber_outlined),
-      title: Text(message),
-      subtitle: Text(AppStrings.of(context).error(errorId)),
-    ),
-  );
+  Widget _warning(BuildContext context, String message, String errorId) {
+    final detail = AppStrings.of(context).error(errorId);
+    return HxNotice(
+      tone: HxTone.warning,
+      icon: Icons.warning_amber_outlined,
+      title: message,
+      body: detail == message ? null : detail,
+    );
+  }
 
   int? _lineTotal(_InvoiceLineFields line) {
     final quantity = parseQuantity(line.quantity.text);

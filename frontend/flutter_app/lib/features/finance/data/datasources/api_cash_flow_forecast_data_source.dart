@@ -13,10 +13,13 @@ class ApiCashFlowForecastDataSource implements CashFlowForecastDataSource {
 
   @override
   Future<CashFlowEstimate> loadDemonstration(int days) async {
-    final m = (await _client.get(
-      '/finance/cash-flow-forecast',
-      query: {'days': '$days'},
-    ) as Map).cast<String, dynamic>();
+    final m =
+        (await _client.get(
+                  '/finance/cash-flow-forecast',
+                  query: {'days': '$days'},
+                )
+                as Map)
+            .cast<String, dynamic>();
     return CashFlowEstimate(
       days: m['days'] as int,
       expectedCollectionsPaisa: m['expected_collections_paisa'] as int,

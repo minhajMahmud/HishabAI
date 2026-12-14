@@ -136,16 +136,18 @@ void main() {
       final customer = await client.get('/customers/$customerId') as Map;
       expect(customer['due_paisa'], 15000);
 
-      final insights = await ApiInsightDataSource(client)
-          .loadDemonstrations(isBangla: false);
+      final insights = await ApiInsightDataSource(
+        client,
+      ).loadDemonstrations(isBangla: false);
       expect(
         insights.map((i) => i.id),
         containsAll(['low_stock', 'customer_dues']),
       );
 
       final image = File('../../backend/app/tests/fixtures/invoice_bn_en.png');
-      final extraction = await ApiInvoiceOcrDataSource(client)
-          .loadDemonstration(imagePath: image.path);
+      final extraction = await ApiInvoiceOcrDataSource(
+        client,
+      ).loadDemonstration(imagePath: image.path);
       expect(extraction.invoiceNumber, 'INV-42');
       expect(extraction.lines.map((l) => l.productName), ['Sugar', 'চিনি']);
 

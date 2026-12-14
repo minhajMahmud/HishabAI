@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
@@ -39,45 +39,76 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     final s = AppStrings.of(context);
     final editing = widget.customer != null;
     return Scaffold(
-      appBar: AppBar(title: Text(editing ? s.editCustomer : s.addCustomer)),
+      appBar: AppBar(title: Text(editing ? s.editCustomer : s.addNewCustomer)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
           children: [
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(labelText: s.customerName),
-              validator: (value) =>
-                  (value?.trim().isNotEmpty ?? false) ? null : s.customerName,
+            HxFormHeader(
+              icon: Icons.person_outline,
+              caption: editing ? widget.customer!.name : null,
             ),
-            TextFormField(
-              controller: _phone,
-              decoration: InputDecoration(labelText: s.phoneOptional),
-              keyboardType: TextInputType.phone,
-            ),
-            TextFormField(
-              controller: _address,
-              decoration: InputDecoration(labelText: s.address),
-              maxLength: 255,
-            ),
-            if (!editing)
-              TextFormField(
-                controller: _openingDue,
+            HxField(
+              child: TextFormField(
+                controller: _name,
                 decoration: InputDecoration(
-                  labelText: s.openingDue,
-                  prefixText: '৳ ',
+                  labelText: '${s.customerName} *',
+                  hintText: s.namePlaceholder,
                 ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                validator: (value) {
-                  if ((value ?? '').trim().isEmpty) return null;
-                  return parseMoneyPaisa(value!) == null ? s.amount : null;
-                },
+                textInputAction: TextInputAction.next,
+                validator: (value) =>
+                    (value?.trim().isNotEmpty ?? false) ? null : s.customerName,
               ),
-            const SizedBox(height: 8),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            ),
+            HxField(
+              child: TextFormField(
+                controller: _phone,
+                decoration: InputDecoration(
+                  labelText: s.mobileNumber,
+                  hintText: '01XXXXXXXXX',
+                ),
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+              ),
+            ),
+            HxField(
+              child: TextFormField(
+                controller: _address,
+                decoration: InputDecoration(
+                  labelText: s.addressOptional,
+                  hintText: s.addressPlaceholder,
+                  counterText: '',
+                ),
+                maxLength: 255,
+              ),
+            ),
+            if (!editing) ...[
+              HxSection(s.accountStart),
+              HxField(
+                child: TextFormField(
+                  controller: _openingDue,
+                  decoration: InputDecoration(
+                    labelText: s.openingDueLabel,
+                    prefixText: '৳ ',
+                    hintText: '0',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    if ((value ?? '').trim().isEmpty) return null;
+                    return parseMoneyPaisa(value!) == null ? s.amount : null;
+                  },
+                ),
+              ),
+              HxNotice(tone: HxTone.info, title: s.openingDueNote),
+            ],
+            HxFormActions(
+              saveLabel: editing ? s.save : s.saveCustomer,
+              busy: _busy,
+              onSave: _save,
+              cancelLabel: s.cancelAction,
+            ),
           ],
         ),
       ),
@@ -99,7 +130,9 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         ),
         openingDuePaisa: parseMoneyPaisa(_openingDue.text) ?? 0,
       );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      showHxToast(context, AppStrings.of(context).saved);
+      Navigator.pop(context);
     } on ArgumentError catch (error) {
       _showError(error.message.toString());
     } on StateError catch (error) {
@@ -112,7 +145,6 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showHxToast(context, message, error: true);
   }
 }

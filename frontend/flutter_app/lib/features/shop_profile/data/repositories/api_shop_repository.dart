@@ -91,15 +91,16 @@ class ApiShopRepository implements ShopRepository {
     bool workersOnly = false,
     int limit = 50,
   }) async => [
-    for (final row in await _client.get(
-          '/shop/activity',
-          query: {
-            'limit': '$limit',
-            'user_id': ?userId,
-            if (workersOnly) 'workers_only': 'true',
-          },
-        )
-        as List)
+    for (final row
+        in await _client.get(
+              '/shop/activity',
+              query: {
+                'limit': '$limit',
+                'user_id': ?userId,
+                if (workersOnly) 'workers_only': 'true',
+              },
+            )
+            as List)
       if (row case final Map<String, dynamic> m)
         MemberActivity(
           id: m['id'] as String,

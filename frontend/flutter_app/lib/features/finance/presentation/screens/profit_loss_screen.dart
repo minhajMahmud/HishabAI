@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
@@ -74,8 +75,8 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
                 !item.occurredAt.isBefore(_from) &&
                 item.occurredAt.isBefore(endExclusive);
           }).isEmpty;
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.l),
+          return HxPage(
+            spacing: 12,
             children: [
               _periodControls(context, s),
               if (_rangeError != null)
@@ -97,57 +98,52 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.l),
                   child: Text(s.noReportData),
                 ),
-              _amountRow(s.revenue, current.revenuePaisa),
-              _amountRow(
-                s.costOfGoodsSold,
-                current.costOfGoodsSoldComplete
-                    ? current.costOfGoodsSoldPaisa
-                    : null,
-              ),
-              if (!current.costOfGoodsSoldComplete)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-                  child: Text(
-                    s.historicalCostUnavailable,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              _amountRow(s.grossProfit, current.grossProfitPaisa, strong: true),
-              _amountRow(s.expenses, current.expensesPaisa),
-              _amountRow(s.netProfit, current.netProfitPaisa, strong: true),
-              const SizedBox(height: AppSpacing.xl),
-              Text(
-                s.currentPeriod,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              Text(s.netProfit),
-              LinearProgressIndicator(
-                value: _barValue(
-                  current.netProfitPaisa,
-                  previous.netProfitPaisa,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.m),
-              Text(
-                s.previousPeriod,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              Text(s.netProfit),
-              LinearProgressIndicator(
-                value: _barValue(
-                  previous.netProfitPaisa,
-                  current.netProfitPaisa,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s),
-              Wrap(
-                spacing: AppSpacing.xl,
-                runSpacing: AppSpacing.s,
+              HxCard(
                 children: [
-                  _periodValue(s.currentPeriod, current.netProfitPaisa),
-                  _periodValue(s.previousPeriod, previous.netProfitPaisa),
+                  _amountRow(s.revenue, current.revenuePaisa),
+                  _amountRow(
+                    s.costOfGoodsSold,
+                    current.costOfGoodsSoldComplete
+                        ? current.costOfGoodsSoldPaisa
+                        : null,
+                  ),
+                  if (!current.costOfGoodsSoldComplete)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.s,
+                      ),
+                      child: Text(
+                        s.historicalCostUnavailable,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  _amountRow(
+                    s.grossProfit,
+                    current.grossProfitPaisa,
+                    strong: true,
+                  ),
+                  _amountRow(s.expenses, current.expensesPaisa),
+                  _amountRow(s.netProfit, current.netProfitPaisa, strong: true),
+                ],
+              ),
+              HxSection(s.netProfit),
+              HxCard(
+                divided: false,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _bar(
+                    s.currentPeriod,
+                    current.netProfitPaisa,
+                    previous.netProfitPaisa,
+                  ),
+                  const SizedBox(height: 14),
+                  _bar(
+                    s.previousPeriod,
+                    previous.netProfitPaisa,
+                    current.netProfitPaisa,
+                  ),
                 ],
               ),
             ],
@@ -160,15 +156,15 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
   Widget _periodControls(BuildContext context, AppStrings s) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Wrap(
-        spacing: AppSpacing.s,
-        children: [
+      HxChipBar(
+        chips: [
           _periodChip(s.daily, 'daily'),
           _periodChip(s.weekly, 'weekly'),
           _periodChip(s.monthly, 'monthly'),
-          ActionChip(
-            label: Text(s.customPeriod),
-            onPressed: () => _chooseRange(context),
+          HxChip(
+            label: s.customPeriod,
+            selected: _preset == 'custom',
+            onTap: () => _chooseRange(context),
           ),
         ],
       ),
@@ -183,10 +179,10 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
     ],
   );
 
-  Widget _periodChip(String label, String key) => ChoiceChip(
-    label: Text(label),
+  Widget _periodChip(String label, String key) => HxChip(
+    label: label,
     selected: _preset == key,
-    onSelected: (_) {
+    onTap: () {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       setState(() {
@@ -230,24 +226,50 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
       : null;
 
   Widget _amountRow(String label, int? amount, {bool strong = false}) =>
-      ListTile(
-        title: Text(
-          label,
-          style: strong ? const TextStyle(fontWeight: FontWeight.bold) : null,
-        ),
-        trailing: amount == null
-            ? const Text('—')
-            : MoneyText(
-                amount,
-                style: strong ? Theme.of(context).textTheme.titleLarge : null,
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: strong ? Hx.title.copyWith(fontSize: 15) : Hx.body,
               ),
+            ),
+            Text(
+              amount == null ? '—' : formatMoney(amount),
+              style: strong
+                  ? Hx.amount.copyWith(
+                      fontSize: 18,
+                      color: (amount ?? 0) < 0
+                          ? AppColors.due
+                          : AppColors.success,
+                    )
+                  : Hx.amount,
+            ),
+          ],
+        ),
       );
 
-  Widget _periodValue(String label, int? amount) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  /// Labelled bar comparing one period's net profit with the other's.
+  Widget _bar(String label, int? amount, int? other) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
     children: [
-      Text(label),
-      if (amount == null) const Text('—') else MoneyText(amount),
+      Row(
+        children: [
+          Expanded(child: Text(label, style: Hx.subtitle)),
+          Text(amount == null ? '—' : formatMoney(amount), style: Hx.amount),
+        ],
+      ),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: LinearProgressIndicator(
+          minHeight: 8,
+          value: _barValue(amount, other),
+          backgroundColor: AppColors.surfaceAlt,
+        ),
+      ),
     ],
   );
 
