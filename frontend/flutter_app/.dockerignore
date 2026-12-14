@@ -1,0 +1,12 @@
+.git
+.dart_tool
+.flutter-plugins
+.flutter-plugins-dependencies
+build
+android
+ios
+linux
+macos
+windows
+integration_test
+test

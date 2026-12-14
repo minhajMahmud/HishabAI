@@ -27,6 +27,20 @@ Start here for architecture details: [docs/architecture/project_structure.md](do
 
 ## 1. Backend Setup & Run
 
+### Run with Docker Compose
+
+Requires Docker Desktop with Compose. From the repository root, copy `.env.example` to `.env`, replace `JWT_SECRET` with a random value of at least 32 characters, then start the Flutter Web frontend, API, and PostgreSQL:
+
+```bash
+docker compose up --build
+```
+
+Compose applies database migrations before starting the API. Open the frontend at `http://localhost:5050`; the API is at `http://localhost:8000` and its health check at `http://localhost:8000/health`. Uploaded files, PostgreSQL data, and downloaded Whisper models are stored in named Docker volumes. To stop the services, press `Ctrl+C`; run `docker compose down` to stop them, or `docker compose down -v` to also delete the stored data.
+
+The Compose setup is for local development; it does not include TLS or an Ollama service. Ollama-backed enrichment is disabled by default and can be enabled by setting `OLLAMA_ENABLED=true` and configuring a reachable `OLLAMA_BASE_URL` in `.env`.
+
+### Run without Docker
+
 ```bash
 cd /data2/HishabAI/backend
 python3 -m venv .venv
