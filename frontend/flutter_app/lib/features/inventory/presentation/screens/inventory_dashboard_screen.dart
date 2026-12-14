@@ -2,54 +2,53 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
-import 'product_list_screen.dart';
+import '../widgets/product_row.dart';
+import 'add_product_screen.dart';
 import 'product_details_screen.dart';
+import 'update_prices_screen.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
 
-/// SCR-INV-01 — FR-INV-02..04. Stock is derived from movements; dead stock uses the 21-day rule.
-class InventoryDashboardScreen extends StatelessWidget {
-  const InventoryDashboardScreen({super.key, required this.operations});
+/// SCR-INV-01 (Figma "Stock") — FR-INV-02..04. Stock is derived from movements;
+/// dead stock (অবিক্রীত) uses the 21-day rule.
+class InventoryDashboardScreen extends StatefulWidget {
+  const InventoryDashboardScreen({
+    super.key,
+    required this.operations,
+    this.onScanInvoice,
+  });
 
   final MerchantOperationsController operations;
+  final VoidCallback? onScanInvoice;
+
+  @override
+  State<InventoryDashboardScreen> createState() =>
+      _InventoryDashboardScreenState();
+}
+
+enum _Filter { all, low, unsold }
+
+class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
+  String _query = '';
+  _Filter _filter = _Filter.all;
+  String? _category;
+
+  MerchantOperationsController get operations => widget.operations;
+
+  void _push(Widget page) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final canEdit = operations.can(ShopPermission.inventory);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.inventory),
-        actions: [
-          IconButton(
-            tooltip: s.allProducts,
-            icon: const Icon(Icons.list_alt),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => ProductListScreen(operations: operations),
-              ),
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: !operations.can(ShopPermission.inventory)
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ProductListScreen(
-                    operations: operations,
-                    openAddOnEmpty: true,
-                  ),
-                ),
-              ),
-              icon: const Icon(Icons.add),
-              label: Text(s.addProduct),
-            ),
+      appBar: AppBar(title: Text(s.stockTitle)),
       body: AnimatedBuilder(
         animation: operations,
         builder: (context, _) {
@@ -57,54 +56,205 @@ class InventoryDashboardScreen extends StatelessWidget {
             return const StateView.loading();
           }
           final products = operations.products
-              .where((product) => product.isActive)
+              .where((p) => p.isActive)
               .toList();
-          final lowStock = products
-              .where((product) => product.stock <= product.minimumStock)
-              .toList();
-          final deadStock = products.where((product) {
-            final lastSale = _lastSale(product);
-            final reference = lastSale ?? product.createdAt;
+          final low = products.where((p) => p.stock <= p.minimumStock).toSet();
+          final unsold = products.where((p) {
+            final reference = _lastSale(p) ?? p.createdAt;
             return reference != null &&
                 DateTime.now().difference(reference).inDays >= 21;
+          }).toSet();
+          final query = _query.toLowerCase();
+          final shown = products.where((p) {
+            final inFilter = switch (_filter) {
+              _Filter.all => true,
+              _Filter.low => low.contains(p),
+              _Filter.unsold => unsold.contains(p),
+            };
+            return inFilter &&
+                (_category == null || p.category == _category) &&
+                (p.name.toLowerCase().contains(query) ||
+                    p.category.toLowerCase().contains(query));
           }).toList();
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.l),
+          final categories = <String, int>{};
+          for (final p in products) {
+            categories[p.category] = (categories[p.category] ?? 0) + 1;
+          }
+          final now = DateTime.now();
+          final todaySales = operations.transactions.where(
+            (t) =>
+                t.kind == TransactionKind.sale &&
+                !t.isCancelled &&
+                t.occurredAt.year == now.year &&
+                t.occurredAt.month == now.month &&
+                t.occurredAt.day == now.day,
+          );
+          return HxPage(
             children: [
-              Row(
+              AppSearchField(
+                label: s.searchProduct,
+                onChanged: (value) => setState(() => _query = value),
+              ),
+              if (canEdit) ...[
+                Hx.gap,
+                HxPair(
+                  HxButton(
+                    kind: HxButtonKind.filled,
+                    height: 52,
+                    icon: Icons.add,
+                    label: s.newProduct,
+                    onPressed: () =>
+                        _push(AddProductScreen(operations: operations)),
+                  ),
+                  widget.onScanInvoice == null
+                      ? null
+                      : HxButton(
+                          kind: HxButtonKind.white,
+                          height: 52,
+                          icon: Icons.photo_camera_outlined,
+                          label: s.scanInvoice,
+                          onPressed: widget.onScanInvoice,
+                        ),
+                ),
+                Hx.gap,
+                HxButton(
+                  height: 52,
+                  icon: Icons.sell_outlined,
+                  label: s.updatePrices,
+                  onPressed: products.isEmpty
+                      ? null
+                      : () => _push(UpdatePricesScreen(operations: operations)),
+                ),
+              ],
+              Hx.gap,
+              HxChipBar(
+                chips: [
+                  HxChip(
+                    label: '${s.all} ${products.length}',
+                    selected: _filter == _Filter.all,
+                    onTap: () => setState(() => _filter = _Filter.all),
+                  ),
+                  HxChip(
+                    label: '${s.lowStock} ${low.length}',
+                    tone: HxTone.danger,
+                    selected: _filter == _Filter.low,
+                    onTap: () => setState(() => _filter = _Filter.low),
+                  ),
+                  HxChip(
+                    label: '${s.unsold} ${unsold.length}',
+                    tone: HxTone.warning,
+                    selected: _filter == _Filter.unsold,
+                    onTap: () => setState(() => _filter = _Filter.unsold),
+                  ),
+                ],
+              ),
+              Hx.gap,
+              for (final p in low.take(2)) ...[
+                HxNotice(
+                  tone: HxTone.danger,
+                  icon: Icons.warning_amber_rounded,
+                  title: s.lowStockTitle(p.name),
+                  body: s.lowStockBody('${formatQuantity(p.stock)} ${p.unit}'),
+                  onTap: () => _open(p),
+                ),
+                Hx.gap,
+              ],
+              for (final p in unsold.take(1)) ...[
+                HxNotice(
+                  tone: HxTone.warning,
+                  title: s.deadStockTitle(p.name),
+                  body: s.deadStockBody,
+                  onTap: () => _open(p),
+                ),
+                Hx.gap,
+              ],
+              HxCard(
                 children: [
-                  Expanded(
-                    child: _countCard(
-                      context,
-                      s.allProducts,
-                      products.length,
-                      Icons.inventory_2_outlined,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _category ?? s.yourItems,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ),
+                        if (_category != null)
+                          TextButton(
+                            onPressed: () => setState(() => _category = null),
+                            child: Text(s.clearFilters),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _countCard(
-                      context,
-                      s.lowStock,
-                      lowStock.length,
-                      Icons.warning_amber_outlined,
+                  if (shown.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        s.noProducts,
+                        textAlign: TextAlign.center,
+                        style: Hx.body,
+                      ),
                     ),
+                  for (final p in shown)
+                    ProductRow(product: p, onTap: () => _open(p)),
+                ],
+              ),
+              if (categories.length > 1) ...[
+                HxSection(s.byCategory),
+                GridView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 160,
+                    mainAxisExtent: 109,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _countCard(
-                      context,
-                      s.deadStock,
-                      deadStock.length,
-                      Icons.hourglass_empty,
+                  children: [
+                    _CategoryTile(
+                      emoji: '📦',
+                      name: s.allProducts,
+                      count: s.productCount(products.length),
+                      selected: _category == null,
+                      onTap: () => setState(() => _category = null),
+                    ),
+                    for (final MapEntry(key: name, value: count)
+                        in categories.entries)
+                      _CategoryTile(
+                        emoji: productEmoji(name),
+                        name: name,
+                        count: s.productCount(count),
+                        selected: _category == name,
+                        onTap: () => setState(() => _category = name),
+                      ),
+                  ],
+                ),
+              ],
+              Hx.gap,
+              HxCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 2,
+                ),
+                children: [
+                  HxRow(
+                    leading: const HxAvatar('', size: 46, emoji: '🧾'),
+                    title: s.recentSales,
+                    subtitle: s.todaySalesSummary(
+                      todaySales.length,
+                      formatMoney(
+                        todaySales.fold(0, (sum, t) => sum + t.totalPaisa),
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              _section(context, s.lowStock, lowStock),
-              const SizedBox(height: 16),
-              _section(context, s.deadStock, deadStock),
             ],
           );
         },
@@ -112,75 +262,66 @@ class InventoryDashboardScreen extends StatelessWidget {
     );
   }
 
+  void _open(Product product) =>
+      _push(ProductDetailsScreen(product: product, operations: operations));
+
   DateTime? _lastSale(Product product) {
-    final dates =
-        operations.transactions
-            .where(
-              (transaction) =>
-                  transaction.kind == TransactionKind.sale &&
-                  !transaction.isCancelled,
-            )
-            .where(
-              (transaction) =>
-                  transaction.items.any((item) => item.productId == product.id),
-            )
-            .map((transaction) => transaction.occurredAt)
-            .toList()
-          ..sort((a, b) => b.compareTo(a));
-    return dates.isEmpty ? null : dates.first;
+    DateTime? latest;
+    for (final t in operations.transactions) {
+      if (t.kind != TransactionKind.sale || t.isCancelled) continue;
+      if (!t.items.any((item) => item.productId == product.id)) continue;
+      if (latest == null || t.occurredAt.isAfter(latest)) latest = t.occurredAt;
+    }
+    return latest;
   }
+}
 
-  Widget _countCard(
-    BuildContext context,
-    String title,
-    int count,
-    IconData icon,
-  ) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Icon(icon, color: AppColors.primary),
-          Text('$count', style: Theme.of(context).textTheme.headlineSmall),
-          Text(title, textAlign: TextAlign.center, maxLines: 2),
-        ],
-      ),
-    ),
-  );
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
+    required this.emoji,
+    required this.name,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
 
-  Widget _section(
-    BuildContext context,
-    String title,
-    List<Product> products,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      if (products.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(AppStrings.of(context).noProducts),
-        )
-      else
-        for (final product in products)
-          Card(
-            child: ListTile(
-              title: Text(product.name),
-              subtitle: Text(
-                '${product.stock} ${product.unit} · minimum ${product.minimumStock}',
-              ),
-              trailing: MoneyText(product.sellingPricePaisa),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ProductDetailsScreen(
-                    product: product,
-                    operations: operations,
-                  ),
+  final String emoji;
+  final String name;
+  final String count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    button: true,
+    child: Material(
+      color: selected ? AppColors.primaryLight : AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
+          child: Column(
+            children: [
+              HxAvatar(name, size: 46, emoji: emoji),
+              const SizedBox(height: 4),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AppColors.primary : AppColors.text,
                 ),
               ),
-            ),
+              Text(count, style: Hx.subtitle),
+            ],
           ),
-    ],
+        ),
+      ),
+    ),
   );
 }

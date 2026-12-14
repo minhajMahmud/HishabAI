@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
-import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../providers/auth_controller.dart';
 
 /// Shop worker joins (AR-WORK-02): mobile + the owner's one-time invitation code + a password they choose.
@@ -71,8 +70,10 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(s.joinShopHelp),
-              const SizedBox(height: AppSpacing.xl),
+              HxFormHeader(
+                icon: Icons.storefront_outlined,
+                caption: s.joinShopHelp,
+              ),
               AppTextField(
                 label: s.mobile,
                 controller: _mobile,
@@ -100,7 +101,12 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
                 validator: (v) => Validators.confirmPassword(v, _password.text),
               ),
               FormError(_errorId),
-              AppButton(label: s.joinShop, busy: _busy, onPressed: _submit),
+              HxButton(
+                kind: HxButtonKind.filled,
+                label: s.joinShop,
+                busy: _busy,
+                onPressed: _submit,
+              ),
             ],
           ),
         ),

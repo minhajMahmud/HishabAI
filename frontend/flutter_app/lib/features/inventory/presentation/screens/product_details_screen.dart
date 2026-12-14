@@ -2,7 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../widgets/product_row.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
@@ -31,67 +34,101 @@ class ProductDetailsScreen extends StatelessWidget {
           (item) => item.id == product.id,
         );
         final current = matches.isEmpty ? product : matches.first;
+        final canEdit = operations.can(ShopPermission.inventory);
+        void open(Widget screen) => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => screen),
+        );
+        final low = current.stock <= current.minimumStock;
         return Scaffold(
           appBar: AppBar(title: Text(s.productDetails)),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
+          body: HxPage(
+            spacing: 12,
             children: [
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      title: Text(
+              HxCard(
+                divided: false,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Row(
+                    children: [
+                      HxAvatar(
                         current.name,
-                        style: Theme.of(context).textTheme.titleLarge,
+                        size: 56,
+                        emoji: productEmoji(current.name, current.category),
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(current.name, style: Hx.title),
+                            Text(
+                              '${s.currentStock}: ${formatQuantity(current.stock.toDouble())} ${current.unit}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: low
+                                    ? AppColors.due
+                                    : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              HxCard(
+                children: [
+                  HxKeyValue(
+                    s.purchasePrice,
+                    formatMoney(current.purchasePricePaisa),
+                  ),
+                  HxKeyValue(
+                    s.sellingPrice,
+                    formatMoney(current.sellingPricePaisa),
+                  ),
+                  HxKeyValue(
+                    '${s.profitLoss} / ${current.unit}',
+                    formatMoney(
+                      current.sellingPricePaisa - current.purchasePricePaisa,
                     ),
-                    ListTile(
-                      title: Text(s.currentStock),
-                      trailing: Text('${current.stock} ${current.unit}'),
-                    ),
-                    ListTile(
-                      title: Text(s.purchasePrice),
-                      trailing: MoneyText(current.purchasePricePaisa),
-                    ),
-                    ListTile(
-                      title: Text(s.sellingPrice),
-                      trailing: MoneyText(current.sellingPricePaisa),
-                    ),
-                  ],
+                    valueColor:
+                        current.sellingPricePaisa >= current.purchasePricePaisa
+                        ? AppColors.success
+                        : AppColors.due,
+                  ),
+                ],
+              ),
+              HxPair(
+                HxButton(
+                  kind: HxButtonKind.filled,
+                  icon: Icons.inventory_outlined,
+                  label: s.adjustStock,
+                  onPressed: !canEdit
+                      ? null
+                      : () => open(
+                          StockAdjustmentScreen(
+                            product: current,
+                            operations: operations,
+                          ),
+                        ),
+                ),
+                HxButton(
+                  icon: Icons.edit_outlined,
+                  label: s.saveChanges,
+                  onPressed: !canEdit
+                      ? null
+                      : () => open(
+                          AddProductScreen(
+                            product: current,
+                            operations: operations,
+                          ),
+                        ),
                 ),
               ),
-              FilledButton(
-                onPressed: !operations.can(ShopPermission.inventory)
-                    ? null
-                    : () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => StockAdjustmentScreen(
-                            product: current,
-                            operations: operations,
-                          ),
-                        ),
-                      ),
-                child: Text(s.adjustStock),
-              ),
-              OutlinedButton(
-                onPressed: !operations.can(ShopPermission.inventory)
-                    ? null
-                    : () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => AddProductScreen(
-                            product: current,
-                            operations: operations,
-                          ),
-                        ),
-                      ),
-                child: Text(s.saveChanges),
-              ),
-              Text(
-                s.adjustStock,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              HxSection(s.adjustStock),
               FutureBuilder<List<InventoryMovement>>(
                 future: operations.inventoryMovements(current.id),
                 builder: (context, snapshot) {
@@ -108,27 +145,24 @@ class ProductDetailsScreen extends StatelessWidget {
                       message: s.noTransactions,
                     );
                   }
-                  return Column(
-                    children: snapshot.data!
-                        .map(
-                          (movement) => ListTile(
-                            title: Text(movement.reason),
-                            subtitle: Text(
+                  return HxCard(
+                    children: [
+                      for (final movement in snapshot.data!)
+                        HxRow(
+                          title: movement.reason,
+                          subtitle:
                               '${formatDateTime(movement.occurredAt)}${movement.note.isEmpty ? '' : ' · ${movement.note}'}',
-                            ),
-                            trailing: Text(
+                          trailingText:
                               '${movement.quantityChange > 0 ? '+' : ''}${movement.quantityChange}',
-                            ),
-                          ),
-                        )
-                        .toList(),
+                          trailingColor: movement.quantityChange < 0
+                              ? AppColors.due
+                              : AppColors.success,
+                        ),
+                    ],
                   );
                 },
               ),
-              Text(
-                s.priceHistory,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              HxSection(s.priceHistory),
               FutureBuilder<List<ProductPriceChange>>(
                 future: operations.priceHistory(current.id),
                 builder: (context, snapshot) {
@@ -139,31 +173,16 @@ class ProductDetailsScreen extends StatelessWidget {
                     );
                   }
                   if (!snapshot.hasData) return const StateView.loading();
-                  return Column(
-                    children: snapshot.data!
-                        .map(
-                          (change) => ListTile(
-                            title: Text('${change.effectiveAt.toLocal()}'),
-                            subtitle: Text(
-                              '${s.purchasePrice} · ${s.sellingPrice}',
-                            ),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                MoneyText(
-                                  change.purchasePricePaisa,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                MoneyText(
-                                  change.sellingPricePaisa,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                        .toList(),
+                  return HxCard(
+                    children: [
+                      for (final change in snapshot.data!)
+                        HxRow(
+                          title: formatDateTime(change.effectiveAt),
+                          subtitle: '${s.purchasePrice} · ${s.sellingPrice}',
+                          trailingText:
+                              '${formatMoney(change.purchasePricePaisa)} · ${formatMoney(change.sellingPricePaisa)}',
+                        ),
+                    ],
                   );
                 },
               ),

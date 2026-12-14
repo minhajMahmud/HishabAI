@@ -4,6 +4,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/estimate_label.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../data/datasources/cash_flow_forecast_data_source.dart';
@@ -63,64 +64,56 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
           }
           if (!snapshot.hasData) return const StateView.loading();
           final estimate = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.l),
+          return HxPage(
+            spacing: 12,
             children: [
-              MaterialBanner(
-                content: Text(
-                  widget.dataSource.isDemonstration
-                      ? s.demoEstimateNotice
-                      : s.forecastEstimateNotice,
-                ),
-                leading: const Icon(Icons.info_outline),
-                actions: [const SizedBox.shrink()],
+              HxNotice(
+                tone: HxTone.info,
+                title: widget.dataSource.isDemonstration
+                    ? s.demoEstimateNotice
+                    : s.forecastEstimateNotice,
               ),
-              const SizedBox(height: AppSpacing.m),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.periodDays(estimate.days),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  const EstimateLabel(),
-                ],
+              HxSection(
+                s.periodDays(estimate.days),
+                trailing: const EstimateLabel(),
               ),
-              const SizedBox(height: AppSpacing.s),
-              Wrap(
-                spacing: AppSpacing.s,
-                children: [
+              HxChipBar(
+                chips: [
                   for (final days in const [3, 7, 30])
-                    ChoiceChip(
-                      label: Text(s.periodDays(days)),
+                    HxChip(
+                      label: s.periodDays(days),
                       selected: _days == days,
-                      onSelected: (_) => _changePeriod(days),
+                      onTap: () => _changePeriod(days),
                     ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.m),
-              _estimateCard(
-                s.expectedCollections,
-                estimate.expectedCollectionsPaisa,
+              HxCard(
+                children: [
+                  _estimateCard(
+                    s.expectedCollections,
+                    estimate.expectedCollectionsPaisa,
+                  ),
+                  _estimateCard(
+                    s.expectedSupplierPayments,
+                    estimate.upcomingSupplierPaymentsPaisa,
+                  ),
+                  _estimateCard(
+                    s.expectedRequirement,
+                    estimate.expectedRequirementPaisa,
+                  ),
+                  _estimateCard(s.availableCash, estimate.availableCashPaisa),
+                  _estimateCard(
+                    s.estimatedShortfall,
+                    estimate.shortfallPaisa,
+                    color: estimate.shortfallPaisa > 0 ? AppColors.due : null,
+                  ),
+                ],
               ),
-              _estimateCard(
-                s.expectedSupplierPayments,
-                estimate.upcomingSupplierPaymentsPaisa,
+              HxInfoCard(
+                title:
+                    '${s.confidence}: ${(estimate.confidence * 100).round()}%',
+                body: s.forecastExplanation,
               ),
-              _estimateCard(
-                s.expectedRequirement,
-                estimate.expectedRequirementPaisa,
-              ),
-              _estimateCard(s.availableCash, estimate.availableCashPaisa),
-              _estimateCard(s.estimatedShortfall, estimate.shortfallPaisa),
-              const SizedBox(height: AppSpacing.l),
-              Text(
-                s.forecastExplanation,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: AppSpacing.s),
-              Text('${s.confidence}: ${(estimate.confidence * 100).round()}%'),
             ],
           );
         },
@@ -128,24 +121,19 @@ class _CashFlowForecastScreenState extends State<CashFlowForecastScreen> {
     );
   }
 
-  Widget _estimateCard(String label, int amountPaisa) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(label)),
-              const EstimateLabel(),
-            ],
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: MoneyText(amountPaisa),
-          ),
-        ],
-      ),
-    ),
-  );
+  Widget _estimateCard(String label, int amountPaisa, {Color? color}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: Hx.body)),
+            const EstimateLabel(),
+            const SizedBox(width: 10),
+            Text(
+              formatMoney(amountPaisa),
+              style: Hx.amount.copyWith(color: color),
+            ),
+          ],
+        ),
+      );
 }

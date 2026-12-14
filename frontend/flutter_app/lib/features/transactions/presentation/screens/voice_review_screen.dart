@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
@@ -92,28 +93,26 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     final isPaymentCmd =
         _rawKind == 'customer_payment' || _rawKind == 'supplier_payment';
     final isStockCmd = _rawKind == 'stock_adjust';
-    final isPurchase =
-        _rawKind == 'purchase' || _rawKind == 'supplier_payment';
+    final isPurchase = _rawKind == 'purchase' || _rawKind == 'supplier_payment';
     final selectedPartyId = isPurchase ? _supplierId : _customerId;
     final hasParty =
         selectedPartyId != null &&
         (isPurchase
             ? suppliers.any((item) => item.id == selectedPartyId)
             : customers.any((item) => item.id == selectedPartyId));
-    final needsParty =
-        isPurchase || isPaymentCmd || (due != null && due > 0);
+    final needsParty = isPurchase || isPaymentCmd || (due != null && due > 0);
     final validAmounts = isPaymentCmd
         ? (paid != null && paid > 0)
         : isStockCmd
-            ? (quantity != null && quantity > 0)
-            : (quantity != null &&
-                quantity > 0 &&
-                unitPrice != null &&
-                unitPrice > 0 &&
-                paid != null &&
-                total != null &&
-                paid >= 0 &&
-                paid <= total);
+        ? (quantity != null && quantity > 0)
+        : (quantity != null &&
+              quantity > 0 &&
+              unitPrice != null &&
+              unitPrice > 0 &&
+              paid != null &&
+              total != null &&
+              paid >= 0 &&
+              paid <= total);
     final lowConfidence = _confidence < 0.7;
     final needsProduct = !isPaymentCmd && _rawKind != 'expense';
     final canContinue =
@@ -135,32 +134,39 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 isPaymentCmd ||
                 (due != null && due > 0)));
 
+    // Several active customers with exactly the spoken name: the shopkeeper must pick one.
+    final spoken = widget.response.customerName?.trim().toLowerCase() ?? '';
+    final sameName = isPurchase || spoken.isEmpty
+        ? const <Customer>[]
+        : customers
+              .where((c) => c.name.trim().toLowerCase() == spoken)
+              .toList();
     return Scaffold(
       appBar: AppBar(title: Text(s.voiceReview)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: HxPage(
         children: [
-          MaterialBanner(
-            content: Text(s.demoAiNotice),
-            leading: const Icon(Icons.info_outline),
-            actions: [const SizedBox.shrink()],
-          ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
+          if (widget.dataSource?.isDemo ?? true) ...[
+            HxNotice(tone: HxTone.info, title: s.demoAiNotice),
+            Hx.gap,
+          ],
+          HxCard(
+            divided: false,
+            padding: const EdgeInsets.all(15),
+            children: [
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    s.transcript,
-                    style: Theme.of(context).textTheme.labelMedium,
+                    s.youSaid((_confidence * 100).round()),
+                    style: Hx.section,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   TextFormField(
                     controller: _transcript,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
+                    style: Hx.body.copyWith(fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: s.transcript,
                       isDense: true,
                     ),
                   ),
@@ -170,230 +176,318 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       child: TextButton.icon(
                         onPressed: _reverifying ? null : _reverifyTranscript,
                         icon: const Icon(Icons.refresh, size: 18),
-                        label: Text(
-                          s.isBn ? 'পুনরায় যাচাই করুন' : 'Re-verify text',
-                        ),
+                        label: Text(s.reverify),
                       ),
                     ),
                 ],
               ),
-            ),
+            ],
           ),
-          ListTile(
-            title: Text(s.confidence),
-            trailing: Text('${(_confidence * 100).round()}%'),
-          ),
-          if (missing != null)
-            _warning(context, '${s.clarifyMissing} $missing', 'ERR-VOICE-005'),
+          Hx.gap,
           if (lowConfidence) ...[
-            _warning(context, s.error('ERR-VOICE-006'), 'ERR-VOICE-006'),
+            _warning(context, s.aiNotSure, s.aiNotSureBody),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
               value: _lowConfidenceReviewed,
               onChanged: (value) =>
                   setState(() => _lowConfidenceReviewed = value ?? false),
-              title: Text(s.lowConfidenceReview),
+              title: Text(s.lowConfidenceReview, style: Hx.title),
             ),
           ],
           if (unknownProduct)
-            _warning(context, s.unknownProduct, 'ERR-VOICE-007'),
+            _warning(context, s.productNotFound, s.notSavedPick, danger: true),
           if (unknownCustomer)
-            _warning(context, s.unknownCustomer, 'ERR-VOICE-008'),
-          DropdownButtonFormField<String>(
-            initialValue: _rawKind,
-            decoration: InputDecoration(labelText: s.transactionType),
-            items: [
-              DropdownMenuItem(value: 'sale', child: Text(s.sale)),
-              DropdownMenuItem(value: 'purchase', child: Text(s.purchase)),
-              DropdownMenuItem(
-                value: 'customer_payment',
-                child: Text(s.isBn ? 'কাস্টমার বাকি আদায়' : 'Customer Payment'),
-              ),
-              DropdownMenuItem(
-                value: 'supplier_payment',
-                child: Text(s.isBn ? 'সাপ্লায়ার পরিশোধ' : 'Supplier Payment'),
-              ),
-              DropdownMenuItem(
-                value: 'stock_adjust',
-                child: Text(s.isBn ? 'স্টক নষ্ট/আপডেট' : 'Stock Adjustment'),
-              ),
-            ],
-            onChanged: (value) => setState(() {
-              _rawKind = value ?? 'sale';
-              _kind = _rawKind == 'purchase'
-                  ? TransactionKind.purchase
-                  : TransactionKind.sale;
-              _customerId = _findCustomerId(widget.response.customerName);
-              _supplierId = _findSupplierId(widget.response.customerName);
-            }),
-          ),
-          const SizedBox(height: 12),
-          if (needsProduct) ...[
-            DropdownButtonFormField<String>(
-              initialValue: _productId,
-              decoration: InputDecoration(
-                labelText: s.productName,
-                helperText: _productId == null &&
-                        (widget.response.productName ?? '').isNotEmpty
-                    ? 'Voice: ${widget.response.productName}'
-                    : null,
-              ),
-              items: [
-                for (final product in products)
-                  DropdownMenuItem(value: product.id, child: Text(product.name)),
+            _warning(context, s.customerNotFound, s.notSavedPick, danger: true),
+          if (missing != null)
+            _warning(
+              context,
+              '${s.clarifyMissing} $missing',
+              s.error('ERR-VOICE-005'),
+            ),
+          if (sameName.length > 1) ...[
+            HxSection(s.chooseRightCustomer),
+            Text(s.sameNameCustomers(sameName.length), style: Hx.body),
+            const SizedBox(height: 8),
+            HxCard(
+              children: [
+                for (final customer in sameName)
+                  HxRow(
+                    leading: HxAvatar(customer.name),
+                    title: customer.name,
+                    subtitle: [
+                      'ID ${customer.id.length > 8 ? customer.id.substring(0, 8) : customer.id}',
+                      if (customer.phone.isNotEmpty) customer.phone,
+                    ].join(' · '),
+                    trailing: Icon(
+                      _customerId == customer.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      color: _customerId == customer.id
+                          ? AppColors.primary
+                          : AppColors.textMuted,
+                    ),
+                    onTap: () => setState(() => _customerId = customer.id),
+                  ),
               ],
-              onChanged: (value) => setState(() => _productId = value),
             ),
-            if (_productId == null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _quickAddProductDialog,
-                  icon: const Icon(Icons.add_box_outlined, size: 18),
-                  label: Text(
-                    s.isBn ? '+ নতুন পণ্য যোগ করুন' : '+ Add new product',
+            Hx.gap,
+          ],
+          HxCard(
+            divided: false,
+            padding: const EdgeInsets.fromLTRB(15, 18, 15, 4),
+            children: [
+              HxField(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _rawKind,
+                  decoration: InputDecoration(labelText: s.transactionType),
+                  items: [
+                    DropdownMenuItem(value: 'sale', child: Text(s.sale)),
+                    DropdownMenuItem(
+                      value: 'purchase',
+                      child: Text(s.purchase),
+                    ),
+                    DropdownMenuItem(
+                      value: 'customer_payment',
+                      child: Text(
+                        s.isBn ? 'কাস্টমার বাকি আদায়' : 'Customer Payment',
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'supplier_payment',
+                      child: Text(
+                        s.isBn ? 'সাপ্লায়ার পরিশোধ' : 'Supplier Payment',
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'stock_adjust',
+                      child: Text(
+                        s.isBn ? 'স্টক নষ্ট/আপডেট' : 'Stock Adjustment',
+                      ),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _rawKind = value ?? 'sale';
+                    _kind = _rawKind == 'purchase'
+                        ? TransactionKind.purchase
+                        : TransactionKind.sale;
+                    _customerId = _findCustomerId(widget.response.customerName);
+                    _supplierId = _findSupplierId(widget.response.customerName);
+                  }),
+                ),
+              ),
+              if (needsProduct) ...[
+                HxField(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _productId,
+                    decoration: InputDecoration(
+                      labelText: s.productName,
+                      helperText:
+                          _productId == null &&
+                              (widget.response.productName ?? '').isNotEmpty
+                          ? 'Voice: ${widget.response.productName}'
+                          : null,
+                    ),
+                    items: [
+                      for (final product in products)
+                        DropdownMenuItem(
+                          value: product.id,
+                          child: Text(product.name),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _productId = value),
                   ),
                 ),
-              ),
-          ],
-          if (!isStockCmd)
-            if (isPurchase)
-              DropdownButtonFormField<String>(
-                initialValue: _supplierId,
-                decoration: InputDecoration(labelText: s.supplier),
-                items: [
-                  for (final supplier in suppliers)
-                    DropdownMenuItem(
-                      value: supplier.id,
-                      child: Text(supplier.name),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _supplierId = value),
-              )
-            else ...[
-              DropdownButtonFormField<String>(
-                initialValue: _customerId,
-                decoration: InputDecoration(
-                  labelText: s.customer,
-                  helperText: _customerId == null &&
-                          (widget.response.customerName ?? '').isNotEmpty
-                      ? 'Voice: ${widget.response.customerName}'
-                      : null,
-                ),
-                items: [
-                  for (final customer in customers)
-                    DropdownMenuItem(
-                      value: customer.id,
-                      child: Text(customer.name),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _customerId = value),
-              ),
-              if (_customerId == null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _quickAddCustomerDialog,
-                    icon: const Icon(Icons.person_add_outlined, size: 18),
-                    label: Text(
-                      s.isBn ? '+ নতুন গ্রাহক যোগ করুন' : '+ Add new customer',
+                if (_productId == null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _quickAddProductDialog,
+                      icon: const Icon(Icons.add_box_outlined, size: 18),
+                      label: Text('+ ${s.addNewProduct}'),
                     ),
                   ),
+              ],
+              if (!isStockCmd)
+                if (isPurchase)
+                  HxField(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _supplierId,
+                      decoration: InputDecoration(labelText: s.supplier),
+                      items: [
+                        for (final supplier in suppliers)
+                          DropdownMenuItem(
+                            value: supplier.id,
+                            child: Text(supplier.name),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() => _supplierId = value),
+                    ),
+                  )
+                else ...[
+                  HxField(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _customerId,
+                      decoration: InputDecoration(
+                        labelText: s.customer,
+                        helperText:
+                            _customerId == null &&
+                                (widget.response.customerName ?? '').isNotEmpty
+                            ? 'Voice: ${widget.response.customerName}'
+                            : null,
+                      ),
+                      items: [
+                        for (final customer in customers)
+                          DropdownMenuItem(
+                            value: customer.id,
+                            child: Text(customer.name),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() => _customerId = value),
+                    ),
+                  ),
+                  if (_customerId == null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _quickAddCustomerDialog,
+                        icon: const Icon(Icons.person_add_outlined, size: 18),
+                        label: Text('+ ${s.addNewCustomer}'),
+                      ),
+                    ),
+                ],
+              if (!isPaymentCmd)
+                HxField(
+                  child: TextFormField(
+                    controller: _quantity,
+                    decoration: InputDecoration(labelText: s.quantity),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
                 ),
-            ],
-          if (!isPaymentCmd)
-            TextFormField(
-              controller: _quantity,
-              decoration: InputDecoration(labelText: s.quantity),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (_) => setState(() {}),
-            ),
-          if (!isPaymentCmd && !isStockCmd) ...[
-            TextFormField(
-              controller: _unitPrice,
-              decoration: InputDecoration(
-                labelText: isPurchase ? s.purchasePrice : s.sellingPrice,
+              if (!isPaymentCmd && !isStockCmd) ...[
+                HxField(
+                  child: TextFormField(
+                    controller: _unitPrice,
+                    decoration: InputDecoration(
+                      labelText: isPurchase ? s.purchasePrice : s.sellingPrice,
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+              if (!isStockCmd)
+                HxField(
+                  child: TextFormField(
+                    controller: _paid,
+                    decoration: InputDecoration(labelText: s.cashPaid),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              HxField(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _paymentMethod,
+                  decoration: InputDecoration(labelText: s.paymentMethod),
+                  items: [
+                    DropdownMenuItem(value: 'CASH', child: Text(s.cash)),
+                    DropdownMenuItem(value: 'BANK', child: Text(s.bank)),
+                    DropdownMenuItem(
+                      value: 'MOBILE_BANKING',
+                      child: Text(s.mobileBanking),
+                    ),
+                    DropdownMenuItem(value: 'OTHER', child: Text(s.other)),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _paymentMethod = value ?? 'CASH'),
+                ),
               ),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (_) => setState(() {}),
-            ),
-            if (total != null)
-              ListTile(title: Text(s.total), trailing: MoneyText(total)),
-          ],
-          if (!isStockCmd)
-            TextFormField(
-              controller: _paid,
-              decoration: InputDecoration(labelText: s.paid),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              onChanged: (_) => setState(() {}),
-            ),
-          if (!isPaymentCmd && !isStockCmd && due != null && due >= 0)
-            ListTile(title: Text(s.due), trailing: MoneyText(due)),
-          DropdownButtonFormField<String>(
-            initialValue: _paymentMethod,
-            decoration: InputDecoration(labelText: s.paymentMethod),
-            items: [
-              DropdownMenuItem(value: 'CASH', child: Text(s.cash)),
-              DropdownMenuItem(value: 'BANK', child: Text(s.bank)),
-              DropdownMenuItem(
-                value: 'MOBILE_BANKING',
-                child: Text(s.mobileBanking),
-              ),
-              DropdownMenuItem(value: 'OTHER', child: Text(s.other)),
             ],
-            onChanged: (value) =>
-                setState(() => _paymentMethod = value ?? 'CASH'),
           ),
+          if (!isPaymentCmd && !isStockCmd && total != null) ...[
+            Hx.gap,
+            HxCard(
+              children: [
+                HxKeyValue(s.total, formatMoney(total)),
+                if (paid != null) HxKeyValue(s.cash, formatMoney(paid)),
+                if (due != null && due >= 0)
+                  HxKeyValue(
+                    s.due,
+                    formatMoney(due),
+                    valueColor: due > 0 ? AppColors.due : AppColors.success,
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
-          AppButton(
-            label: (isPaymentCmd || isStockCmd)
-                ? s.save
-                : s.continueLabel,
+          HxButton(
+            kind: HxButtonKind.filled,
+            height: 52,
+            label: (isPaymentCmd || isStockCmd) ? s.save : s.continueLabel,
             busy: _savingDirect,
             onPressed: (canContinue && !_savingDirect)
                 ? () => (isPaymentCmd || isStockCmd)
-                    ? _saveDirectOperation()
-                    : _continueToConfirmation()
+                      ? _saveDirectOperation()
+                      : _continueToConfirmation()
                 : null,
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(s.sayAgain),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => ManualTransactionScreen(
-                  operations: widget.operations,
-                  initialKind: _kind,
-                  initialCustomerId: _kind == TransactionKind.sale
-                      ? _customerId
-                      : null,
-                  initialSupplierId: _kind == TransactionKind.purchase
-                      ? _supplierId
-                      : null,
-                  initialProductId: _productId,
-                  initialQuantity: parseQuantity(_quantity.text),
-                  initialUnitPricePaisa: parseMoneyPaisa(_unitPrice.text),
-                  initialPaidPaisa: parseMoneyPaisa(_paid.text),
-                  initialPaymentMethod: _paymentMethod,
+          const SizedBox(height: 10),
+          HxPair(
+            HxButton(
+              icon: Icons.mic_none,
+              label: s.sayAgain,
+              onPressed: () => Navigator.pop(context),
+            ),
+            HxButton(
+              kind: HxButtonKind.white,
+              icon: Icons.edit_note,
+              label: s.fixYourself,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ManualTransactionScreen(
+                    operations: widget.operations,
+                    initialKind: _kind,
+                    initialCustomerId: _kind == TransactionKind.sale
+                        ? _customerId
+                        : null,
+                    initialSupplierId: _kind == TransactionKind.purchase
+                        ? _supplierId
+                        : null,
+                    initialProductId: _productId,
+                    initialQuantity: parseQuantity(_quantity.text),
+                    initialUnitPricePaisa: parseMoneyPaisa(_unitPrice.text),
+                    initialPaidPaisa: parseMoneyPaisa(_paid.text),
+                    initialPaymentMethod: _paymentMethod,
+                  ),
                 ),
               ),
             ),
-            child: Text(s.enterManually),
           ),
         ],
       ),
     );
   }
 
-  Widget _warning(BuildContext context, String message, String errorId) => Card(
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: ListTile(
-      leading: const Icon(Icons.warning_amber_outlined),
-      title: Text(message),
-      subtitle: Text(AppStrings.of(context).error(errorId)),
+  Widget _warning(
+    BuildContext context,
+    String title,
+    String body, {
+    bool danger = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: HxNotice(
+      tone: danger ? HxTone.danger : HxTone.warning,
+      icon: Icons.priority_high,
+      title: title,
+      body: body,
     ),
   );
 
@@ -589,8 +683,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
           note: _transcript.text.trim(),
         );
       } else if (_rawKind == 'stock_adjust') {
-        final product = widget.operations.products
-            .firstWhere((p) => p.id == _productId);
+        final product = widget.operations.products.firstWhere(
+          (p) => p.id == _productId,
+        );
         final delta = parseQuantity(_quantity.text)!;
         final nextStock = (product.stock - delta).clamp(0.0, double.infinity);
         await widget.operations.adjustStock(

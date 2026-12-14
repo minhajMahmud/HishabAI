@@ -24,14 +24,9 @@ const bn = AppStrings.bn;
 Future<void> _loadFonts() async {
   final sdk =
       Platform.environment['FLUTTER_ROOT'] ??
-      File(Platform.resolvedExecutable)
-          .parent
-          .parent
-          .parent
-          .parent
-          .parent
-          .parent
-          .path;
+      File(
+        Platform.resolvedExecutable,
+      ).parent.parent.parent.parent.parent.parent.path;
   final material = '$sdk/bin/cache/artifacts/material_fonts';
   Future<void> load(String family, List<String> files) async {
     final loader = FontLoader(family);
@@ -161,15 +156,16 @@ Future<void> Function(String) _shooter(
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: 1);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    File('$_out/${name}_$label.png')
-        .writeAsBytesSync(bytes!.buffer.asUint8List());
+    File(
+      '$_out/${name}_$label.png',
+    ).writeAsBytesSync(bytes!.buffer.asUint8List());
   });
 };
 
 Future<void> _login(WidgetTester tester, String mobile, String password) async {
   await tester.enterText(find.byType(TextFormField).at(0), mobile);
   await tester.enterText(find.byType(TextFormField).at(1), password);
-  await tester.tap(find.text(bn.login));
+  await tester.tap(find.text(bn.loginAsOwner));
   await tester.pump();
 }
 
@@ -251,8 +247,8 @@ void main() {
       await tester.enterText(fields.at(4), 'Rahim@123');
       await tester.ensureVisible(find.byType(Checkbox));
       await tester.tap(find.byType(Checkbox));
-      await tester.ensureVisible(find.text(bn.register));
-      await tester.tap(find.text(bn.register));
+      await tester.ensureVisible(find.text(bn.signupAsOwner));
+      await tester.tap(find.text(bn.signupAsOwner));
       await shot('02_shop_details');
       await tester.enterText(
         find.widgetWithText(TextFormField, bn.shopName),

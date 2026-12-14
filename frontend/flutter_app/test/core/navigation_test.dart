@@ -1,3 +1,4 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/routing/home_shell.dart';
@@ -44,9 +45,22 @@ Future<void> pumpShell(
 
 void main() {
   test('role configuration follows the approved portal mapping', () {
+    // Figma BottomNav order: Home, Khata, Voice (centre), Stock, More.
+    expect(RoleNavigation.sectionsFor(AppRole.shopOwner), [
+      AppSection.dashboard,
+      AppSection.khata,
+      AppSection.voice,
+      AppSection.inventory,
+      AppSection.more,
+    ]);
+    // Moved off the bar, still reachable from More.
     expect(
-      RoleNavigation.sectionsFor(AppRole.shopOwner),
-      contains(AppSection.dashboard),
+      RoleNavigation.canOpen(AppRole.shopOwner, MenuEntry.transactions),
+      isTrue,
+    );
+    expect(
+      RoleNavigation.canOpen(AppRole.shopOwner, MenuEntry.scanInvoice),
+      isTrue,
     );
     final worker = RoleNavigation.sectionsFor(AppRole.worker);
     expect(worker.first, AppSection.workerHome);
@@ -91,36 +105,41 @@ void main() {
     expect(RoleNavigation.menuFor(AppRole.customer), isEmpty);
   });
 
-  testWidgets('phone: owner gets bottom navigation with five destinations', (
+  testWidgets('phone: owner bottom bar stays visible on pushed pages', (
     tester,
   ) async {
     await pumpShell(tester, AppRole.shopOwner, const Size(390, 844));
-    expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    for (final label in [en.home, en.khata, en.voice, 'Stock', en.more]) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    await tester.tap(find.text(en.more).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.transactions));
+    await tester.pumpAndSettle();
+    // Transaction list was pushed, yet the bar is still there.
+    expect(find.text('Stock'), findsOneWidget);
   });
 
-  testWidgets(
-    'tablet and desktop: navigation rail, extended on large screens',
-    (tester) async {
-      await pumpShell(tester, AppRole.shopOwner, const Size(1000, 800));
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(
-        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-        isFalse,
-      );
+  testWidgets('tablet and desktop: always an extended left sidebar', (
+    tester,
+  ) async {
+    await pumpShell(tester, AppRole.shopOwner, const Size(1000, 800));
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
+      isTrue,
+    );
 
-      await pumpShell(tester, AppRole.shopOwner, const Size(1400, 900));
-      expect(
-        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-        isTrue,
-      );
-      expect(
-        find.text('Rahim Store'),
-        findsWidgets,
-      ); // brand header in the sidebar
-    },
-  );
+    await pumpShell(tester, AppRole.shopOwner, const Size(1400, 900));
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
+      isTrue,
+    );
+    expect(
+      find.text('Rahim Store'),
+      findsWidgets,
+    ); // brand header in the sidebar
+  });
 
   testWidgets('worker portal hides owner-only and ungranted areas', (
     tester,
@@ -132,7 +151,6 @@ void main() {
       permissions: {...ShopPermission.defaults},
     );
     // Operations home, transactions, khata, inventory, more; no owner dashboard or voice tab.
-    expect(find.byType(NavigationDestination), findsNWidgets(5));
     expect(find.text(en.finance), findsNothing);
     expect(find.text(en.voice), findsNothing);
     await tester.tap(find.text(en.more).last);
@@ -153,6 +171,6 @@ void main() {
   testWidgets('owner shell never renders the customer portal', (tester) async {
     await pumpShell(tester, AppRole.customer, const Size(390, 844));
     expect(find.text(en.portalNotAvailable), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text(en.more), findsNothing);
   });
 }

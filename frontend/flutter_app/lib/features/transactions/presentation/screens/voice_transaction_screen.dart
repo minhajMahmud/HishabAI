@@ -4,12 +4,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/widgets/responsive.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../widgets/voice_activity_indicator.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../../core/network/api_client.dart';
@@ -72,149 +70,164 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final unclear = _error == 'ERR-VOICE-002';
+    final caption = _processing
+        ? (_demo ? s.processingDots : s.transcribing)
+        : _recording
+        ? s.recordingInProgress
+        : unclear
+        ? s.speechUnclear
+        : s.pressMicSpeak;
     return Scaffold(
-      appBar: AppBar(title: Text(s.voice)),
-      body: ResponsiveContent(
-        maxWidth: 640,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.l),
-          children: [
-            _textCard(s),
-            const SizedBox(height: AppSpacing.m),
-            ...[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.l),
-                  child: Column(
-                    children: [
-                      VoiceActivityIndicator(
-                        activity: _processing
-                            ? VoiceActivity.processing
-                            : _recording
-                            ? VoiceActivity.listening
-                            : VoiceActivity.idle,
-                        level: _demo ? null : (_level ?? 0),
-                        semanticLabel: _recording
-                            ? s.stopRecording
-                            : _startLabel(s),
-                        onTap: _recording ? _stopRecording : _startRecording,
-                      ),
-                      const SizedBox(height: AppSpacing.m),
-                      AnimatedSwitcher(
-                        duration: AppMotion.medium,
-                        child: Column(
-                          key: ValueKey('$_processing$_recording'),
-                          children: [
-                            Text(
-                              _processing
-                                  ? (_demo ? s.processing : s.transcribing)
-                                  : _recording
-                                  ? s.recordingInProgress
-                                  : s.voiceReady,
-                              style: Theme.of(context).textTheme.titleMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            if (_recording) ...[
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(
-                                _formatDuration(_recordSeconds),
-                                style: AppTypography.money(
-                                  Theme.of(context).textTheme.titleSmall,
-                                )?.copyWith(color: AppColors.primary),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.l),
-                      if (_processing)
-                        const StateView.loading()
-                      else
-                        AppButton(
-                          label: _recording ? s.stopRecording : _startLabel(s),
-                          onPressed: _recording
-                              ? _stopRecording
-                              : _startRecording,
-                        ),
-                      if (_recording) ...[
-                        const SizedBox(height: AppSpacing.s),
-                        TextButton(
-                          onPressed: _cancelRecording,
-                          child: Text(s.cancel),
-                        ),
-                      ],
-                    ],
+      appBar: AppBar(title: Text(s.voiceEntry)),
+      body: HxPage(
+        children: [
+          const SizedBox(height: 12),
+          Center(
+            child: VoiceActivityIndicator(
+              activity: _processing
+                  ? VoiceActivity.processing
+                  : _recording
+                  ? VoiceActivity.listening
+                  : VoiceActivity.idle,
+              level: _demo ? null : (_level ?? 0),
+              semanticLabel: _recording ? s.stopRecording : _startLabel(s),
+              onTap: _recording ? _stopRecording : _startRecording,
+            ),
+          ),
+          AnimatedSwitcher(
+            duration: AppMotion.medium,
+            child: Column(
+              key: ValueKey(caption),
+              children: [
+                Text(
+                  caption,
+                  textAlign: TextAlign.center,
+                  style: unclear && !_recording && !_processing
+                      ? const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text,
+                        )
+                      : Hx.body.copyWith(fontSize: 14),
+                ),
+                if (unclear && !_recording && !_processing)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      s.speechUnclearBody,
+                      textAlign: TextAlign.center,
+                      style: Hx.body.copyWith(fontSize: 14),
+                    ),
                   ),
-                ),
-              ),
-              if (_demo) ...[
-                const SizedBox(height: AppSpacing.m),
-                MaterialBanner(
-                  content: Text(s.demoAiNotice),
-                  leading: const Icon(Icons.info_outline),
-                  actions: [const SizedBox.shrink()],
-                ),
+                if (_recording) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatDuration(_recordSeconds),
+                    style: Hx.amount.copyWith(color: AppColors.due),
+                  ),
+                  const SizedBox(height: 12),
+                  HxButton(
+                    kind: HxButtonKind.filled,
+                    icon: Icons.stop_rounded,
+                    label: s.stopRecording,
+                    onPressed: _stopRecording,
+                  ),
+                  TextButton(
+                    onPressed: _cancelRecording,
+                    child: Text(s.cancel),
+                  ),
+                ],
+                if (!_recording && !_processing && !unclear) ...[
+                  const SizedBox(height: 12),
+                  HxButton(
+                    kind: HxButtonKind.accent,
+                    icon: Icons.mic,
+                    label: _startLabel(s),
+                    onPressed: _startRecording,
+                  ),
+                ],
               ],
-            ],
-            if (_micDenied) ...[
-              const SizedBox(height: AppSpacing.m),
-              StateView(
-                icon: Icons.mic_off_outlined,
-                message: s.micPermissionDenied,
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.m),
-              StateView(icon: Icons.error_outline, message: s.error(_error!)),
-              TextButton(
-                onPressed: () => setState(() {
-                  _recording = false;
-                  _error = null;
-                }),
-                child: Text(s.sayAgain),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.l),
-            OutlinedButton.icon(
-              onPressed: _processing
-                  ? null
-                  : () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ManualTransactionScreen(
-                          operations: widget.operations,
-                          initialKind: TransactionKind.sale,
-                        ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (unclear && !_recording && !_processing) ...[
+            HxNotice(
+              title: s.nothingSaved,
+              body: s.nothingSavedBody,
+              icon: Icons.priority_high,
+            ),
+            Hx.gap,
+            HxButton(
+              kind: HxButtonKind.filled,
+              label: s.sayAgain,
+              onPressed: _startRecording,
+            ),
+            Hx.gap,
+            HxInfoCard(title: s.speakTipsTitle, body: s.speakTips),
+            Hx.gap,
+          ] else if (_error != null) ...[
+            HxNotice(tone: HxTone.danger, title: s.error(_error!)),
+            Hx.gap,
+            HxButton(
+              label: s.sayAgain,
+              onPressed: () => setState(() {
+                _recording = false;
+                _error = null;
+              }),
+            ),
+            Hx.gap,
+          ],
+          if (_micDenied) ...[
+            HxNotice(
+              tone: HxTone.danger,
+              icon: Icons.mic_off_outlined,
+              title: s.micPermissionDenied,
+            ),
+            Hx.gap,
+          ],
+          if (_demo) ...[
+            HxNotice(tone: HxTone.info, title: s.demoAiNotice),
+            Hx.gap,
+          ],
+          HxInfoCard(title: s.example, body: s.voiceExample),
+          if (!unclear) ...[
+            HxSection(s.voiceRules),
+            HxNumbered(1, s.voiceRule1),
+            HxNumbered(2, s.voiceRule2),
+            HxNumbered(3, s.voiceRule3),
+          ],
+          HxSection(s.orType),
+          _textCard(s),
+          Hx.gap,
+          HxButton(
+            kind: HxButtonKind.white,
+            icon: Icons.edit_note,
+            label: s.enterManually,
+            onPressed: _processing
+                ? null
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ManualTransactionScreen(
+                        operations: widget.operations,
+                        initialKind: TransactionKind.sale,
                       ),
                     ),
-              icon: const Icon(Icons.edit_note),
-              label: Text(s.enterManually),
-            ),
-          ],
-        ),
+                  ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _textCard(AppStrings s) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.l),
-      child: Column(
+  Widget _textCard(AppStrings s) => HxCard(
+    divided: false,
+    padding: const EdgeInsets.all(15),
+    children: [
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.auto_awesome, color: AppColors.primary),
-              const SizedBox(width: AppSpacing.s),
-              Expanded(
-                child: Text(
-                  s.typeTransaction,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.m),
           TextField(
             controller: _text,
             enabled: !_processing,
@@ -222,6 +235,7 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
             maxLines: 4,
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
+              labelText: s.typeTransaction,
               hintText: s.typeTransactionHint,
               errorText: _textError,
             ),
@@ -233,29 +247,30 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
           const SizedBox(height: AppSpacing.s),
           Text(
             s.quickTryPrompts,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppColors.textMuted,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: AppColors.textMuted),
           ),
           const SizedBox(height: AppSpacing.xs),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final sample in s.isBn
-                    ? const [
-                        'রহিমকে ২ কেজি চাল ১৫০ টাকায় বিক্রি',
-                        '১ কেজি চাল কিনছে ৬০ টাকা দিয়ে',
-                        'করিম ৫০০ টাকা জমা দিছে',
-                        'ঢাকা ট্রেডার্সকে ১০০০ টাকা পরিশোধ করলাম',
-                        '৫ কেজি চাল নষ্ট হয়েছে',
-                        'বিদ্যুৎ বিল ৫০০ টাকা',
-                      ]
-                    : const [
-                        'Sold 2 kg rice to Rahim for 150 taka',
-                        'Karim 500 taka joma dise',
-                        'Electricity bill 500 taka',
-                      ])
+                for (final sample
+                    in s.isBn
+                        ? const [
+                            'রহিমকে ২ কেজি চাল ১৫০ টাকায় বিক্রি',
+                            '১ কেজি চাল কিনছে ৬০ টাকা দিয়ে',
+                            'করিম ৫০০ টাকা জমা দিছে',
+                            'ঢাকা ট্রেডার্সকে ১০০০ টাকা পরিশোধ করলাম',
+                            '৫ কেজি চাল নষ্ট হয়েছে',
+                            'বিদ্যুৎ বিল ৫০০ টাকা',
+                          ]
+                        : const [
+                            'Sold 2 kg rice to Rahim for 150 taka',
+                            'Karim 500 taka joma dise',
+                            'Electricity bill 500 taka',
+                          ])
                   Padding(
                     padding: const EdgeInsets.only(right: AppSpacing.s),
                     child: ActionChip(
@@ -272,20 +287,22 @@ class _VoiceTransactionScreenState extends State<VoiceTransactionScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.m),
-          FilledButton.icon(
+          HxButton(
+            kind: HxButtonKind.filled,
             onPressed: _processing ? null : _parseText,
-            icon: const Icon(Icons.auto_awesome_outlined),
-            label: Text(s.makeDraft),
+            icon: Icons.auto_awesome_outlined,
+            label: s.makeDraft,
           ),
           const SizedBox(height: AppSpacing.s),
           Text(
             s.aiDraftNotice,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: AppColors.textMuted),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
           ),
         ],
       ),
-    ),
+    ],
   );
 
   Future<void> _parseText() async {

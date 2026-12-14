@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
@@ -66,75 +68,83 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
                 (notification) =>
                     _filter == null || notification.type == _filter,
               );
-              return Column(
+              final now = DateTime.now();
+              return HxPage(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                      spacing: 8,
+                  HxChipBar(
+                    chips: [
+                      _filterChip(s.allNotifications, null),
+                      _filterChip(
+                        s.stockNotifications,
+                        MerchantNotificationType.lowStock,
+                      ),
+                      _filterChip(
+                        s.dueNotifications,
+                        MerchantNotificationType.customerDue,
+                      ),
+                      _filterChip(
+                        s.supplierNotifications,
+                        MerchantNotificationType.supplierOutstanding,
+                      ),
+                      _filterChip(
+                        s.businessNotifications,
+                        MerchantNotificationType.businessAlert,
+                      ),
+                    ],
+                  ),
+                  Hx.gap,
+                  if (items.isEmpty)
+                    SizedBox(
+                      height: 260,
+                      child: StateView(
+                        icon: Icons.notifications_none,
+                        message: s.noNotifications,
+                      ),
+                    )
+                  else
+                    HxCard(
                       children: [
-                        _filterChip(s.allNotifications, null),
-                        _filterChip(
-                          s.stockNotifications,
-                          MerchantNotificationType.lowStock,
-                        ),
-                        _filterChip(
-                          s.dueNotifications,
-                          MerchantNotificationType.customerDue,
-                        ),
-                        _filterChip(
-                          s.supplierNotifications,
-                          MerchantNotificationType.supplierOutstanding,
-                        ),
-                        _filterChip(
-                          s.businessNotifications,
-                          MerchantNotificationType.businessAlert,
-                        ),
+                        for (final item in items)
+                          HxRow(
+                            leading: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: item.isRead
+                                    ? AppColors.background
+                                    : AppColors.primaryLight,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                _icon(item.type),
+                                size: 20,
+                                color: item.isRead
+                                    ? AppColors.textMuted
+                                    : AppColors.primary,
+                              ),
+                            ),
+                            title: s.notificationDetail(
+                              item.type.name,
+                              item.targetName,
+                              _balance(item),
+                            ),
+                            subtitle:
+                                '${s.notificationTitle(item.type.name)} · ${s.relativeDay(item.createdAt, now)}',
+                            trailing: item.isRead
+                                ? null
+                                : IconButton(
+                                    tooltip: s.markNotificationRead,
+                                    icon: const Icon(
+                                      Icons.circle,
+                                      size: 10,
+                                      color: AppColors.accent,
+                                    ),
+                                    onPressed: () => _markRead(item.id),
+                                  ),
+                            onTap: () => _openTarget(item),
+                          ),
                       ],
                     ),
-                  ),
-                  Expanded(
-                    child: items.isEmpty
-                        ? StateView(
-                            icon: Icons.notifications_none,
-                            message: s.noNotifications,
-                          )
-                        : ListView(
-                            children: [
-                              for (final item in items)
-                                Card(
-                                  child: ListTile(
-                                    leading: Icon(_icon(item.type)),
-                                    title: Text(
-                                      s.notificationTitle(item.type.name),
-                                      style: item.isRead
-                                          ? null
-                                          : const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                    ),
-                                    subtitle: Text(
-                                      s.notificationDetail(
-                                        item.type.name,
-                                        item.targetName,
-                                        _balance(item),
-                                      ),
-                                    ),
-                                    trailing: item.isRead
-                                        ? null
-                                        : IconButton(
-                                            tooltip: s.markNotificationRead,
-                                            icon: const Icon(
-                                              Icons.mark_email_read_outlined,
-                                            ),
-                                            onPressed: () => _markRead(item.id),
-                                          ),
-                                    onTap: () => _openTarget(item),
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
                 ],
               );
             },
@@ -144,12 +154,11 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
     );
   }
 
-  Widget _filterChip(String label, MerchantNotificationType? type) =>
-      FilterChip(
-        label: Text(label),
-        selected: _filter == type,
-        onSelected: (_) => setState(() => _filter = type),
-      );
+  Widget _filterChip(String label, MerchantNotificationType? type) => HxChip(
+    label: label,
+    selected: _filter == type,
+    onTap: () => setState(() => _filter = type),
+  );
 
   IconData _icon(MerchantNotificationType type) => switch (type) {
     MerchantNotificationType.lowStock => Icons.inventory_2_outlined,
@@ -182,10 +191,10 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       await widget.operations.markNotificationRead(id);
     } on DatabaseException {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppStrings.of(context).error('ERR-NOTIF-001')),
-          ),
+        showHxToast(
+          context,
+          AppStrings.of(context).error('ERR-NOTIF-001'),
+          error: true,
         );
       }
     }
@@ -200,10 +209,10 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       }
     } on DatabaseException {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppStrings.of(context).error('ERR-NOTIF-001')),
-          ),
+        showHxToast(
+          context,
+          AppStrings.of(context).error('ERR-NOTIF-001'),
+          error: true,
         );
       }
     }

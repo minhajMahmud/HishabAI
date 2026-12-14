@@ -3,18 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/business_type_profile.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/utils/formatters.dart';
-import '../../../../core/widgets/fintech_header.dart';
+import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/quick_action_tile.dart';
-import '../../../../core/widgets/responsive.dart';
-import '../../../../core/widgets/stat_card.dart';
 import '../../../finance/domain/usecases/dashboard_calculator.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/manual_transaction_screen.dart';
 
-/// SCR-DASH-01 Dashboard — FR-FIN-01, FR-INV-03, NFR-06.2, NFR-01.1.
+/// SCR-DASH-01 Dashboard (Figma "Homepage") — FR-FIN-01, FR-INV-03, NFR-06.2, NFR-01.1.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     super.key,
@@ -29,6 +27,10 @@ class DashboardScreen extends StatelessWidget {
     this.onWorkers,
     this.onReports,
     this.onSync,
+    this.onVoice,
+    this.onScanInvoice,
+    this.onTransactions,
+    this.onSuppliers,
   });
 
   final String shopName;
@@ -41,62 +43,30 @@ class DashboardScreen extends StatelessWidget {
 
   /// Opens worker management; null hides the setup item.
   final VoidCallback? onWorkers;
-
-  /// Opens reports hub from the hero summary card.
   final VoidCallback? onReports;
-
-  /// Opens sync status from the header pill.
   final VoidCallback? onSync;
+  final VoidCallback? onVoice;
+  final VoidCallback? onScanInvoice;
+  final VoidCallback? onTransactions;
+  final VoidCallback? onSuppliers;
 
-  /// Shop business type; reorders shortcuts and sections only.
+  /// Shop business type; decides whether stock alerts sit above the quick actions.
   final String businessType;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final profile = BusinessTypeProfile.of(businessType);
-    void newTransaction(TransactionKind kind) => Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ManualTransactionScreen(operations: operations, initialKind: kind),
-      ),
-    );
-    final quickActions = [
-      for (final action in profile.quickActions)
-        switch (action) {
-          QuickAction.sale => (
-            s.sale,
-            Icons.point_of_sale,
-            AppColors.primary,
-            () => newTransaction(TransactionKind.sale),
+    void newTransaction([TransactionKind kind = TransactionKind.sale]) =>
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ManualTransactionScreen(
+              operations: operations,
+              initialKind: kind,
+            ),
           ),
-          QuickAction.purchase => (
-            s.purchase,
-            Icons.shopping_cart_outlined,
-            AppColors.info,
-            () => newTransaction(TransactionKind.purchase),
-          ),
-          QuickAction.expense => (
-            s.expense,
-            Icons.payments_outlined,
-            AppColors.warning,
-            () => newTransaction(TransactionKind.expense),
-          ),
-          QuickAction.customerDue => (
-            s.customerDue,
-            Icons.menu_book_outlined,
-            AppColors.primary,
-            onCustomers,
-          ),
-          QuickAction.inventory => (
-            s.inventory,
-            Icons.inventory_2_outlined,
-            AppColors.primaryDark,
-            onInventory,
-          ),
-        },
-    ];
+        );
     return AnimatedBuilder(
       animation: operations,
       builder: (context, _) {
@@ -108,289 +78,266 @@ class DashboardScreen extends StatelessWidget {
           openingCashPaisa: openingCashPaisa,
         );
         final lowStock = operations.products
-            .where(
-              (product) =>
-                  product.isActive && product.stock <= product.minimumStock,
-            )
+            .where((p) => p.isActive && p.stock <= p.minimumStock)
             .toList();
-        final unreadCount = operations.notifications
-            .where((notification) => !notification.isRead)
-            .length;
-        final pendingSyncCount = operations.syncQueue.length;
-        // (label, paisa or null when unknown, icon, colour)
-        final today = [
-          (
-            s.todayExpenses,
-            summary.todayExpensesPaisa,
-            Icons.trending_down,
-            null,
-          ),
-          (
-            s.cashReceived,
-            summary.cashReceivedKnown ? summary.cashReceivedTodayPaisa : null,
-            Icons.account_balance_wallet_outlined,
-            null,
-          ),
-          (
-            s.creditSales,
-            summary.creditSalesTodayPaisa,
-            Icons.receipt_long_outlined,
-            null,
-          ),
-        ];
-        final position = [
-          (
-            s.customerDues,
-            summary.customerDuesPaisa,
-            Icons.people_outline,
-            AppColors.due,
-          ),
-          (
-            s.cashBalance,
-            summary.cashBalanceKnown ? summary.cashBalancePaisa : null,
-            Icons.savings_outlined,
-            null,
-          ),
-          (
-            s.supplierPayments,
-            summary.supplierOutstandingPaisa,
-            Icons.local_shipping_outlined,
-            AppColors.warning,
-          ),
-        ];
-        final lowStockSection = [
-          if (lowStock.isNotEmpty) ...[
-            SectionHeader(s.lowStock),
-            FadeSlideIn(
-              index: 8,
-              child: Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final product in lowStock.take(3))
-                      ListTile(
-                        leading: const Icon(
-                          Icons.warning_amber_rounded,
-                          color: AppColors.warning,
-                        ),
-                        title: Text(product.name),
-                        subtitle: Text(
-                          '${product.stock} ${product.unit} · ${s.minimumStock}: ${product.minimumStock}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: onInventory,
-                      ),
-                  ],
-                ),
-              ),
+        final unread = operations.notifications.where((n) => !n.isRead).length;
+        final pending = operations.syncQueue.length;
+        String money(int? paisa) => paisa == null ? '—' : formatMoney(paisa);
+
+        final stockAlerts = [
+          for (final p in lowStock.take(3)) ...[
+            HxNotice(
+              tone: HxTone.danger,
+              icon: Icons.warning_amber_rounded,
+              title: s.lowStockTitle(p.name),
+              body: s.lowStockBody('${p.stock} ${p.unit}'),
+              onTap: onInventory,
             ),
+            Hx.gap,
           ],
         ];
-        Widget grid(List<(String, int?, IconData, Color?)> items, int offset) =>
-            GridView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 280,
-                mainAxisExtent: 116,
-                mainAxisSpacing: AppSpacing.s,
-                crossAxisSpacing: AppSpacing.s,
-              ),
-              children: [
-                for (final (i, (label, paisa, icon, color)) in items.indexed)
-                  FadeSlideIn(
-                    index: offset + i,
-                    child: StatCard(
-                      label: label,
-                      value: '—',
-                      paisa: paisa,
-                      icon: icon,
-                      valueColor: color,
-                    ),
-                  ),
-              ],
-            );
+        final actions = [
+          if (onVoice != null) (s.voiceEntry, Icons.mic_none, onVoice!),
+          if (onScanInvoice != null)
+            (s.scanInvoice, Icons.document_scanner_outlined, onScanInvoice!),
+          (s.manualEntry, Icons.edit_note, newTransaction),
+          if (onReports != null)
+            (s.reports, Icons.bar_chart_outlined, onReports!),
+          if (onTransactions != null)
+            (s.viewTransactions, Icons.receipt_long_outlined, onTransactions!),
+        ];
+
         return Scaffold(
-          body: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              FintechHeader(
-                title: shopName,
-                badgeLabel: s.yourBusiness,
-                badgeIcon: Icons.storefront_outlined,
-                statusLabel: pendingSyncCount == 0
-                    ? s.syncedShort
-                    : s.pendingShort(pendingSyncCount),
-                statusColor: pendingSyncCount == 0
-                    ? const Color(0xFF6EE7B7)
-                    : const Color(0xFFFCD34D),
-                onStatusTap: onSync,
-                actions: [
-                  IconButton(
-                    tooltip: s.notifications,
-                    color: Colors.white,
-                    icon: Badge(
-                      isLabelVisible: unreadCount > 0,
-                      label: Text('$unreadCount'),
-                      child: const Icon(Icons.notifications_outlined),
-                    ),
-                    onPressed: onNotifications,
-                  ),
-                ],
-                headline: s.today,
-                dateLabel: formatDate(DateTime.now()),
-                summaryCard: FadeSlideIn(
-                  child: ReceivablePayableCard(
-                    leftLabel: s.receivableLabel,
-                    leftSubtitle: s.customerDues,
-                    leftPaisa: summary.customerDuesPaisa,
-                    rightLabel: s.payableLabel,
-                    rightSubtitle: s.supplierPayments,
-                    rightPaisa: summary.supplierOutstandingPaisa,
-                    bottomLabel: s.todaySales,
-                    bottomPaisa: summary.todaySalesPaisa,
-                    bottomActionLabel: onReports == null ? null : s.viewReports,
-                    onBottomAction: onReports,
-                  ),
-                ),
-              ),
-              ResponsiveContent(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.l,
-                    0,
-                    AppSpacing.l,
-                    AppSpacing.xl,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (operations.transactions.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.s),
-                          child: Text(
-                            s.noDataYet,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: AppColors.textMuted),
-                          ),
-                        ),
-                      // New shop: real setup state from local records, never sample figures.
-                      if (operations.products.isEmpty ||
-                          operations.customers.isEmpty ||
-                          operations.transactions.isEmpty) ...[
-                        SectionHeader(s.gettingStarted),
-                        Card(
-                          child: Column(
-                            children: [
-                              for (final (done, icon, label, onTap) in [
-                                (
-                                  operations.products.isNotEmpty,
-                                  Icons.inventory_2_outlined,
-                                  s.addProduct,
-                                  onInventory,
-                                ),
-                                (
-                                  operations.customers.isNotEmpty,
-                                  Icons.person_add_alt,
-                                  s.addCustomer,
-                                  onCustomers,
-                                ),
-                                if (onWorkers != null)
-                                  (
-                                    null,
-                                    Icons.badge_outlined,
-                                    s.addWorker,
-                                    onWorkers!,
-                                  ),
-                                (
-                                  operations.transactions.isNotEmpty,
-                                  Icons.point_of_sale,
-                                  s.recordFirstSale,
-                                  () => newTransaction(TransactionKind.sale),
-                                ),
-                              ])
-                                ListTile(
-                                  leading: Icon(icon, color: AppColors.primary),
-                                  title: Text(label),
-                                  trailing: switch (done) {
-                                    true => const Icon(
-                                      Icons.check_circle,
-                                      color: AppColors.success,
-                                    ),
-                                    false => const Icon(
-                                      Icons.radio_button_unchecked,
-                                    ),
-                                    null => const Icon(Icons.chevron_right),
-                                  },
-                                  onTap: done == true ? null : onTap,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      SectionHeader(s.quickActions),
-                      GridView(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 120,
-                              mainAxisExtent: 98,
-                              mainAxisSpacing: AppSpacing.s,
-                              crossAxisSpacing: AppSpacing.s,
-                            ),
+          body: SafeArea(
+            bottom: false,
+            child: HxPage(
+              children: [
+                // Greeting row: shop initial, greeting + name, sync dot, bell.
+                Row(
+                  children: [
+                    HxAvatar(shopName, size: 42),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final (i, (label, icon, tint, onTap))
-                              in quickActions.indexed)
-                            FadeSlideIn(
-                              index: i + 1,
-                              child: QuickActionTile(
-                                label: label,
-                                icon: icon,
-                                tint: tint,
-                                onTap: onTap,
-                              ),
+                          Text(
+                            s.timeGreeting(DateTime.now()),
+                            style: Hx.subtitle,
+                          ),
+                          Text(
+                            shopName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
                             ),
+                          ),
                         ],
                       ),
-                      if (profile.stockFirst) ...lowStockSection,
-                      SectionHeader(s.todayOverview),
-                      grid(today, 2),
-                      SectionHeader(s.businessOverview),
-                      grid(position, 5),
-                      if (!summary.cashBalanceKnown ||
-                          !summary.cashReceivedKnown)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.s),
-                          child: Text(
-                            s.cashHistoryIncomplete,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      if (!profile.stockFirst) ...lowStockSection,
-                      const SizedBox(height: AppSpacing.l),
-                      FadeSlideIn(
-                        index: 9,
-                        child: Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: ListTile(
-                            leading: const Icon(Icons.auto_awesome_outlined),
-                            title: Text(s.latestInsight),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: onInsights,
-                          ),
+                    ),
+                    if (onSync != null)
+                      _SquareButton(
+                        tooltip: pending == 0
+                            ? s.syncedShort
+                            : s.pendingShort(pending),
+                        onTap: onSync!,
+                        child: Icon(
+                          pending == 0
+                              ? Icons.cloud_done_outlined
+                              : Icons.cloud_upload_outlined,
+                          size: 20,
+                          color: pending == 0
+                              ? AppColors.success
+                              : AppColors.warning,
                         ),
                       ),
-                    ],
+                    const SizedBox(width: 8),
+                    _SquareButton(
+                      tooltip: s.notifications,
+                      onTap: onNotifications,
+                      child: Badge(
+                        isLabelVisible: unread > 0,
+                        label: Text('$unread'),
+                        child: const Icon(
+                          Icons.notifications_none,
+                          size: 20,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Hx.gap,
+                FadeSlideIn(
+                  child: HxHeroCard(
+                    label: s.cashBalance,
+                    value: money(
+                      summary.cashBalanceKnown
+                          ? summary.cashBalancePaisa
+                          : null,
+                    ),
+                    left:
+                        '${s.todaySales} ${formatMoney(summary.todaySalesPaisa)}',
+                    right:
+                        '${s.expense} ${formatMoney(summary.todayExpensesPaisa)}',
+                    onTap: onReports,
                   ),
                 ),
-              ),
-            ],
+                Hx.gap,
+                HxPair(
+                  HxStatTile(
+                    label: s.cashReceived,
+                    value: money(
+                      summary.cashReceivedKnown
+                          ? summary.cashReceivedTodayPaisa
+                          : null,
+                    ),
+                    color: AppColors.success,
+                  ),
+                  HxStatTile(
+                    label: s.creditSales,
+                    value: formatMoney(summary.creditSalesTodayPaisa),
+                  ),
+                ),
+                Hx.gap,
+                HxPair(
+                  HxStatTile(
+                    label: s.customerDues,
+                    value: formatMoney(summary.customerDuesPaisa),
+                    color: AppColors.due,
+                    onTap: onCustomers,
+                  ),
+                  HxStatTile(
+                    label: s.supplierPayments,
+                    value: formatMoney(summary.supplierOutstandingPaisa),
+                    color: AppColors.due,
+                    onTap: onSuppliers,
+                  ),
+                ),
+                if (!summary.cashBalanceKnown || !summary.cashReceivedKnown)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(s.cashHistoryIncomplete, style: Hx.subtitle),
+                  ),
+                Hx.gap,
+                HxInfoCard(
+                  color: Hx.warnTint,
+                  title: s.latestInsight,
+                  body: s.aiTipBody,
+                  onTap: onInsights,
+                ),
+                Hx.gap,
+                if (profile.stockFirst) ...stockAlerts,
+                if (operations.products.isEmpty ||
+                    operations.customers.isEmpty ||
+                    operations.transactions.isEmpty) ...[
+                  HxSection(s.gettingStarted),
+                  HxCard(
+                    children: [
+                      for (final (done, icon, label, onTap) in [
+                        (
+                          operations.products.isNotEmpty,
+                          Icons.inventory_2_outlined,
+                          s.addProduct,
+                          onInventory,
+                        ),
+                        (
+                          operations.customers.isNotEmpty,
+                          Icons.person_add_alt,
+                          s.addCustomer,
+                          onCustomers,
+                        ),
+                        if (onWorkers != null)
+                          (null, Icons.badge_outlined, s.addWorker, onWorkers!),
+                        (
+                          operations.transactions.isNotEmpty,
+                          Icons.point_of_sale,
+                          s.recordFirstSale,
+                          newTransaction,
+                        ),
+                      ])
+                        HxRow(
+                          leading: Icon(icon, color: AppColors.primary),
+                          title: label,
+                          trailing: switch (done) {
+                            true => const Icon(
+                              Icons.check_circle,
+                              color: AppColors.success,
+                            ),
+                            false => const Icon(
+                              Icons.radio_button_unchecked,
+                              color: AppColors.textMuted,
+                            ),
+                            null => const Icon(
+                              Icons.chevron_right,
+                              color: AppColors.textMuted,
+                            ),
+                          },
+                          onTap: done == true ? null : onTap,
+                        ),
+                    ],
+                  ),
+                ],
+                HxSection(s.quickActions),
+                GridView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 360,
+                    mainAxisExtent: 48,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 10,
+                  ),
+                  children: [
+                    for (final (label, icon, onTap) in actions)
+                      HxButton(label: label, icon: icon, onPressed: onTap),
+                  ],
+                ),
+                if (!profile.stockFirst && stockAlerts.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  ...stockAlerts,
+                ],
+                if (operations.transactions.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(s.noDataYet, style: Hx.subtitle),
+                  ),
+              ],
+            ),
           ),
         );
       },
     );
   }
+}
+
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({
+    required this.child,
+    required this.onTap,
+    required this.tooltip,
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox.square(dimension: 40, child: Center(child: child)),
+      ),
+    ),
+  );
 }
 
 /// Large tap target for a frequent action (kept for any external callers).
