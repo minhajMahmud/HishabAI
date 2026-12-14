@@ -188,8 +188,9 @@ class _Overview extends StatelessWidget {
                 const SizedBox(height: AppSpacing.m),
                 Text(
                   s.adminNoFinanceNote,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AppColors.textMuted),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -769,8 +770,9 @@ class _System extends StatelessWidget {
             children: [
               Text(
                 s.checkedAt(formatDateTime(h.checkedAt)),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: AppSpacing.s),
               for (final service in h.services)
@@ -798,8 +800,9 @@ class _System extends StatelessWidget {
               const SizedBox(height: AppSpacing.m),
               Text(
                 s.healthNote,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -825,8 +828,9 @@ class _Fact extends StatelessWidget {
           width: 120,
           child: Text(
             label,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: AppColors.textMuted),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
           ),
         ),
         Expanded(child: Text(value)),

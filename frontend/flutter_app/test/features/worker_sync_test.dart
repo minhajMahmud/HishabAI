@@ -191,8 +191,8 @@ void main() {
     }
     expect(find.text(en.addCustomer), findsNothing);
     // Today's purchase card and the recent-entry row, both from records.
-    expect(find.text('৳40.00'), findsNWidgets(2));
-    expect(find.text('৳15.00'), findsOneWidget); // customer dues
+    expect(find.text('৳ 40'), findsNWidgets(2));
+    expect(find.text('৳ 15'), findsOneWidget); // customer dues
     await tester.tap(find.text(en.offlineBanner(0)));
     expect(openedSync, isTrue);
   });

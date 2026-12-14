@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
@@ -48,21 +48,17 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
       appBar: AppBar(title: Text(s.adjustDue)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
-            ListTile(
-              title: Text(s.currentDue),
-              trailing: MoneyText(widget.customer.duePaisa),
+            HxHeroCard(
+              label: '${widget.customer.name} · ${s.currentDue}',
+              value: formatMoney(widget.customer.duePaisa),
             ),
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(value: true, label: Text(s.increase)),
-                ButtonSegment(value: false, label: Text(s.decrease)),
-              ],
-              selected: {_increase},
-              onSelectionChanged: (selection) =>
-                  setState(() => _increase = selection.first),
+            HxSegments<bool>(
+              options: [(true, s.increase), (false, s.decrease)],
+              selected: _increase,
+              onSelected: (value) => setState(() => _increase = value),
             ),
             TextFormField(
               controller: _amount,
@@ -96,8 +92,17 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
               validator: (value) =>
                   (value?.isNotEmpty ?? false) ? null : s.password,
             ),
-            const SizedBox(height: 12),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            HxNotice(
+              tone: HxTone.warning,
+              icon: Icons.lock_outline,
+              title: s.reenterPassword,
+            ),
+            HxButton(
+              kind: HxButtonKind.filled,
+              label: s.save,
+              busy: _busy,
+              onPressed: _save,
+            ),
           ],
         ),
       ),
@@ -139,7 +144,5 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => showHxToast(context, message, error: true);
 }

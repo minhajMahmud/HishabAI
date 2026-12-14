@@ -30,50 +30,50 @@ class QuickActionTile extends StatelessWidget {
       scale: 1.05,
       child: PressFeedback(
         enabled: enabled,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.l),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: AppSpacing.xs,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: effectiveColor.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(AppRadius.m),
-                    border: Border.all(
-                      color: effectiveColor.withValues(alpha: 0.22),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadius.l),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.xs,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: effectiveColor.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(AppRadius.m),
+                      border: Border.all(
+                        color: effectiveColor.withValues(alpha: 0.22),
+                      ),
+                    ),
+                    child: Icon(icon, color: effectiveColor, size: 20),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: enabled ? AppColors.text : AppColors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  child: Icon(icon, color: effectiveColor, size: 20),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Flexible(
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: enabled ? AppColors.text : AppColors.textMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
     );
     if (enabled || tooltip == null) return tile;
     return Tooltip(

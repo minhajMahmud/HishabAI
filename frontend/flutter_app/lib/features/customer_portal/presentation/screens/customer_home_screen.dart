@@ -59,8 +59,9 @@ class CustomerHomeScreen extends StatelessWidget {
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         '${shop.shopName} · ${shop.shopAddress}',
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: AppColors.textMuted),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.l),
                       FadeSlideIn(
@@ -184,8 +185,9 @@ class _DueCard extends StatelessWidget {
             child: AnimatedNumberText(
               value: duePaisa,
               format: formatMoney,
-              style: AppTypography.money(text.displaySmall)
-                  ?.copyWith(color: Colors.white),
+              style: AppTypography.money(
+                text.displaySmall,
+              )?.copyWith(color: Colors.white),
             ),
           ),
           const SizedBox(height: AppSpacing.s),
@@ -224,32 +226,34 @@ class _Action extends StatelessWidget {
       child: PressFeedback(
         enabled: enabled,
         child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.l,
-              horizontal: AppSpacing.s,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: color),
-                const SizedBox(height: AppSpacing.s),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  style: TextStyle(color: enabled ? null : AppColors.textMuted),
-                ),
-              ],
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.l,
+                horizontal: AppSpacing.s,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: color),
+                  const SizedBox(height: AppSpacing.s),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    style: TextStyle(
+                      color: enabled ? null : AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
     );
     if (enabled) return tile;
     // Disabled action stays visible with its reason, for touch (tap) and pointer (hover) users.

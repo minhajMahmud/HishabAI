@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/search_field.dart';
-import '../../../../core/widgets/responsive.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -43,9 +42,10 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final canEdit = widget.operations.can(ShopPermission.customers);
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.khata),
+        title: Text(s.customerKhata),
         actions: [
           PopupMenuButton<_Sort>(
             tooltip: s.sortBy,
@@ -59,167 +59,130 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
           ),
         ],
       ),
-      floatingActionButton: !widget.operations.can(ShopPermission.customers)
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openEditor(context),
-              icon: const Icon(Icons.person_add_alt_1),
-              label: Text(s.addCustomer),
-            ),
-      body: ResponsiveContent(
-        maxWidth: 900,
-        child: AnimatedBuilder(
-          animation: widget.operations,
-          builder: (context, _) {
-            final query = _query.toLowerCase();
-            final customers =
-                widget.operations.customers
-                    .where(
-                      (customer) =>
-                          (!_dueOnly || customer.duePaisa > 0) &&
-                          (customer.name.toLowerCase().contains(query) ||
-                              customer.phone.contains(query)),
-                    )
-                    .toList()
-                  ..sort(
-                    (a, b) => switch (_sort) {
-                      _Sort.due => b.duePaisa.compareTo(a.duePaisa),
-                      _Sort.name => a.name.toLowerCase().compareTo(
-                        b.name.toLowerCase(),
-                      ),
-                    },
-                  );
-            final totalDue = widget.operations.customers.fold<int>(
-              0,
-              (sum, customer) => sum + customer.duePaisa,
-            );
-            if (widget.operations.isLoading && customers.isEmpty) {
-              return const StateView.loading();
+      body: AnimatedBuilder(
+        animation: widget.operations,
+        builder: (context, _) {
+          final query = _query.toLowerCase();
+          final customers =
+              widget.operations.customers
+                  .where(
+                    (customer) =>
+                        (!_dueOnly || customer.duePaisa > 0) &&
+                        (customer.name.toLowerCase().contains(query) ||
+                            customer.phone.contains(query)),
+                  )
+                  .toList()
+                ..sort(
+                  (a, b) => switch (_sort) {
+                    _Sort.due => b.duePaisa.compareTo(a.duePaisa),
+                    _Sort.name => a.name.toLowerCase().compareTo(
+                      b.name.toLowerCase(),
+                    ),
+                  },
+                );
+          final totalDue = widget.operations.customers.fold<int>(
+            0,
+            (sum, customer) => sum + customer.duePaisa,
+          );
+          if (widget.operations.isLoading && customers.isEmpty) {
+            return const StateView.loading();
+          }
+          // Latest transaction per customer for the "শেষ লেনদেন" line.
+          final last = <String, DateTime>{};
+          for (final t in widget.operations.transactions) {
+            final id = t.partyId;
+            if (id == null) continue;
+            final seen = last[id];
+            if (seen == null || t.occurredAt.isAfter(seen)) {
+              last[id] = t.occurredAt;
             }
-            return Column(
-              children: [
+          }
+          final now = DateTime.now();
+          return HxPage(
+            children: [
+              AppSearchField(
+                label: s.searchNameOrMobile,
+                onChanged: (value) => setState(() => _query = value),
+              ),
+              Hx.gap,
+              HxChipBar(
+                chips: [
+                  HxChip(
+                    label: '${s.all} ${widget.operations.customers.length}',
+                    selected: !_dueOnly,
+                    onTap: () => setState(() => _dueOnly = false),
+                  ),
+                  HxChip(
+                    label: '${s.withDueOnly} · ${formatMoney(totalDue)}',
+                    selected: _dueOnly,
+                    tone: HxTone.danger,
+                    onTap: () => setState(() => _dueOnly = true),
+                  ),
+                ],
+              ),
+              Hx.gap,
+              if (widget.operations.error != null)
                 Padding(
-                  padding: const EdgeInsets.all(AppSpacing.l),
-                  child: Column(
-                    children: [
-                      AppSearchField(
-                        onChanged: (value) => setState(() => _query = value),
-                      ),
-                      const SizedBox(height: AppSpacing.s),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilterChip(
-                          label: Text(s.withDueOnly),
-                          selected: _dueOnly,
-                          onSelected: (value) =>
-                              setState(() => _dueOnly = value),
-                        ),
-                      ),
-                      Card(
-                        child: ListTile(
-                          title: Text(s.totalDue),
-                          trailing: MoneyText(totalDue, color: AppColors.due),
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: HxNotice(
+                    tone: HxTone.danger,
+                    title: widget.operations.error!,
                   ),
                 ),
-                if (widget.operations.error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.l),
-                    child: Text(
-                      widget.operations.error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
+              if (customers.isEmpty)
+                SizedBox(
+                  height: 260,
+                  child: StateView(
+                    icon: Icons.people_outline,
+                    message: s.noCustomers,
                   ),
-                Expanded(
-                  child: customers.isEmpty
-                      ? StateView(
-                          icon: Icons.people_outline,
-                          message: s.noCustomers,
-                          actionLabel: s.addCustomer,
-                          onAction: () => _openEditor(context),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.l,
-                            0,
-                            AppSpacing.l,
-                            88,
-                          ),
-                          itemCount: customers.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: AppSpacing.s),
-                          itemBuilder: (context, index) {
-                            final customer = customers[index];
-                            return FadeSlideIn(
-                              index: index,
-                              child: HoverLift(
-                                scale: 1.015,
-                                highlightBorder: true,
-                                child: Card(
-                                  margin: EdgeInsets.zero,
-                                  clipBehavior: Clip.antiAlias,
-                                  child: ListTile(
-                                    leading: Container(
-                                      width: 40,
-                                      height: 40,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryLight,
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.m,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        customer.name.characters.first
-                                            .toUpperCase(),
-                                        style: const TextStyle(
-                                          color: AppColors.primaryDark,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                  title: Text(customer.name),
-                                  subtitle: Text(
-                                    [
-                                      if (customer.phone.isNotEmpty)
-                                        customer.phone,
-                                      if (!customer.isActive) s.inactive,
-                                    ].join(' · '),
-                                  ),
-                                  trailing: MoneyText(
-                                    customer.duePaisa,
-                                    color: customer.duePaisa > 0
-                                        ? AppColors.due
-                                        : AppColors.textMuted,
-                                  ),
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => CustomerDetailsScreen(
-                                        customer: customer,
-                                        operations: widget.operations,
-                                        onReauthenticate:
-                                            widget.onReauthenticate,
-                                        ownerActions: widget.ownerActions,
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                )
+              else
+                HxCard(
+                  children: [
+                    for (final (index, customer) in customers.indexed)
+                      FadeSlideIn(
+                        index: index,
+                        child: HxRow(
+                          leading: HxAvatar(customer.name),
+                          title: customer.name,
+                          subtitle: [
+                            if (last[customer.id] case final seen?)
+                              '${s.lastTransaction}: ${s.relativeDay(seen, now)}'
+                            else if (customer.phone.isNotEmpty)
+                              customer.phone,
+                            if (!customer.isActive) s.inactive,
+                          ].join(' · '),
+                          trailingText: formatMoney(customer.duePaisa),
+                          trailingColor: customer.duePaisa > 0
+                              ? AppColors.due
+                              : AppColors.success,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => CustomerDetailsScreen(
+                                customer: customer,
+                                operations: widget.operations,
+                                onReauthenticate: widget.onReauthenticate,
+                                ownerActions: widget.ownerActions,
                               ),
                             ),
-                            );
-                          },
+                          ),
                         ),
+                      ),
+                  ],
+                ),
+              if (canEdit) ...[
+                Hx.gap,
+                HxButton(
+                  label: s.addNewCustomer,
+                  icon: Icons.person_add_alt_1,
+                  onPressed: () => _openEditor(context),
                 ),
               ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

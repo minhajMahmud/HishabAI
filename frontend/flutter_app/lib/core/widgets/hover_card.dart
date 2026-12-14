@@ -44,7 +44,8 @@ class _HoverLiftState extends State<HoverLift> {
                 duration: duration,
                 curve: AppMotion.standard,
                 decoration: BoxDecoration(
-                  borderRadius: widget.borderRadius ?? BorderRadius.circular(AppRadius.l),
+                  borderRadius:
+                      widget.borderRadius ?? BorderRadius.circular(AppRadius.l),
                   boxShadow: _hovered ? AppShadows.soft : const [],
                 ),
                 child: widget.child,

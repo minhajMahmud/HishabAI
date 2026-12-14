@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
+import 'package:hishab_ai/core/widgets/adaptive_navigation.dart';
 import 'package:hishab_ai/core/routing/role_navigation.dart';
 import 'package:hishab_ai/features/admin/data/admin_repository.dart';
 import 'package:hishab_ai/features/admin/presentation/admin_shell.dart';
@@ -126,7 +127,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text(en.adminNoFinanceNote), findsOneWidget);
-    final nav = find.byType(NavigationBar);
+    final nav = find.byType(AppBottomNav);
     for (final label in [
       en.overview,
       en.users,
@@ -150,7 +151,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(AppBottomNav),
         matching: find.text(en.users),
       ),
     );
@@ -191,7 +192,7 @@ void main() {
   Future<void> openSection(WidgetTester tester, String label) async {
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(AppBottomNav),
         matching: find.text(label),
       ),
     );

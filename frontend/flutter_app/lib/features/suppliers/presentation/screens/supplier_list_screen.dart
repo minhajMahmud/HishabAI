@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import 'add_supplier_screen.dart';
@@ -24,68 +27,57 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final canEdit = widget.operations.can(ShopPermission.suppliers);
+    void add() =>
+        _push(context, AddSupplierScreen(operations: widget.operations));
     return Scaffold(
-      appBar: AppBar(title: Text(s.suppliers)),
-      floatingActionButton: !widget.operations.can(ShopPermission.suppliers)
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _push(
-                context,
-                AddSupplierScreen(operations: widget.operations),
-              ),
-              icon: const Icon(Icons.add),
-              label: Text(s.addSupplier),
-            ),
+      appBar: AppBar(title: Text(s.supplierKhata)),
       body: AnimatedBuilder(
         animation: widget.operations,
         builder: (context, _) {
+          final query = _query.toLowerCase();
           final suppliers = widget.operations.suppliers
               .where(
                 (supplier) =>
-                    supplier.name.toLowerCase().contains(_query.toLowerCase()),
+                    supplier.name.toLowerCase().contains(query) ||
+                    supplier.phone.contains(query),
               )
               .toList();
           if (widget.operations.isLoading && suppliers.isEmpty) {
             return const StateView.loading();
           }
-          if (suppliers.isEmpty) {
-            return StateView(
-              icon: Icons.local_shipping_outlined,
-              message: s.noSuppliers,
-              actionLabel: s.addSupplier,
-              onAction: () => _push(
-                context,
-                AddSupplierScreen(operations: widget.operations),
-              ),
-            );
-          }
-          return Column(
+          return HxPage(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: TextField(
-                  decoration: InputDecoration(
-                    labelText: s.search,
-                    prefixIcon: const Icon(Icons.search),
-                  ),
-                  onChanged: (value) => setState(() => _query = value),
-                ),
+              AppSearchField(
+                label: s.searchNameOrMobile,
+                onChanged: (value) => setState(() => _query = value),
               ),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-                  itemCount: suppliers.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final supplier = suppliers[index];
-                    return Card(
-                      child: ListTile(
-                        title: Text(supplier.name),
-                        subtitle: Text(supplier.phone),
-                        trailing: MoneyText(
-                          supplier.outstandingPaisa,
-                          color: Colors.red,
-                        ),
+              Hx.gap,
+              if (suppliers.isEmpty)
+                SizedBox(
+                  height: 240,
+                  child: StateView(
+                    icon: Icons.local_shipping_outlined,
+                    message: s.noSuppliers,
+                  ),
+                )
+              else
+                HxCard(
+                  children: [
+                    for (final supplier in suppliers)
+                      HxRow(
+                        leading: HxAvatar(supplier.name),
+                        title: supplier.name,
+                        subtitle: [
+                          if (supplier.contactPerson.isNotEmpty)
+                            supplier.contactPerson,
+                          if (supplier.phone.isNotEmpty) supplier.phone,
+                          if (!supplier.isActive) s.inactive,
+                        ].join(' · '),
+                        trailingText: formatMoney(supplier.outstandingPaisa),
+                        trailingColor: supplier.outstandingPaisa > 0
+                            ? AppColors.due
+                            : AppColors.success,
                         onTap: () => _push(
                           context,
                           SupplierLedgerScreen(
@@ -94,10 +86,17 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                           ),
                         ),
                       ),
-                    );
-                  },
+                  ],
                 ),
-              ),
+              if (canEdit) ...[
+                Hx.gap,
+                HxButton(
+                  kind: HxButtonKind.filled,
+                  label: s.addSupplier,
+                  icon: Icons.add,
+                  onPressed: add,
+                ),
+              ],
             ],
           );
         },

@@ -29,6 +29,7 @@ import '../../shared/models/merchant_records.dart';
 import '../localization/app_strings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive_navigation.dart';
+import '../widgets/hishab_ui.dart';
 import '../widgets/motion.dart';
 import '../widgets/state_view.dart';
 import '../widgets/responsive.dart';
@@ -38,7 +39,7 @@ import '../../features/shop_profile/domain/repositories/shop_repository.dart';
 import '../../features/shop_profile/domain/entities/shop_member.dart';
 import '../../features/shop_profile/presentation/screens/shop_members_screen.dart';
 
-/// Shop portals (docs/ui/panel_architecture.md §3). Owner: Home, Transactions, Voice, Khata, More.
+/// Shop portals (docs/ui/panel_architecture.md §3). Owner: Home, Khata, Voice, Stock, More.
 /// Worker: Home, Transactions, Khata, Inventory, More, filtered by the permissions in [MerchantOperationsController].
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -156,7 +157,8 @@ class _HomeShellState extends State<HomeShell> {
       ],
       body: KeyedSubtree(
         key: ValueKey(section),
-        child: _sectionBody(context, section),
+        // Builder gives a context inside the tab's Navigator, so _push keeps the nav bar visible.
+        child: Builder(builder: (tab) => _sectionBody(tab, section)),
       ),
     );
   }
@@ -175,10 +177,18 @@ class _HomeShellState extends State<HomeShell> {
         businessType: widget.businessType,
         operations: widget.operations,
         onCustomers: () => _selectSection(AppSection.khata),
-        onInventory: () => _push(
+        onInventory: () => _selectSection(AppSection.inventory),
+        onVoice: () => _selectSection(AppSection.voice),
+        onScanInvoice: () => _openInvoiceCapture(context),
+        onTransactions: () => _push(
           context,
-          InventoryDashboardScreen(operations: widget.operations),
+          TransactionListScreen(
+            operations: widget.operations,
+            ownerActions: _isOwner,
+          ),
         ),
+        onSuppliers: () =>
+            _push(context, SupplierListScreen(operations: widget.operations)),
         onNotifications: () => _push(
           context,
           NotificationListScreen(
@@ -277,6 +287,14 @@ class _HomeShellState extends State<HomeShell> {
       ),
       AppSection.inventory => InventoryDashboardScreen(
         operations: widget.operations,
+        onScanInvoice:
+            RoleNavigation.canOpen(
+              widget.role,
+              MenuEntry.scanInvoice,
+              widget.operations.permissions,
+            )
+            ? () => _openInvoiceCapture(context)
+            : null,
       ),
       AppSection.more => _moreMenu(context, s),
       AppSection.customerHome ||
@@ -341,80 +359,21 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.m),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(AppRadius.l),
-                  border: Border.all(color: AppColors.outline),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(AppRadius.m),
-                      ),
-                      child: const Icon(
-                        Icons.storefront_rounded,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.m),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.shopName,
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.text,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.businessType,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              Hx.gap,
+              HxInfoCard(
+                leading: HxAvatar(widget.shopName, size: 42),
+                title: widget.shopName,
+                body: s.businessTypeLabel(widget.businessType),
               ),
               for (final (i, MapEntry(key: group, value: entries))
                   in groups.entries.indexed) ...[
-                SectionHeader(titles[group]!),
+                HxSection(titles[group]!),
                 FadeSlideIn(
                   index: i,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(AppRadius.l),
-                      border: Border.all(color: AppColors.outline),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        for (var idx = 0; idx < entries.length; idx++) ...[
-                          _menuTile(context, s, entries[idx]),
-                          if (idx < entries.length - 1)
-                            const Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: AppColors.outline,
-                              indent: 14,
-                              endIndent: 14,
-                            ),
-                        ],
-                      ],
-                    ),
+                  child: HxCard(
+                    children: [
+                      for (final entry in entries) _menuTile(context, s, entry),
+                    ],
                   ),
                 ),
               ],
@@ -430,68 +389,60 @@ class _HomeShellState extends State<HomeShell> {
     AppStrings s,
     MenuEntry entry,
   ) => switch (entry) {
-    MenuEntry.scanInvoice => ListTile(
-      leading: const Icon(Icons.document_scanner_outlined),
-      title: Text(s.scanInvoice),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.transactions => _MoreRow(
+      title: s.transactions,
+      onTap: () => _push(
+        context,
+        TransactionListScreen(
+          operations: widget.operations,
+          ownerActions: _isOwner,
+        ),
+      ),
+    ),
+    MenuEntry.scanInvoice => _MoreRow(
+      title: s.scanInvoice,
       onTap: () => _openInvoiceCapture(context),
     ),
-    MenuEntry.inventory => ListTile(
-      leading: const Icon(Icons.warehouse_outlined),
-      title: Text(s.inventory),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.inventory => _MoreRow(
+      title: s.inventory,
       onTap: () => _push(
         context,
         InventoryDashboardScreen(operations: widget.operations),
       ),
     ),
-    MenuEntry.suppliers => ListTile(
-      leading: const Icon(Icons.local_shipping_outlined),
-      title: Text(s.suppliers),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.suppliers => _MoreRow(
+      title: s.suppliers,
       onTap: () =>
           _push(context, SupplierListScreen(operations: widget.operations)),
     ),
-    MenuEntry.paymentHistory => ListTile(
-      leading: const Icon(Icons.payments_outlined),
-      title: Text(s.paymentHistory),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.paymentHistory => _MoreRow(
+      title: s.paymentHistory,
       onTap: () =>
           _push(context, PaymentHistoryScreen(operations: widget.operations)),
     ),
-    MenuEntry.finance => ListTile(
-      leading: const Icon(Icons.account_balance_outlined),
-      title: Text(s.finance),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.finance => _MoreRow(
+      title: s.finance,
       onTap: () =>
           _push(context, ProfitLossScreen(operations: widget.operations)),
     ),
-    MenuEntry.reports => ListTile(
-      leading: const Icon(Icons.analytics_outlined),
-      title: Text(s.reports),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.reports => _MoreRow(
+      title: s.reports,
       onTap: () => _push(context, ReportsScreen(operations: widget.operations)),
     ),
-    MenuEntry.insights => ListTile(
-      leading: const Icon(Icons.auto_awesome_outlined),
-      title: Text(s.insights),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.insights => _MoreRow(
+      title: s.insights,
       onTap: () =>
           _push(context, InsightsScreen(dataSource: widget.insightDataSource)),
     ),
-    MenuEntry.cashFlowForecast => ListTile(
-      leading: const Icon(Icons.waterfall_chart_outlined),
-      title: Text(s.cashFlowForecast),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.cashFlowForecast => _MoreRow(
+      title: s.cashFlowForecast,
       onTap: () => _push(
         context,
         CashFlowForecastScreen(dataSource: widget.cashFlowDataSource),
       ),
     ),
-    MenuEntry.notifications => ListTile(
-      leading: const Icon(Icons.notifications_outlined),
-      title: Text(s.notifications),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.notifications => _MoreRow(
+      title: s.notifications,
       onTap: () => _push(
         context,
         NotificationListScreen(
@@ -501,10 +452,8 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     ),
-    MenuEntry.syncStatus => ListTile(
-      leading: const Icon(Icons.sync_outlined),
-      title: Text(s.syncStatus),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.syncStatus => _MoreRow(
+      title: s.syncStatus,
       onTap: () => _push(
         context,
         SyncStatusScreen(
@@ -513,10 +462,8 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     ),
-    MenuEntry.dataAndBackup => ListTile(
-      leading: const Icon(Icons.backup_outlined),
-      title: Text(s.dataAndBackup),
-      trailing: const Icon(Icons.chevron_right),
+    MenuEntry.dataAndBackup => _MoreRow(
+      title: s.dataAndBackup,
       onTap: () => _push(
         context,
         DataBackupScreen(
@@ -531,25 +478,29 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     ),
-    MenuEntry.workers => ListTile(
-      leading: const Icon(Icons.badge_outlined),
-      title: Text(s.workers),
-      trailing: const Icon(Icons.chevron_right),
-      enabled: widget.shopRepository != null,
-      onTap: () =>
-          _push(context, ShopMembersScreen(repository: widget.shopRepository!)),
+    MenuEntry.workers => _MoreRow(
+      title: s.workers,
+      onTap: widget.shopRepository == null
+          ? null
+          : () => _push(
+              context,
+              ShopMembersScreen(repository: widget.shopRepository!),
+            ),
     ),
-    MenuEntry.shopProfile => ListTile(
-      leading: const Icon(Icons.storefront_outlined),
-      title: Text(s.shopProfile),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.pushNamed(context, AppRoutes.shopProfile),
+    MenuEntry.shopProfile => _MoreRow(
+      title: s.shopProfile,
+      // Named routes live on the app's root navigator, not the tab navigator.
+      onTap: () => Navigator.of(
+        context,
+        rootNavigator: true,
+      ).pushNamed(AppRoutes.shopProfile),
     ),
-    MenuEntry.settings => ListTile(
-      leading: const Icon(Icons.settings_outlined),
-      title: Text(s.settings),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.pushNamed(context, AppRoutes.settings),
+    MenuEntry.settings => _MoreRow(
+      title: s.settings,
+      onTap: () => Navigator.of(
+        context,
+        rootNavigator: true,
+      ).pushNamed(AppRoutes.settings),
     ),
   };
 
@@ -617,4 +568,22 @@ class _HomeShellState extends State<HomeShell> {
         break;
     }
   }
+}
+
+/// More-menu row: 15/500 label and a chevron, like the Figma "আরও" list.
+class _MoreRow extends StatelessWidget {
+  const _MoreRow({required this.title, required this.onTap});
+
+  final String title;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: onTap == null ? 0.5 : 1,
+    child: HxRow(
+      title: title,
+      onTap: onTap,
+      trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
+    ),
+  );
 }

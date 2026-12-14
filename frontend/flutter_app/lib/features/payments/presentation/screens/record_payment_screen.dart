@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
@@ -69,8 +69,8 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
             DropdownButtonFormField<String>(
               initialValue: validPartyId,
@@ -90,13 +90,7 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
                   value == null ? (isCustomer ? s.customer : s.supplier) : null,
             ),
             if (customer != null || supplier != null)
-              ListTile(
-                title: Text(s.currentDue),
-                trailing: MoneyText(
-                  due,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
+              HxHeroCard(label: s.currentDue, value: formatMoney(due)),
             TextFormField(
               controller: _amount,
               decoration: InputDecoration(
@@ -112,19 +106,21 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
                 return amount > due ? s.currentDue : null;
               },
             ),
-            DropdownButtonFormField<String>(
-              initialValue: _method,
-              decoration: InputDecoration(labelText: s.paymentMethod),
-              items: [
-                DropdownMenuItem(value: 'CASH', child: Text(s.cash)),
-                DropdownMenuItem(value: 'BANK', child: Text(s.bank)),
-                DropdownMenuItem(
-                  value: 'MOBILE_BANKING',
-                  child: Text(s.mobileBanking),
-                ),
-                DropdownMenuItem(value: 'OTHER', child: Text(s.other)),
+            Text(s.paymentMethod, style: Hx.subtitle),
+            HxChipBar(
+              chips: [
+                for (final (value, label) in [
+                  ('CASH', s.cash),
+                  ('BANK', s.bank),
+                  ('MOBILE_BANKING', s.mobileBanking),
+                  ('OTHER', s.other),
+                ])
+                  HxChip(
+                    label: label,
+                    selected: _method == value,
+                    onTap: () => setState(() => _method = value),
+                  ),
               ],
-              onChanged: (value) => setState(() => _method = value ?? 'CASH'),
             ),
             TextFormField(
               controller: _reference,
@@ -134,8 +130,13 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
               controller: _note,
               decoration: InputDecoration(labelText: s.noteOptional),
             ),
-            const SizedBox(height: 8),
-            AppButton(label: s.recordPayment, busy: _busy, onPressed: _save),
+            HxButton(
+              kind: HxButtonKind.filled,
+              icon: Icons.check,
+              label: s.recordPayment,
+              busy: _busy,
+              onPressed: _save,
+            ),
           ],
         ),
       ),
@@ -162,8 +163,7 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
         note: _note.text,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(s.saved)));
+        showHxToast(context, s.saved);
         Navigator.pop(context);
       }
     } on ArgumentError catch (error) {
@@ -177,7 +177,5 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => showHxToast(context, message, error: true);
 }

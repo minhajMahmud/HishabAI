@@ -17,9 +17,9 @@ class NavDestination {
 }
 
 /// Responsive app shell shared by every role.
-/// - compact (< 840 dp): bottom NavigationBar
-/// - medium/expanded (840–1199 dp): NavigationRail with labels
-/// - large (≥ 1200 dp): persistent extended sidebar with the brand header
+/// - compact (< 840 dp, phones): fixed bottom bar with the Voice button raised in the centre
+/// - wide (≥ 840 dp, tablet/web): persistent left sidebar with the brand header
+/// Each tab has its own Navigator, so pages a tab pushes keep the bar/sidebar visible.
 /// Each destination's page keeps its own AppBar (the top application bar). Switching cross-fades.
 class AdaptiveNavigationScaffold extends StatelessWidget {
   const AdaptiveNavigationScaffold({
@@ -47,21 +47,20 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
       duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.medium,
       switchInCurve: AppMotion.standard,
       switchOutCurve: AppMotion.standard,
-      child: body,
+      child: _TabNavigator(key: body.key, child: body),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < AppBreakpoints.expanded) {
           return Scaffold(
             body: content,
-            bottomNavigationBar: _FigmaBottomNav(
+            bottomNavigationBar: AppBottomNav(
               destinations: destinations,
               selectedIndex: selectedIndex,
               onSelected: onSelected,
             ),
           );
         }
-        final extended = constraints.maxWidth >= AppBreakpoints.large;
         return Scaffold(
           body: Row(
             children: [
@@ -69,15 +68,12 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
                 child: NavigationRail(
                   selectedIndex: selectedIndex,
                   onDestinationSelected: onSelected,
-                  extended: extended,
+                  extended: true,
                   minExtendedWidth: 232,
-                  labelType: extended
-                      ? NavigationRailLabelType.none
-                      : NavigationRailLabelType.all,
                   leading: _Brand(
                     icon: brandIcon,
                     label: brandLabel,
-                    extended: extended,
+                    extended: true,
                   ),
                   destinations: [
                     for (final d in destinations)
@@ -99,8 +95,36 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
   }
 }
 
-class _FigmaBottomNav extends StatelessWidget {
-  const _FigmaBottomNav({
+/// A tab's own Navigator: pushed pages stay inside the shell, so the nav never scrolls or disappears.
+/// System back pops this stack first; dialogs and named routes still use the root navigator.
+class _TabNavigator extends StatefulWidget {
+  const _TabNavigator({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TabNavigator> createState() => _TabNavigatorState();
+}
+
+class _TabNavigatorState extends State<_TabNavigator> {
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  Widget build(BuildContext context) => NavigatorPopHandler<Object?>(
+    onPopWithResult: (_) => _navigator.currentState?.maybePop(),
+    child: Navigator(
+      key: _navigator,
+      // Same page type and key on every build, so the root page updates in place and pushed pages stay.
+      pages: [MaterialPage<void>(child: widget.child)],
+      onDidRemovePage: (_) {},
+    ),
+  );
+}
+
+/// Fixed phone bottom navigation (design: 68 tall, raised voice/scan button).
+class AppBottomNav extends StatelessWidget {
+  const AppBottomNav({
+    super.key,
     required this.destinations,
     required this.selectedIndex,
     required this.onSelected,
@@ -120,7 +144,7 @@ class _FigmaBottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 76,
+          height: 68,
           child: Row(
             children: [
               for (var i = 0; i < destinations.length; i++)
@@ -142,81 +166,88 @@ class _FigmaBottomNav extends StatelessWidget {
     final color = selected ? AppColors.primary : AppColors.textMuted;
 
     return Expanded(
-      child: HoverLift(
-        scale: isElevated ? 1.08 : 1.04,
-        child: InkWell(
-          onTap: () => onSelected(index),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (isElevated)
-                Transform.translate(
-                  offset: const Offset(0, -10),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: selected
-                            ? const [AppColors.primaryDark, AppColors.primaryDeep]
-                            : const [AppColors.primary, AppColors.primaryDark],
-                      ),
-                      border: Border.all(color: Colors.white, width: 2.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(
-                            alpha: selected ? 0.38 : 0.24,
-                          ),
-                          blurRadius: selected ? 14 : 10,
-                          offset: const Offset(0, 4),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: HoverLift(
+          scale: isElevated ? 1.08 : 1.04,
+          child: InkWell(
+            onTap: () => onSelected(index),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (isElevated)
+                  Transform.translate(
+                    offset: const Offset(0, -10),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: selected
+                              ? const [
+                                  AppColors.accentDark,
+                                  AppColors.accentDark,
+                                ]
+                              : const [AppColors.accent, AppColors.accentDark],
                         ),
-                      ],
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.accent.withValues(
+                              alpha: selected ? 0.38 : 0.24,
+                            ),
+                            blurRadius: selected ? 14 : 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        selected ? d.selectedIcon : d.icon,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.primaryLight
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
                       selected ? d.selectedIcon : d.icon,
-                      color: Colors.white,
+                      color: color,
                       size: 22,
                     ),
                   ),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.primaryLight
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    selected ? d.selectedIcon : d.icon,
-                    color: color,
-                    size: 22,
+                if (!isElevated) const SizedBox(height: 2),
+                Transform.translate(
+                  offset: isElevated ? const Offset(0, -6) : Offset.zero,
+                  child: Text(
+                    d.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: isElevated ? AppColors.accentDark : color,
+                      fontWeight: selected || isElevated
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
-              if (!isElevated) const SizedBox(height: 2),
-              Transform.translate(
-                offset: isElevated ? const Offset(0, -6) : Offset.zero,
-                child: Text(
-                  d.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: isElevated ? AppColors.primary : color,
-                    fontWeight: selected || isElevated
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

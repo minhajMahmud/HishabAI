@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../providers/auth_controller.dart';
 
 /// SCR-AUTH-04 Password reset — FR-AUTH-03.
@@ -44,11 +44,9 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
     final error = await widget.auth.resetPassword(_code.text, _password.text);
     if (!mounted) return;
     if (error == null) {
-      final messenger = ScaffoldMessenger.of(context);
+      final done = AppStrings.of(context).passwordResetDone;
+      showHxToast(context, done);
       Navigator.of(context).popUntil((r) => r.isFirst);
-      messenger.showSnackBar(
-        SnackBar(content: Text(AppStrings.of(context).passwordResetDone)),
-      );
       return;
     }
     setState(() {
@@ -68,8 +66,10 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(s.codeSentTo(widget.auth.resetIdentifier ?? '')),
-              const SizedBox(height: AppSpacing.xl),
+              HxFormHeader(
+                icon: Icons.password,
+                caption: s.codeSentTo(widget.auth.resetIdentifier ?? ''),
+              ),
               TextFormField(
                 controller: _code,
                 keyboardType: TextInputType.number,
@@ -92,7 +92,8 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
                 validator: (v) => Validators.confirmPassword(v, _password.text),
               ),
               FormError(_errorId),
-              AppButton(
+              HxButton(
+                kind: HxButtonKind.filled,
                 label: s.resetPassword,
                 busy: _busy,
                 onPressed: _submit,

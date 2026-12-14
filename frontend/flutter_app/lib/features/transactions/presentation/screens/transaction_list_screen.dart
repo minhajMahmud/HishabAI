@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/widgets/search_field.dart';
 import '../../../../shared/widgets/transaction_list_item.dart';
-import '../../../../core/widgets/responsive.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/money_text.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/localization/app_strings.dart';
@@ -44,20 +46,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       TransactionKind.expense: s.expense,
     };
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.transactions),
-        actions: [
-          PopupMenuButton<TransactionKind?>(
-            icon: const Icon(Icons.filter_list),
-            onSelected: (kind) => setState(() => _kind = kind),
-            itemBuilder: (context) => [
-              PopupMenuItem(value: null, child: Text(s.allTransactions)),
-              for (final entry in labels.entries)
-                PopupMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(s.transactionHistoryTitle)),
       floatingActionButton:
           !(widget.operations.can(ShopPermission.sales) ||
               widget.operations.can(ShopPermission.purchases))
@@ -72,9 +61,8 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
               ),
               child: const Icon(Icons.add),
             ),
-      body: ResponsiveContent(
-        maxWidth: 900,
-        child: AnimatedBuilder(
+      body: Builder(
+        builder: (context) => AnimatedBuilder(
           animation: widget.operations,
           builder: (context, _) {
             final transactions = widget.operations.transactions.where((
@@ -117,74 +105,169 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 widget.operations.transactions.isEmpty) {
               return const StateView.loading();
             }
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Column(
-                    children: [
-                      AppSearchField(
-                        onChanged: (value) => setState(() => _query = value),
+            final now = DateTime.now();
+            final today = DateTime(now.year, now.month, now.day);
+            bool isPreset(int days) =>
+                _dateRange != null &&
+                _dateRange!.end == today &&
+                _dateRange!.start == today.subtract(Duration(days: days));
+            final sales = transactions
+                .where((t) => t.kind == TransactionKind.sale && !t.isCancelled)
+                .fold<int>(0, (sum, t) => sum + t.totalPaisa);
+            String productName(String id) =>
+                widget.operations.products
+                    .where((p) => p.id == id)
+                    .firstOrNull
+                    ?.name ??
+                '';
+            final children = <Widget>[];
+            DateTime? day;
+            for (final (index, transaction) in transactions.indexed) {
+              final local = transaction.occurredAt.toLocal();
+              final d = DateTime(local.year, local.month, local.day);
+              if (d != day) {
+                day = d;
+                children.add(
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 14, 2, 8),
+                    child: Text(
+                      '${s.relativeDay(d, now)} · ${formatDate(d)}',
+                      style: Hx.subtitle.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                );
+              } else {
+                children.add(const SizedBox(height: 10));
+              }
+              children.add(
+                FadeSlideIn(
+                  index: index,
+                  child: TransactionListItem(
+                    transaction: transaction,
+                    productName: productName,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => TransactionDetailsScreen(
+                          transaction: transaction,
+                          operations: widget.operations,
+                          ownerActions: widget.ownerActions,
+                        ),
                       ),
-                      Row(
-                        children: [
-                          TextButton.icon(
-                            onPressed: _chooseDateRange,
-                            icon: const Icon(Icons.calendar_today_outlined),
-                            label: Text(
-                              _dateRange == null
-                                  ? s.dateRange
-                                  : '${formatDate(_dateRange!.start)} – '
-                                        '${formatDate(_dateRange!.end)}',
-                            ),
-                          ),
-                          if (_dateRange != null ||
-                              _kind != null ||
-                              _query.isNotEmpty)
-                            TextButton(
-                              onPressed: () => setState(() {
-                                _kind = null;
-                                _dateRange = null;
-                                _query = '';
-                              }),
-                              child: Text(s.clearFilters),
-                            ),
-                        ],
+                    ),
+                  ),
+                ),
+              );
+            }
+            return HxPage(
+              children: [
+                HxChipBar(
+                  chips: [
+                    HxChip(
+                      label: s.todayShort,
+                      selected: isPreset(0),
+                      onTap: () => setState(
+                        () => _dateRange = DateTimeRange(
+                          start: today,
+                          end: today,
+                        ),
+                      ),
+                    ),
+                    HxChip(
+                      label: s.last7Days,
+                      selected: isPreset(6),
+                      onTap: () => setState(
+                        () => _dateRange = DateTimeRange(
+                          start: today.subtract(const Duration(days: 6)),
+                          end: today,
+                        ),
+                      ),
+                    ),
+                    HxChip(
+                      label: _dateRange == null || isPreset(0) || isPreset(6)
+                          ? s.dateRange
+                          : '${formatDate(_dateRange!.start)} – ${formatDate(_dateRange!.end)}',
+                      selected:
+                          _dateRange != null && !isPreset(0) && !isPreset(6),
+                      onTap: _chooseDateRange,
+                    ),
+                  ],
+                ),
+                Hx.gap,
+                AppSearchField(
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+                Hx.gap,
+                HxChipBar(
+                  chips: [
+                    HxChip(
+                      label: s.allTransactions,
+                      selected: _kind == null,
+                      onTap: () => setState(() => _kind = null),
+                    ),
+                    for (final entry in labels.entries)
+                      HxChip(
+                        label: entry.value,
+                        selected: _kind == entry.key,
+                        onTap: () => setState(() => _kind = entry.key),
+                      ),
+                  ],
+                ),
+                if (_dateRange != null || _kind != null || _query.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setState(() {
+                        _kind = null;
+                        _dateRange = null;
+                        _query = '';
+                      }),
+                      child: Text(s.clearFilters),
+                    ),
+                  ),
+                Hx.gap,
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _SummaryFigure(
+                          label: s.totalTransacted,
+                          value: s.countItems(transactions.length),
+                        ),
+                      ),
+                      Expanded(
+                        child: _SummaryFigure(
+                          label: s.totalSales,
+                          value: formatMoney(sales),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Expanded(
-                  child: transactions.isEmpty
-                      ? StateView(
-                          icon: Icons.receipt_long_outlined,
-                          message: s.noTransactions,
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: transactions.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final transaction = transactions[index];
-                            return FadeSlideIn(
-                              index: index,
-                              child: TransactionListItem(
-                                transaction: transaction,
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => TransactionDetailsScreen(
-                                      transaction: transaction,
-                                      operations: widget.operations,
-                                      ownerActions: widget.ownerActions,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
+                if (transactions.isEmpty)
+                  SizedBox(
+                    height: 240,
+                    child: StateView(
+                      icon: Icons.receipt_long_outlined,
+                      message: s.noTransactions,
+                    ),
+                  )
+                else ...[
+                  ...children,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(
+                      s.allShown,
+                      textAlign: TextAlign.center,
+                      style: Hx.subtitle,
+                    ),
+                  ),
+                ],
               ],
             );
           },
@@ -203,4 +286,23 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     );
     if (range != null) setState(() => _dateRange = range);
   }
+}
+
+class _SummaryFigure extends StatelessWidget {
+  const _SummaryFigure({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Hx.subtitle),
+      Text(
+        value,
+        style: Hx.amount.copyWith(fontSize: 17, color: AppColors.primary),
+      ),
+    ],
+  );
 }

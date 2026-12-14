@@ -59,14 +59,38 @@ abstract final class ShopPermission {
   static const templates = <PermissionTemplate, List<String>>{
     PermissionTemplate.cashier: [sales, customers, payments],
     PermissionTemplate.salesAssistant: [sales, customers, voice],
-    PermissionTemplate.inventoryAssistant: [inventory, purchases, suppliers, invoices],
-    PermissionTemplate.accountant: [payments, purchases, suppliers, reports, finance],
+    PermissionTemplate.inventoryAssistant: [
+      inventory,
+      purchases,
+      suppliers,
+      invoices,
+    ],
+    PermissionTemplate.accountant: [
+      payments,
+      purchases,
+      suppliers,
+      reports,
+      finance,
+    ],
   };
 }
 
-enum PermissionGroup { transactions, customers, inventory, suppliers, finance, reports, ai }
+enum PermissionGroup {
+  transactions,
+  customers,
+  inventory,
+  suppliers,
+  finance,
+  reports,
+  ai,
+}
 
-enum PermissionTemplate { cashier, salesAssistant, inventoryAssistant, accountant }
+enum PermissionTemplate {
+  cashier,
+  salesAssistant,
+  inventoryAssistant,
+  accountant,
+}
 
 enum MemberStatus { invited, active, inactive }
 

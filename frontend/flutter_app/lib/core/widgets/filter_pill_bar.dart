@@ -59,9 +59,7 @@ class _PillButton extends StatelessWidget {
     return Material(
       color: selected ? AppColors.text : AppColors.surface,
       shape: StadiumBorder(
-        side: BorderSide(
-          color: selected ? AppColors.text : AppColors.outline,
-        ),
+        side: BorderSide(color: selected ? AppColors.text : AppColors.outline),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

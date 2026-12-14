@@ -28,21 +28,22 @@ class ApiInvoiceOcrDataSource implements InvoiceOcrDataSource {
       'webp' => 'image/webp',
       _ => 'image/jpeg',
     };
-    final m = (imageBytes != null
-            ? await _client.uploadBytes(
-                '/invoices',
-                'image',
-                imageBytes,
-                name.isEmpty ? 'invoice.jpg' : name,
-                type,
-              )
-            : await _client.upload(
-                '/invoices',
-                'image',
-                File(imagePath),
-                type,
-              ))
-        as Map;
+    final m =
+        (imageBytes != null
+                ? await _client.uploadBytes(
+                    '/invoices',
+                    'image',
+                    imageBytes,
+                    name.isEmpty ? 'invoice.jpg' : name,
+                    type,
+                  )
+                : await _client.upload(
+                    '/invoices',
+                    'image',
+                    File(imagePath),
+                    type,
+                  ))
+            as Map;
     final data = m.cast<String, dynamic>();
     final date = data['invoice_date'] as String?;
     return InvoiceExtraction(
@@ -52,8 +53,7 @@ class ApiInvoiceOcrDataSource implements InvoiceOcrDataSource {
       confidence: (data['confidence'] as num?)?.toDouble() ?? 0,
       imagePath: imagePath,
       lines: [
-        for (final line
-            in (data['lines'] as List).cast<Map<String, dynamic>>())
+        for (final line in (data['lines'] as List).cast<Map<String, dynamic>>())
           InvoiceExtractionLine(
             productName: line['product_name'] as String,
             quantity: (line['quantity'] as num).toDouble(),

@@ -188,11 +188,7 @@ class FintechHeader extends StatelessWidget {
                               color: Colors.white.withValues(alpha: 0.16),
                             ),
                           ),
-                          child: Icon(
-                            badgeIcon,
-                            color: Colors.white,
-                            size: 26,
-                          ),
+                          child: Icon(badgeIcon, color: Colors.white, size: 26),
                         ),
                       ],
                     ),
@@ -354,8 +350,9 @@ class ReceivablePayableCard extends StatelessWidget {
                       AnimatedNumberText(
                         value: bottomPaisa!,
                         format: formatMoney,
-                        style: AppTypography.money(text.titleLarge)
-                            ?.copyWith(color: AppColors.text),
+                        style: AppTypography.money(
+                          text.titleLarge,
+                        )?.copyWith(color: AppColors.text),
                       ),
                     ],
                   ),
@@ -401,7 +398,10 @@ class _HalfMetric extends StatelessWidget {
             Container(
               width: 8,
               height: 8,
-              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -421,8 +421,9 @@ class _HalfMetric extends StatelessWidget {
           child: AnimatedNumberText(
             value: paisa,
             format: formatMoney,
-            style: AppTypography.money(text.titleLarge)
-                ?.copyWith(color: amountColor),
+            style: AppTypography.money(
+              text.titleLarge,
+            )?.copyWith(color: amountColor),
           ),
         ),
         const SizedBox(height: 2),

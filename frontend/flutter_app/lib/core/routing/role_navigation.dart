@@ -27,6 +27,7 @@ enum AppSection {
 
 /// Entries of the "More" menu, grouped by [MenuGroup].
 enum MenuEntry {
+  transactions,
   scanInvoice,
   inventory,
   suppliers,
@@ -49,12 +50,12 @@ enum MenuGroup { business, analysis, account }
 /// reachable from its shell; server-side shop ownership checks still apply (ADR-009).
 abstract final class RoleNavigation {
   static List<AppSection> sectionsFor(AppRole role) => switch (role) {
+    // Figma BottomNav: হোম, খাতা, ভয়েস (centre), স্টক, আরও. Transactions and invoice scan live in More.
     AppRole.shopOwner => const [
       AppSection.dashboard,
-      AppSection.transactions,
-      AppSection.voice,
-      AppSection.invoices,
       AppSection.khata,
+      AppSection.voice,
+      AppSection.inventory,
       AppSection.more,
     ],
     // AR-WORK-06: daily operations first; no owner dashboard, finance or worker administration.
@@ -83,8 +84,8 @@ abstract final class RoleNavigation {
   ]) => switch (role) {
     AppRole.shopOwner => const {
       MenuGroup.business: [
+        MenuEntry.transactions,
         MenuEntry.scanInvoice,
-        MenuEntry.inventory,
         MenuEntry.suppliers,
         MenuEntry.paymentHistory,
       ],
@@ -152,7 +153,7 @@ abstract final class RoleNavigation {
     AppSection.inventory => (
       Icons.inventory_2_outlined,
       Icons.inventory_2,
-      s.inventory,
+      s.isBn ? 'স্টক' : 'Stock',
     ),
     AppSection.more => (Icons.more_horiz, Icons.more_horiz, s.more),
     AppSection.customerHome => (Icons.home_outlined, Icons.home, s.home),
