@@ -9,7 +9,6 @@ import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
 import '../providers/auth_controller.dart';
-
 /// SCR-AUTH-03 Forgot password — FR-AUTH-03 (delivery channel open: AMB-03).
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key, required this.auth});
@@ -31,7 +30,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     _identifier.dispose();
     super.dispose();
   }
-
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {

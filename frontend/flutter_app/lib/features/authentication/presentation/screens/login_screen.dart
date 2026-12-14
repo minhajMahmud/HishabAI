@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/routing/app_routes.dart';
 import '../../../../core/theme/app_theme.dart';
