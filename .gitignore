@@ -32,3 +32,9 @@ build/
 .idea/
 .vscode/
 *.log
+
+# Local databases hold real user data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
