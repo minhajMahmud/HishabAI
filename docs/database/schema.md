@@ -1,4 +1,4 @@
-# Database Schema (PostgreSQL, Alembic revision 0005)
+# Database Schema (PostgreSQL, Alembic revision 0007)
 
 - **Source of truth:** `backend/app/models/`.
 - **Migrations (`database/migrations/versions/`):**
@@ -7,6 +7,8 @@
   - `0003_shop_members.py` — additive: `shop_members` table (`shop_id`, `user_id` unique).
   - `0004_roles_workers_admin.py` — migrates legacy `merchant` → `worker`; adds `shops.status`, `shop_members.status`, `shop_members.permissions` (JSON).
   - `0005_shop_location.py` — adds nullable `shops.district` and `shops.area` (String 60) for shop onboarding. Additive; downgrade drops only these two columns.
+  - `0006_member_profile.py` — adds nullable `shop_members.designation` and `employee_code`.
+  - `0007_stock_states_and_counts.py` — adds `state`, `before_quantity`, `after_quantity`, `reference_type` and `reference_id` to `inventory_movements` (existing rows become `sellable`, so stock totals do not change); adds `stock_counts` and `stock_count_lines`; on PostgreSQL a trigger rejects UPDATE and DELETE on `inventory_movements`. Downgrade is refused once damaged or quarantined stock exists.
 - **Commands:**
   - Apply: `cd backend && alembic upgrade head`
   - Revert: `alembic downgrade base` (disposable databases only; drops all tables).
@@ -18,10 +20,10 @@
 - **Shop isolation.** Every business table carries `shop_id` (FK → `shops`, `ON DELETE RESTRICT`), and services filter every query by the caller's resolved shop (`owner_user_id` or active `shop_members`).
 - **History is append-only.**
   - Transactions are cancelled or corrected (`corrects_id`), never deleted.
-  - Stock is the sum of `inventory_movements`.
+  - Stock is the sum of `inventory_movements` with `state = 'sellable'`; damaged and quarantined stock are separate sums.
   - Customer and supplier balances are the sum of `ledger_entries`.
 
-## Tables (20 Implemented in Alembic `0004`)
+## Tables
 
 | Domain | Table | Key constraints & notes |
 |---|---|---|
@@ -37,7 +39,8 @@
 | Prices | `price_history` | `source`: `product_update \| purchase` |
 | Transactions | `transactions` | checks: `kind IN ('sale', 'purchase', 'expense')`; `0 <= paid <= total`; `due = total - paid`; `status IN ('CONFIRMED', 'CANCELLED')`; `corrects_id`; `invoice_id`; `created_by` |
 | Items | `transaction_items` | `quantity > 0`; FK to `product` and `transaction` |
-| Stock | `inventory_movements` | `kind`: `opening \| sale \| purchase \| adjustment \| cancellation`; `reason` required; `created_by` |
+| Stock | `inventory_movements` | append-only; `kind`: `opening \| sale \| purchase \| adjustment \| cancellation \| recount \| damaged \| quarantined \| restored \| written_off`; `state`: `sellable \| damaged \| quarantined`; `reason` required; `reference_type` + `reference_id` (`state_move` or `stock_count`); `created_by` |
+| Stock counts | `stock_counts`, `stock_count_lines` | one open count per shop (partial unique index); `status`: `counting \| submitted \| approved \| rejected`; unique `(count_id, product_id)`; `system_quantity` is never changed |
 | Payments | `payments` | `amount > 0`; `direction`: `customerReceipt \| supplierPayment`; XOR `(customer_id, supplier_id)`; `created_by` |
 | Ledger | `ledger_entries` | XOR `(customer_id, supplier_id)`; `source_type` (`opening \| transaction \| payment \| adjustment \| cancellation`) + `source_id`; `created_by` |
 | Expenses | *(none)* | Stored as `transactions.kind = 'expense'` with `expense_category` (no duplicate table) |
@@ -57,4 +60,4 @@
 ## Concurrency & Testing Note
 
 - Product and party rows are locked with `SELECT … FOR UPDATE`, in a stable order, before checking stock or balances. This prevents two concurrent sales from overselling on PostgreSQL.
-- Automated backend tests currently run on SQLite, which ignores `FOR UPDATE` row locks; live PostgreSQL concurrency & migration verification remains a Part 09/10 release gate.
+- Automated backend tests currently run on SQLite, which ignores `FOR UPDATE` row locks; inventory locking, the append-only trigger and migration `0007` are tested on PostgreSQL by `test_inventory_postgres.py` when `TEST_POSTGRES_URL` points to a disposable database. Other PostgreSQL concurrency checks remain a Part 09/10 release gate.

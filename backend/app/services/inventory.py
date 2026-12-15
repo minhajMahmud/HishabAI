@@ -1,4 +1,5 @@
-"""Products, stock and price history (FR-INV-01..06). Stock = sum of inventory movements."""
+"""Products, stock and price history (FR-INV-01..06). Stock = sum of `sellable` inventory movements; damaged and
+quarantined stock are separate sums of the same ledger and can never be sold."""
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -8,13 +9,27 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.time import as_utc, occurred_at, utcnow
 from app.core.validators import is_business_name
-from app.models import InventoryMovement, PriceHistory, Product, Transaction, TransactionItem
-from app.schemas.business import MovementOut, PriceOut, ProductIn, ProductOut, StockAdjustIn
+from app.models import InventoryMovement, PriceHistory, Product, StockCount, Transaction, TransactionItem, User
+from app.models.common import new_id
+from app.schemas.business import (
+    LedgerRowOut,
+    MovementOut,
+    PriceOut,
+    ProductIn,
+    ProductOut,
+    StockAdjustIn,
+    StockMoveIn,
+    StockSummaryOut,
+)
 from app.services.audit import audit
 from app.services.context import Ctx
 
 QTY = Decimal("0.001")
 DEAD_STOCK_DAYS = 21  # Same rule as the Flutter report calculator.
+SELLABLE, DAMAGED, QUARANTINED = "sellable", "damaged", "quarantined"
+# Ledger kind of a state move, by destination; None = the stock leaves the shop.
+MOVE_KIND = {DAMAGED: "damaged", QUARANTINED: "quarantined", SELLABLE: "restored", None: "written_off"}
+Levels = dict[str, Decimal]  # state -> quantity of one product
 
 
 def quantity(value: Decimal | float | int, error_id: str) -> Decimal:
@@ -39,16 +54,23 @@ def get_product(db: Session, ctx: Ctx, product_id: str, error_id: str = "ERR-INV
     return product
 
 
-def stock(db: Session, shop_id: str, product_id: str) -> Decimal:
+def stock(db: Session, shop_id: str, product_id: str, state: str = SELLABLE) -> Decimal:
     total = db.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity_change), 0))
-                      .where(InventoryMovement.shop_id == shop_id, InventoryMovement.product_id == product_id))
+                      .where(InventoryMovement.shop_id == shop_id, InventoryMovement.product_id == product_id,
+                             InventoryMovement.state == state))
     return Decimal(str(total or 0)).quantize(QTY)
 
 
-def stock_levels(db: Session, shop_id: str) -> dict[str, Decimal]:
-    rows = db.execute(select(InventoryMovement.product_id, func.sum(InventoryMovement.quantity_change))
-                      .where(InventoryMovement.shop_id == shop_id).group_by(InventoryMovement.product_id))
-    return {pid: Decimal(str(total)).quantize(QTY) for pid, total in rows}
+def stock_levels(db: Session, shop_id: str, product_id: str | None = None) -> dict[str, Levels]:
+    """Quantity per product and state."""
+    query = select(InventoryMovement.product_id, InventoryMovement.state, func.sum(InventoryMovement.quantity_change))
+    query = query.where(InventoryMovement.shop_id == shop_id)
+    if product_id:
+        query = query.where(InventoryMovement.product_id == product_id)
+    levels: dict[str, Levels] = {}
+    for pid, state, total in db.execute(query.group_by(InventoryMovement.product_id, InventoryMovement.state)):
+        levels.setdefault(pid, {})[state] = Decimal(str(total)).quantize(QTY)
+    return levels
 
 
 def last_sales(db: Session, shop_id: str) -> dict[str, datetime]:
@@ -71,38 +93,61 @@ def status_of(product: Product, on_hand: Decimal, last_sale: datetime | None, no
     return "normal"
 
 
-def product_out(product: Product, on_hand: Decimal, last_sale: datetime | None, now: datetime) -> ProductOut:
+def product_out(product: Product, levels: Levels, last_sale: datetime | None, now: datetime) -> ProductOut:
+    on_hand = levels.get(SELLABLE, Decimal(0))
     return ProductOut(id=product.id, name=product.name, category=product.category, unit=product.unit,
                       purchase_price_paisa=product.purchase_price_paisa,
                       selling_price_paisa=product.selling_price_paisa, minimum_stock=float(product.minimum_stock),
-                      stock=float(on_hand), status=status_of(product, on_hand, last_sale, now),
+                      stock=float(on_hand), damaged=float(levels.get(DAMAGED, 0)),
+                      quarantined=float(levels.get(QUARANTINED, 0)), status=status_of(product, on_hand, last_sale, now),
                       last_sold_at=last_sale, active=product.active, created_at=product.created_at)
 
 
-def list_products(db: Session, ctx: Ctx, q: str | None, include_inactive: bool,
-                  status: str | None = None) -> list[ProductOut]:
+# Sort key and whether it runs high to low. The name breaks ties, so pages never overlap.
+PRODUCT_SORT = {
+    "name": (lambda p: 0, False),
+    "stock_low": (lambda p: p.stock, False),
+    "stock_high": (lambda p: p.stock, True),
+    "value": (lambda p: p.stock * p.purchase_price_paisa, True),
+}
+
+
+def list_products(db: Session, ctx: Ctx, q: str | None, include_inactive: bool, status: str | None = None,
+                  category: str | None = None, held: bool = False, sort: str = "name", limit: int | None = None,
+                  offset: int = 0) -> list[ProductOut]:
     query = select(Product).where(Product.shop_id == ctx.shop_id)
     if q and q.strip():
         query = query.where(Product.name.ilike(f"%{q.strip()}%") | Product.category.ilike(f"%{q.strip()}%"))
+    if category:
+        query = query.where(Product.category == category)
     if not include_inactive:
         query = query.where(Product.active.is_(True))
     levels, sales, now = stock_levels(db, ctx.shop_id), last_sales(db, ctx.shop_id), utcnow()
-    result = [product_out(p, levels.get(p.id, Decimal(0)), sales.get(p.id), now)
-              for p in db.scalars(query.order_by(Product.name))]
-    return [p for p in result if status is None or p.status == status]
+    result = [product_out(p, levels.get(p.id, {}), sales.get(p.id), now)
+              for p in db.scalars(query.order_by(Product.name, Product.id))]
+    result = [p for p in result if (status is None or p.status == status) and (not held or p.damaged or p.quarantined)]
+    key, descending = PRODUCT_SORT[sort]
+    result.sort(key=key, reverse=descending)  # Stable, also in reverse: equal rows stay in name order.
+    return result[offset:None if limit is None else offset + limit]
 
 
 def one_product(db: Session, ctx: Ctx, product_id: str) -> ProductOut:
     product = get_product(db, ctx, product_id)
-    return product_out(product, stock(db, ctx.shop_id, product.id), last_sales(db, ctx.shop_id).get(product.id), utcnow())
+    levels = stock_levels(db, ctx.shop_id, product.id).get(product.id, {})
+    return product_out(product, levels, last_sales(db, ctx.shop_id).get(product.id), utcnow())
 
 
 def _add_movement(db: Session, ctx: Ctx, *, product_id: str, change: Decimal, kind: str, reason: str,
                   at: datetime, transaction_id: str | None = None, note: str = "",
-                  movement_id: str | None = None) -> InventoryMovement:
+                  movement_id: str | None = None, state: str = SELLABLE,
+                  reference: tuple[str, str] | None = None) -> InventoryMovement:
+    """The only writer of the ledger. The caller holds the product lock, so `before` cannot go stale."""
+    before = stock(db, ctx.shop_id, product_id, state)
     movement = InventoryMovement(shop_id=ctx.shop_id, product_id=product_id, transaction_id=transaction_id,
                                  quantity_change=change, kind=kind, reason=reason, note=note, occurred_at=at,
-                                 created_by=ctx.user_id)
+                                 created_by=ctx.user_id, state=state, before_quantity=before,
+                                 after_quantity=before + change, reference_type=reference[0] if reference else None,
+                                 reference_id=reference[1] if reference else None)
     if movement_id:
         movement.id = movement_id
     db.add(movement)
@@ -198,14 +243,105 @@ def adjust_stock(db: Session, ctx: Ctx, data: StockAdjustIn) -> tuple[InventoryM
     return movement, False
 
 
+def move_stock(db: Session, ctx: Ctx, data: StockMoveIn) -> bool:
+    """Move stock between states, or out of the shop (to_state None = written off). One row out and one row in under
+    one reference, so nothing appears or disappears unexplained. Returns True for a replay of the same id."""
+    reason, note = data.reason.strip()[:255], data.note.strip()[:500]
+    if not reason:
+        raise AppError("ERR-INV-014")
+    if data.from_state == data.to_state:
+        raise AppError("ERR-INV-021")
+    amount = quantity(data.quantity, "ERR-INV-013")
+    if amount <= 0:
+        raise AppError("ERR-INV-013")
+    product = get_product(db, ctx, data.product_id, lock=True)
+    # Checked under the lock, so a retry that overlaps the first request cannot move the stock twice.
+    previous = db.get(InventoryMovement, data.id) if data.id else None
+    if previous is not None:
+        if previous.shop_id != ctx.shop_id:
+            raise AppError("ERR-SEC-004", 403)
+        if (previous.product_id, previous.state, previous.quantity_change, previous.kind) != (
+                product.id, data.from_state, -amount, MOVE_KIND[data.to_state]):
+            raise AppError("ERR-INV-029", 409)
+        return True
+    if stock(db, ctx.shop_id, product.id, data.from_state) < amount:
+        raise AppError("ERR-INV-020", 409)
+    move_id, now = data.id or new_id(), utcnow()
+    common = dict(product_id=product.id, kind=MOVE_KIND[data.to_state], reason=reason, note=note, at=now,
+                  reference=("state_move", move_id))
+    _add_movement(db, ctx, change=-amount, state=data.from_state, movement_id=move_id, **common)
+    if data.to_state is not None:
+        _add_movement(db, ctx, change=amount, state=data.to_state, **common)
+    audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="move_stock", entity_type="product",
+          entity_id=product.id, quantity=str(amount), from_state=data.from_state,
+          to_state=data.to_state or "written_off", reason=reason)
+    return False
+
+
+def _movement_fields(m: InventoryMovement) -> dict:
+    def number(value: Decimal | None) -> float | None:
+        return None if value is None else float(value)
+
+    return dict(id=m.id, product_id=m.product_id, transaction_id=m.transaction_id,
+                quantity_change=float(m.quantity_change), kind=m.kind, reason=m.reason, note=m.note,
+                occurred_at=m.occurred_at, state=m.state, before_quantity=number(m.before_quantity),
+                after_quantity=number(m.after_quantity), reference_type=m.reference_type, reference_id=m.reference_id)
+
+
+def movement_out(m: InventoryMovement) -> MovementOut:
+    return MovementOut(**_movement_fields(m))
+
+
+def stock_ledger(db: Session, ctx: Ctx, *, product_id: str | None = None, category: str | None = None,
+                 state: str | None = None, kind: str | None = None, transaction_id: str | None = None,
+                 q: str | None = None, start: datetime | None = None, end: datetime | None = None, limit: int = 50,
+                 offset: int = 0) -> list[LedgerRowOut]:
+    """Shop-wide movement history, newest first, with the product and the person who recorded each row."""
+    query = (select(InventoryMovement, Product, User.full_name)
+             .join(Product, Product.id == InventoryMovement.product_id)
+             .join(User, User.id == InventoryMovement.created_by)
+             .where(InventoryMovement.shop_id == ctx.shop_id))
+    for column, value in ((InventoryMovement.product_id, product_id), (Product.category, category),
+                          (InventoryMovement.state, state), (InventoryMovement.kind, kind),
+                          (InventoryMovement.transaction_id, transaction_id)):
+        if value:
+            query = query.where(column == value)
+    if q and q.strip():
+        query = query.where(Product.name.ilike(f"%{q.strip()}%") | Product.category.ilike(f"%{q.strip()}%"))
+    if start:
+        query = query.where(InventoryMovement.occurred_at >= as_utc(start))
+    if end:
+        query = query.where(InventoryMovement.occurred_at < as_utc(end))
+    rows = db.execute(query.order_by(InventoryMovement.occurred_at.desc(), InventoryMovement.created_at.desc(),
+                                     InventoryMovement.id).limit(limit).offset(offset))
+    return [LedgerRowOut(**_movement_fields(m), product_name=p.name, unit=p.unit, performed_by=name)
+            for m, p, name in rows]
+
+
+def summary(db: Session, ctx: Ctx) -> StockSummaryOut:
+    """Products are counted, not units: adding kilograms to pieces would mean nothing. Values are at purchase price."""
+    everything = list_products(db, ctx, None, True)
+    active = [p for p in everything if p.active]
+
+    def value(field: str) -> int:
+        return int(sum(round(getattr(p, field) * p.purchase_price_paisa) for p in everything))
+
+    open_count = db.scalar(select(StockCount.id).where(StockCount.shop_id == ctx.shop_id,
+                                                       StockCount.status.in_(("counting", "submitted"))))
+    return StockSummaryOut(
+        products=len(active), low=sum(p.status == "low" for p in active),
+        out_of_stock=sum(p.status == "out_of_stock" for p in active),
+        damaged=sum(p.damaged > 0 for p in everything), quarantined=sum(p.quarantined > 0 for p in everything),
+        sellable_value_paisa=value("stock"), damaged_value_paisa=value("damaged"),
+        quarantined_value_paisa=value("quarantined"), open_count_id=open_count)
+
+
 def movements(db: Session, ctx: Ctx, product_id: str) -> list[MovementOut]:
     get_product(db, ctx, product_id)
     rows = db.scalars(select(InventoryMovement).where(InventoryMovement.shop_id == ctx.shop_id,
                                                       InventoryMovement.product_id == product_id)
                       .order_by(InventoryMovement.occurred_at.desc(), InventoryMovement.created_at.desc()))
-    return [MovementOut(id=m.id, product_id=m.product_id, transaction_id=m.transaction_id,
-                        quantity_change=float(m.quantity_change), kind=m.kind, reason=m.reason, note=m.note,
-                        occurred_at=m.occurred_at) for m in rows]
+    return [movement_out(m) for m in rows]
 
 
 def price_history(db: Session, ctx: Ctx, product_id: str) -> list[PriceOut]:

@@ -1,7 +1,8 @@
 """Download half of offline sync (AR-GAP-06): the shop's current records for a device to cache.
 
 Balances and stock stay derived: entries before the window are folded into one opening row per party or
-product, so a device sums the same ledger and movements the server does. Read access is open to every
+product, so a device sums the same ledger and movements the server does. Devices sum every movement they get, so only
+sellable rows are sent: damaged and quarantined stock must not look sellable offline. Read access is open to every
 active member (sales need the customer and product lists); writes stay permission-gated."""
 from datetime import timedelta
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time import as_utc, utcnow
 from app.models import Customer, InventoryMovement, LedgerEntry, Payment, Product, Supplier, Transaction
+from app.services import inventory
 
 
 def _iso(value) -> str:
@@ -33,7 +35,8 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
         {"product_id": product_id, "quantity": float(total)}
         for product_id, total in db.execute(
             select(InventoryMovement.product_id, func.sum(InventoryMovement.quantity_change))
-            .where(InventoryMovement.shop_id == shop_id, InventoryMovement.occurred_at < since)
+            .where(InventoryMovement.shop_id == shop_id, InventoryMovement.occurred_at < since,
+                   InventoryMovement.state == inventory.SELLABLE)
             .group_by(InventoryMovement.product_id))
         if total
     ]
@@ -59,7 +62,8 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                                  "quantity_change": float(m.quantity_change), "reason": m.reason, "note": m.note,
                                  "occurred_at": _iso(m.occurred_at)}
                                 for m in db.scalars(in_shop(InventoryMovement)
-                                                    .where(InventoryMovement.occurred_at >= since))],
+                                                    .where(InventoryMovement.occurred_at >= since,
+                                                           InventoryMovement.state == inventory.SELLABLE))],
         "transactions": [{"id": t.id, "kind": t.kind, "party_id": t.customer_id or t.supplier_id,
                           "party_name": t.party_name, "total_paisa": t.total_paisa, "paid_paisa": t.paid_paisa,
                           "due_paisa": t.due_paisa, "occurred_at": _iso(t.occurred_at), "note": t.note,

@@ -7,13 +7,13 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
 from app.core.errors import AppError
 from app.core.time import as_utc, utcnow
-from app.models import Customer, Payment, PriceHistory, Product, Supplier, Transaction
+from app.models import Customer, InventoryMovement, Payment, PriceHistory, Product, Supplier, Transaction
 from app.services import inventory, ledger
 from app.services.context import Ctx
 
@@ -175,6 +175,24 @@ def report(db: Session, ctx: Ctx, report_type: str, start: date, end: date) -> d
                  "minimum_stock": p.minimum_stock, "status": p.status,
                  "stock_value_paisa": int(round(p.stock * p.purchase_price_paisa))}
                 for p in inventory.list_products(db, ctx, None, False)]
+    elif report_type == "stock_movements":
+        change = InventoryMovement.quantity_change
+        rows = [{"product_id": pid, "name": name, "unit": unit, "kind": kind, "state": state, "count": count,
+                 "quantity_in": float(gained), "quantity_out": float(lost)}
+                for pid, name, unit, kind, state, count, gained, lost in db.execute(
+                    select(Product.id, Product.name, Product.unit, InventoryMovement.kind, InventoryMovement.state,
+                           func.count(), func.sum(case((change > 0, change), else_=0)),
+                           func.sum(case((change < 0, -change), else_=0)))
+                    .join(Product, Product.id == InventoryMovement.product_id)
+                    .where(InventoryMovement.shop_id == ctx.shop_id, InventoryMovement.occurred_at >= begin,
+                           InventoryMovement.occurred_at < finish)
+                    .group_by(Product.id, Product.name, Product.unit, InventoryMovement.kind, InventoryMovement.state)
+                    .order_by(Product.name, InventoryMovement.kind, InventoryMovement.state))]
+    elif report_type == "held_stock":  # Damaged and quarantined stock now; the period does not apply.
+        rows = [{"product_id": p.id, "name": p.name, "unit": p.unit, "damaged": p.damaged,
+                 "quarantined": p.quarantined,
+                 "held_value_paisa": int(round((p.damaged + p.quarantined) * p.purchase_price_paisa))}
+                for p in inventory.list_products(db, ctx, None, True) if p.damaged or p.quarantined]
     elif report_type == "customer_dues":
         dues = ledger.balances(db, ctx.shop_id, "customer")
         names = {c.id: c.name for c in db.scalars(select(Customer).where(Customer.shop_id == ctx.shop_id))}

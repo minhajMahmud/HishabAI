@@ -4,6 +4,7 @@ import '../../features/transactions/data/datasources/voice_transaction_data_sour
 import '../../features/ai_insights/data/datasources/insight_data_source.dart';
 import '../../features/authentication/presentation/providers/auth_controller.dart';
 import '../../features/finance/data/datasources/cash_flow_forecast_data_source.dart';
+import '../../features/inventory/data/datasources/stock_data_source.dart';
 import '../../features/invoices/data/datasources/invoice_ocr_data_source.dart';
 import '../../features/admin/data/admin_repository.dart';
 import '../../features/admin/presentation/admin_shell.dart';
@@ -40,6 +41,7 @@ class AppRouter {
     this.voiceDataSource = const DemoVoiceTransactionDataSource(),
     this.cashFlowDataSource = const DemoCashFlowForecastDataSource(),
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
+    this.stockDataSource,
     this.syncNow,
     this.customerPortal = const UnavailableCustomerPortalRepository(),
     this.adminRepository = const UnavailableAdminRepository(),
@@ -54,6 +56,9 @@ class AppRouter {
   final VoiceTransactionDataSource voiceDataSource;
   final CashFlowForecastDataSource cashFlowDataSource;
   final InvoiceOcrDataSource invoiceOcrDataSource;
+
+  /// Server-only stock features; null when no backend is configured.
+  final StockDataSource? stockDataSource;
   final Future<String?> Function(String shopId)? syncNow;
 
   final CustomerPortalRepository customerPortal;
@@ -166,6 +171,7 @@ class AppRouter {
         voiceDataSource: voiceDataSource,
         cashFlowDataSource: cashFlowDataSource,
         invoiceOcrDataSource: invoiceOcrDataSource,
+        stockDataSource: stockDataSource,
         syncNow: syncNow,
         role: role,
         userName: user.fullName,

@@ -19,6 +19,7 @@ import 'features/transactions/data/datasources/voice_transaction_data_source.dar
 import 'features/invoices/data/datasources/invoice_ocr_data_source.dart';
 import 'features/authentication/presentation/providers/auth_controller.dart';
 import 'features/finance/data/datasources/api_cash_flow_forecast_data_source.dart';
+import 'features/inventory/data/datasources/stock_data_source.dart';
 import 'features/invoices/data/datasources/api_invoice_ocr_data_source.dart';
 import 'features/shop_profile/data/repositories/api_shop_repository.dart';
 import 'features/shop_profile/data/repositories/mock_shop_repository.dart';
@@ -101,6 +102,7 @@ class _HishabAppState extends State<HishabApp> {
     invoiceOcrDataSource: _api == null
         ? const DemoInvoiceOcrDataSource()
         : ApiInvoiceOcrDataSource(_api),
+    stockDataSource: _api == null ? null : ApiStockDataSource(_api),
     syncNow: _sync?.syncNow,
     customerPortal:
         widget.customerPortalRepository ??

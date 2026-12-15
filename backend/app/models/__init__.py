@@ -5,6 +5,8 @@ from app.models.business import (
     Payment,
     PriceHistory,
     Product,
+    StockCount,
+    StockCountLine,
     Supplier,
     Transaction,
     TransactionItem,
@@ -15,6 +17,7 @@ from app.models.user import PasswordReset, PhoneVerification, User, UserSession
 
 __all__ = [
     "AIProcessingRecord", "AuditLog", "Customer", "InventoryMovement", "InvoiceRecord", "LedgerEntry",
-    "Notification", "PasswordReset", "PhoneVerification", "Payment", "PriceHistory", "Product", "Shop", "ShopMember", "Supplier",
+    "Notification", "PasswordReset", "PhoneVerification", "Payment", "PriceHistory", "Product", "Shop", "ShopMember",
+    "StockCount", "StockCountLine", "Supplier",
     "SyncOperation", "Transaction", "TransactionItem", "User", "UserSession",
 ]

@@ -9,7 +9,7 @@ from app.services import reports
 router = APIRouter(tags=["reports"])
 Period = Literal["daily", "weekly", "monthly", "custom"]
 ReportType = Literal["sales", "expenses", "purchases", "inventory", "customer_dues", "supplier_outstanding",
-                     "analytics"]
+                     "analytics", "stock_movements", "held_stock"]
 # Report screens need `reports`; the finance summary and P&L need `finance` (owner holds both).
 CanReports = staff_with("reports")
 CanFinance = staff_with("finance")

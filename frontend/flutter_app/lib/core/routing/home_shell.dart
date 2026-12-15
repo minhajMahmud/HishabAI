@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
 import '../../features/customers/presentation/screens/customer_details_screen.dart';
@@ -13,6 +14,7 @@ import '../../features/ai_insights/presentation/screens/insights_screen.dart';
 import '../../features/finance/data/datasources/cash_flow_forecast_data_source.dart';
 import '../../features/invoices/data/datasources/invoice_ocr_data_source.dart';
 import '../../features/invoices/presentation/screens/invoice_capture_screen.dart';
+import '../../features/inventory/data/datasources/stock_data_source.dart';
 import '../../features/inventory/presentation/screens/inventory_dashboard_screen.dart';
 import '../../features/inventory/presentation/screens/product_details_screen.dart';
 import '../../features/notifications/presentation/screens/notification_list_screen.dart';
@@ -54,6 +56,7 @@ class HomeShell extends StatefulWidget {
     this.voiceDataSource = const DemoVoiceTransactionDataSource(),
     this.cashFlowDataSource = const DemoCashFlowForecastDataSource(),
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
+    this.stockDataSource,
     this.syncNow,
     this.role = AppRole.shopOwner,
     this.userName = '',
@@ -70,6 +73,9 @@ class HomeShell extends StatefulWidget {
   final VoiceTransactionDataSource voiceDataSource;
   final CashFlowForecastDataSource cashFlowDataSource;
   final InvoiceOcrDataSource invoiceOcrDataSource;
+
+  /// Damaged stock, stock history and stock counts; null (hidden) when no backend is configured.
+  final StockDataSource? stockDataSource;
 
   /// Uploads pending offline records; null when no backend is configured.
   final Future<String?> Function(String shopId)? syncNow;
@@ -110,9 +116,21 @@ class _HomeShellState extends State<HomeShell> {
     final error = await sync(widget.shopId);
     if (mounted) {
       setState(() => _syncError = error);
-      await widget.operations.load(widget.shopId);
+      // Not load(): it skips a shop that is already open, which would leave the old figures on screen.
+      try {
+        await widget.operations.refresh();
+      } on DatabaseException {
+        // Shown through operations.error.
+      }
     }
     return error;
+  }
+
+  /// The server-backed stock screens, for people who may manage stock.
+  StockAccess? get _stock {
+    final source = widget.stockDataSource;
+    if (source == null || !_can(ShopPermission.inventory)) return null;
+    return StockAccess(source: source, isOwner: _isOwner, sync: _syncAndReload);
   }
 
   @override
@@ -185,6 +203,7 @@ class _HomeShellState extends State<HomeShell> {
           TransactionListScreen(
             operations: widget.operations,
             ownerActions: _isOwner,
+            stock: _stock,
           ),
         ),
         onSuppliers: () =>
@@ -201,8 +220,10 @@ class _HomeShellState extends State<HomeShell> {
           context,
           InsightsScreen(dataSource: widget.insightDataSource),
         ),
-        onReports: () =>
-            _push(context, ReportsScreen(operations: widget.operations)),
+        onReports: () => _push(
+          context,
+          ReportsScreen(operations: widget.operations, stock: _stock),
+        ),
         onSync: () => _push(
           context,
           SyncStatusScreen(
@@ -221,6 +242,7 @@ class _HomeShellState extends State<HomeShell> {
         shopName: widget.shopName,
         workerName: widget.userName,
         operations: widget.operations,
+        stock: _stock,
         onTransactions: () => _selectSection(AppSection.transactions),
         onRefresh: () async {
           await _syncAndReload();
@@ -264,6 +286,7 @@ class _HomeShellState extends State<HomeShell> {
       AppSection.transactions => TransactionListScreen(
         operations: widget.operations,
         ownerActions: _isOwner,
+        stock: _stock,
       ),
       AppSection.voice => VoiceTransactionScreen(
         operations: widget.operations,
@@ -287,6 +310,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       AppSection.inventory => InventoryDashboardScreen(
         operations: widget.operations,
+        stock: _stock,
         onScanInvoice:
             RoleNavigation.canOpen(
               widget.role,
@@ -396,6 +420,7 @@ class _HomeShellState extends State<HomeShell> {
         TransactionListScreen(
           operations: widget.operations,
           ownerActions: _isOwner,
+          stock: _stock,
         ),
       ),
     ),
@@ -407,7 +432,7 @@ class _HomeShellState extends State<HomeShell> {
       title: s.inventory,
       onTap: () => _push(
         context,
-        InventoryDashboardScreen(operations: widget.operations),
+        InventoryDashboardScreen(operations: widget.operations, stock: _stock),
       ),
     ),
     MenuEntry.suppliers => _MoreRow(
@@ -427,7 +452,10 @@ class _HomeShellState extends State<HomeShell> {
     ),
     MenuEntry.reports => _MoreRow(
       title: s.reports,
-      onTap: () => _push(context, ReportsScreen(operations: widget.operations)),
+      onTap: () => _push(
+        context,
+        ReportsScreen(operations: widget.operations, stock: _stock),
+      ),
     ),
     MenuEntry.insights => _MoreRow(
       title: s.insights,
@@ -536,7 +564,11 @@ class _HomeShellState extends State<HomeShell> {
         if (product != null) {
           _push(
             context,
-            ProductDetailsScreen(product: product, operations: operations),
+            ProductDetailsScreen(
+              product: product,
+              operations: operations,
+              stock: _stock,
+            ),
           );
         }
       case MerchantNotificationType.customerDue:

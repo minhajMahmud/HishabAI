@@ -9,7 +9,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import admin, ai, auth, customer_portal, customers, products, reports, shops, transactions
+from app.api import admin, ai, auth, customer_portal, customers, products, reports, shops, stock_counts, transactions
 from app.config.settings import get_settings
 from app.core.errors import install_error_handlers
 from app.middleware.security import SecurityHeadersMiddleware
@@ -28,6 +28,7 @@ def create_app() -> FastAPI:
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                            allow_headers=["Authorization", "Content-Type"])
     for router in (auth.router, shops.router, customers.customers, customers.suppliers, products.router,
+                   stock_counts.router,
                    transactions.router, transactions.payments_router, reports.router, ai.router,
                    customer_portal.router, admin.router):
         app.include_router(router, prefix="/api/v1")

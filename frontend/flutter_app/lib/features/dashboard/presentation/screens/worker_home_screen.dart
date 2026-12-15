@@ -8,6 +8,7 @@ import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/widgets/transaction_list_item.dart';
 import '../../../customers/presentation/screens/add_customer_screen.dart';
+import '../../../inventory/data/datasources/stock_data_source.dart';
 import '../../../inventory/presentation/screens/add_product_screen.dart';
 import '../../../payments/presentation/screens/record_payment_screen.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
@@ -31,6 +32,7 @@ class WorkerHomeScreen extends StatelessWidget {
     this.onNotifications,
     this.onVoice,
     this.onScanInvoice,
+    this.stock,
   });
 
   final String shopName;
@@ -49,6 +51,9 @@ class WorkerHomeScreen extends StatelessWidget {
   final VoidCallback? onNotifications;
   final VoidCallback? onVoice;
   final VoidCallback? onScanInvoice;
+
+  /// Null without a backend or the permission to manage stock.
+  final StockAccess? stock;
 
   @override
   Widget build(BuildContext context) {
@@ -314,6 +319,7 @@ class WorkerHomeScreen extends StatelessWidget {
                             TransactionDetailsScreen(
                               transaction: t,
                               operations: operations,
+                              stock: stock,
                             ),
                           ),
                         ),

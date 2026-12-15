@@ -69,6 +69,8 @@ class ProductOut(BaseModel):
     selling_price_paisa: int
     minimum_stock: float
     stock: float
+    damaged: float = 0
+    quarantined: float = 0
     status: Literal["out_of_stock", "low", "dead", "normal"]
     last_sold_at: datetime | None
     active: bool
@@ -95,6 +97,94 @@ class MovementOut(BaseModel):
     reason: str
     note: str
     occurred_at: datetime
+    state: str = "sellable"
+    before_quantity: float | None = None  # null on rows recorded before migration 0007
+    after_quantity: float | None = None
+    reference_type: str | None = None
+    reference_id: str | None = None
+
+
+class LedgerRowOut(MovementOut):
+    product_name: str
+    unit: str
+    performed_by: str
+
+
+StockState = Literal["sellable", "damaged", "quarantined"]
+
+
+class StockMoveIn(BaseModel):
+    id: str | None = ClientId
+    product_id: str
+    from_state: StockState
+    to_state: StockState | None  # null = written off
+    quantity: Decimal
+    reason: str
+    note: str = ""
+
+
+class StockSummaryOut(BaseModel):
+    products: int
+    low: int
+    out_of_stock: int
+    damaged: int
+    quarantined: int
+    sellable_value_paisa: int
+    damaged_value_paisa: int
+    quarantined_value_paisa: int
+    open_count_id: str | None
+
+
+class StockCountIn(BaseModel):
+    id: str | None = ClientId
+    # Both empty = every active product.
+    product_ids: list[str] = []
+    category: str | None = None
+    note: str = ""
+
+
+class CountedIn(BaseModel):
+    product_id: str
+    counted_quantity: Decimal
+
+
+class CountLinesIn(BaseModel):
+    lines: list[CountedIn] = Field(min_length=1, max_length=500)
+
+
+class CountDecisionIn(BaseModel):
+    note: str = ""
+
+
+class StockCountLineOut(BaseModel):
+    product_id: str
+    product_name: str
+    unit: str
+    system_quantity: float
+    expected_quantity: float | None
+    counted_quantity: float | None
+    variance: float | None
+    counted_by: str | None
+    counted_at: datetime | None
+
+
+class StockCountOut(BaseModel):
+    id: str
+    status: Literal["counting", "submitted", "approved", "rejected"]
+    note: str
+    created_by: str
+    created_at: datetime
+    submitted_at: datetime | None
+    decided_by: str | None
+    decided_at: datetime | None
+    decision_note: str
+    products: int
+    counted: int
+    differences: int
+
+
+class StockCountDetailOut(StockCountOut):
+    lines: list[StockCountLineOut]
 
 
 class PriceOut(BaseModel):

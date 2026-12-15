@@ -10,6 +10,7 @@ import '../../../../core/widgets/motion.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
+import '../../../inventory/data/datasources/stock_data_source.dart';
 import '../providers/merchant_operations_controller.dart';
 import 'manual_transaction_screen.dart';
 import 'transaction_details_screen.dart';
@@ -21,12 +22,16 @@ class TransactionListScreen extends StatefulWidget {
     super.key,
     required this.operations,
     this.ownerActions = false,
+    this.stock,
   });
 
   final MerchantOperationsController operations;
 
   /// Owner-only actions (cancel / adjust due). Off for merchants: the server rejects them (ERR-SEC-002).
   final bool ownerActions;
+
+  /// Passed to the details screen, which shows the stock before and after.
+  final StockAccess? stock;
 
   @override
   State<TransactionListScreen> createState() => _TransactionListScreenState();
@@ -152,6 +157,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                           transaction: transaction,
                           operations: widget.operations,
                           ownerActions: widget.ownerActions,
+                          stock: widget.stock,
                         ),
                       ),
                     ),
