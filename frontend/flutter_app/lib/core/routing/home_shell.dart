@@ -97,7 +97,30 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     widget.operations.load(widget.shopId);
+    widget.operations.addListener(_uploadNewEntries);
     _syncAndReload();
+  }
+
+  @override
+  void dispose() {
+    widget.operations.removeListener(_uploadNewEntries);
+    super.dispose();
+  }
+
+  bool _syncing = false;
+
+  /// Queued operations already tried once, so an offline device does not retry in a loop.
+  final _tried = <String>{};
+
+  /// Uploads each new local entry right after it is saved. Entries that could not be sent stay queued and
+  /// go with the next entry, the next sign-in or a manual sync.
+  void _uploadNewEntries() {
+    if (_syncing || widget.operations.isLoading) return;
+    if (widget.operations.syncQueue.any(
+      (item) => item.status == 'PENDING' && !_tried.contains(item.id),
+    )) {
+      _syncAndReload();
+    }
   }
 
   /// Last sync result: null when the server accepted everything; drives the worker's offline banner.
@@ -107,10 +130,17 @@ class _HomeShellState extends State<HomeShell> {
   Future<String?> _syncAndReload() async {
     final sync = widget.syncNow;
     if (sync == null) return null;
-    final error = await sync(widget.shopId);
+    _syncing = true;
+    _tried.addAll(widget.operations.syncQueue.map((item) => item.id));
+    final String? error;
+    try {
+      error = await sync(widget.shopId);
+    } finally {
+      _syncing = false;
+    }
     if (mounted) {
       setState(() => _syncError = error);
-      await widget.operations.load(widget.shopId);
+      await widget.operations.refresh();
     }
     return error;
   }
@@ -222,6 +252,8 @@ class _HomeShellState extends State<HomeShell> {
         workerName: widget.userName,
         operations: widget.operations,
         onTransactions: () => _selectSection(AppSection.transactions),
+        onCustomers: () => _selectSection(AppSection.khata),
+        onInventory: () => _selectSection(AppSection.inventory),
         onRefresh: () async {
           await _syncAndReload();
         },

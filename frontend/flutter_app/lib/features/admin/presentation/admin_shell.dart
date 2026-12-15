@@ -37,6 +37,15 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int _index = 0;
 
+  /// Filters for the list opened from an overview figure; the navigation opens lists unfiltered.
+  AdminQuery _filter = const AdminQuery();
+
+  void _open(int index, [AdminQuery filter = const AdminQuery()]) =>
+      setState(() {
+        _index = index;
+        _filter = filter;
+      });
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -54,7 +63,7 @@ class _AdminShellState extends State<AdminShell> {
     ];
     return AdaptiveNavigationScaffold(
       selectedIndex: _index,
-      onSelected: (i) => setState(() => _index = i),
+      onSelected: _open,
       brandIcon: Icons.admin_panel_settings_outlined,
       brandLabel: '${s.appTitle} · ${s.adminPortal}',
       destinations: [
@@ -66,9 +75,13 @@ class _AdminShellState extends State<AdminShell> {
         child: Scaffold(
           appBar: AppBar(title: Text(sections[_index].$3), actions: [logout]),
           body: switch (_index) {
-            0 => _Overview(repository: widget.repository),
-            1 => _Users(repository: widget.repository),
-            2 => _Shops(repository: widget.repository),
+            0 => _Overview(
+              repository: widget.repository,
+              onUsers: (filter) => _open(1, filter),
+              onShops: (filter) => _open(2, filter),
+            ),
+            1 => _Users(repository: widget.repository, initial: _filter),
+            2 => _Shops(repository: widget.repository, initial: _filter),
             3 => _Audit(repository: widget.repository),
             _ => _System(repository: widget.repository),
           },
@@ -119,9 +132,15 @@ class _LoaderState<T> extends State<_Loader<T>> {
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({required this.repository});
+  const _Overview({
+    required this.repository,
+    required this.onUsers,
+    required this.onShops,
+  });
 
   final AdminRepository repository;
+  final ValueChanged<AdminQuery> onUsers;
+  final ValueChanged<AdminQuery> onShops;
 
   @override
   Widget build(BuildContext context) {
@@ -129,16 +148,68 @@ class _Overview extends StatelessWidget {
     return _Loader<AdminSummary>(
       load: repository.summary,
       builder: (context, d, reload) {
+        void users([AdminQuery q = const AdminQuery()]) => onUsers(q);
+        void shops([AdminQuery q = const AdminQuery()]) => onShops(q);
+        final now = DateTime.now();
         final cards = [
-          (s.totalUsers, d.usersTotal, Icons.people_outline),
-          (s.activeUsers, d.usersActive, Icons.verified_user_outlined),
-          (s.suspendedUsers, d.usersInactive, Icons.block_outlined),
-          (s.shopOwners, d.owners, Icons.storefront_outlined),
-          (s.workers, d.workers, Icons.badge_outlined),
-          (s.customersLabel, d.customers, Icons.person_outline),
-          (s.totalShops, d.shopsTotal, Icons.store_mall_directory_outlined),
-          (s.suspendedShops, d.shopsSuspended, Icons.storefront),
-          (s.newMerchants30d, d.newOwners30d, Icons.fiber_new_outlined),
+          (s.totalUsers, d.usersTotal, Icons.people_outline, users),
+          (
+            s.activeUsers,
+            d.usersActive,
+            Icons.verified_user_outlined,
+            () => users(const AdminQuery(active: true)),
+          ),
+          (
+            s.suspendedUsers,
+            d.usersInactive,
+            Icons.block_outlined,
+            () => users(const AdminQuery(active: false)),
+          ),
+          (
+            s.shopOwners,
+            d.owners,
+            Icons.storefront_outlined,
+            () => users(const AdminQuery(kind: 'owner')),
+          ),
+          (
+            s.workers,
+            d.workers,
+            Icons.badge_outlined,
+            () => users(const AdminQuery(kind: 'worker')),
+          ),
+          (
+            s.customersLabel,
+            d.customers,
+            Icons.person_outline,
+            () => users(const AdminQuery(kind: 'customer')),
+          ),
+          (
+            s.totalShops,
+            d.shopsTotal,
+            Icons.store_mall_directory_outlined,
+            shops,
+          ),
+          (
+            s.suspendedShops,
+            d.shopsSuspended,
+            Icons.storefront,
+            () => shops(const AdminQuery(active: false)),
+          ),
+          (
+            s.newMerchants30d,
+            d.newOwners30d,
+            Icons.fiber_new_outlined,
+            () => users(
+              AdminQuery(
+                kind: 'owner',
+                // The server filters by UTC day.
+                from: DateUtils.dateOnly(
+                  now.toUtc().subtract(const Duration(days: 30)),
+                ),
+                to: DateUtils.dateOnly(now),
+              ),
+            ),
+          ),
         ];
         return RefreshIndicator(
           onRefresh: () async => reload(),
@@ -156,13 +227,15 @@ class _Overview extends StatelessWidget {
                     crossAxisSpacing: AppSpacing.s,
                   ),
                   children: [
-                    for (final (i, (label, value, icon)) in cards.indexed)
+                    for (final (i, (label, value, icon, onTap))
+                        in cards.indexed)
                       FadeSlideIn(
                         index: i,
                         child: StatCard(
                           label: label,
                           value: '$value',
                           icon: icon,
+                          onTap: onTap,
                         ),
                       ),
                   ],
@@ -188,9 +261,8 @@ class _Overview extends StatelessWidget {
                 const SizedBox(height: AppSpacing.m),
                 Text(
                   s.adminNoFinanceNote,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -291,6 +363,7 @@ class _SearchList<T> extends StatefulWidget {
     required this.hint,
     required this.load,
     required this.itemBuilder,
+    required this.initial,
     this.filters = const [],
   });
 
@@ -298,6 +371,9 @@ class _SearchList<T> extends StatefulWidget {
   final Future<List<T>> Function(AdminQuery query) load;
   final Widget Function(BuildContext context, T item, VoidCallback reload)
   itemBuilder;
+
+  /// Filters selected when the list opens.
+  final AdminQuery initial;
 
   /// (value, label) for AdminQuery.kind; the first chip clears it.
   final List<(String?, String)> filters;
@@ -308,9 +384,12 @@ class _SearchList<T> extends StatefulWidget {
 
 class _SearchListState<T> extends State<_SearchList<T>> {
   final _text = TextEditingController();
-  String? _kind;
-  bool? _active;
-  DateTimeRange? _range;
+  late String? _kind = widget.initial.kind;
+  late bool? _active = widget.initial.active;
+  late DateTimeRange? _range = switch (widget.initial) {
+    AdminQuery(:final from?, :final to?) => DateTimeRange(start: from, end: to),
+    _ => null,
+  };
   int _offset = 0;
   int _generation = 0;
 
@@ -513,9 +592,10 @@ class _Pager extends StatelessWidget {
 }
 
 class _Users extends StatelessWidget {
-  const _Users({required this.repository});
+  const _Users({required this.repository, required this.initial});
 
   final AdminRepository repository;
+  final AdminQuery initial;
 
   @override
   Widget build(BuildContext context) {
@@ -523,6 +603,7 @@ class _Users extends StatelessWidget {
     return _SearchList<AdminUser>(
       hint: s.searchUsers,
       load: repository.users,
+      initial: initial,
       filters: [
         (null, s.allRoles),
         for (final role in const ['owner', 'worker', 'customer', 'admin'])
@@ -611,9 +692,10 @@ class _Users extends StatelessWidget {
 }
 
 class _Shops extends StatelessWidget {
-  const _Shops({required this.repository});
+  const _Shops({required this.repository, required this.initial});
 
   final AdminRepository repository;
+  final AdminQuery initial;
 
   @override
   Widget build(BuildContext context) {
@@ -621,6 +703,7 @@ class _Shops extends StatelessWidget {
     return _SearchList<AdminShop>(
       hint: s.searchShops,
       load: repository.shops,
+      initial: initial,
       filters: [
         (null, s.allRoles),
         for (final type in Shop.businessTypes)
@@ -770,9 +853,8 @@ class _System extends StatelessWidget {
             children: [
               Text(
                 s.checkedAt(formatDateTime(h.checkedAt)),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: AppSpacing.s),
               for (final service in h.services)
@@ -800,9 +882,8 @@ class _System extends StatelessWidget {
               const SizedBox(height: AppSpacing.m),
               Text(
                 s.healthNote,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -828,9 +909,8 @@ class _Fact extends StatelessWidget {
           width: 120,
           child: Text(
             label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: AppColors.textMuted),
           ),
         ),
         Expanded(child: Text(value)),
