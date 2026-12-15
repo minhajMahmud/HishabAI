@@ -14,6 +14,7 @@ import '../../../shop_profile/domain/entities/shop_member.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/manual_transaction_screen.dart';
 import '../../../transactions/presentation/screens/transaction_details_screen.dart';
+import '../../../transactions/presentation/screens/transaction_list_screen.dart';
 
 /// Shop Worker home (srs_amendment_roles.md AR-WORK-06): shortcuts for the operations the owner allowed,
 /// connection and sync state, and recent entries. Money summaries need `reports`; stock alerts need
@@ -28,6 +29,8 @@ class WorkerHomeScreen extends StatelessWidget {
     required this.onSyncStatus,
     this.workerName = '',
     this.syncError,
+    this.onCustomers,
+    this.onInventory,
     this.onNotifications,
     this.onVoice,
     this.onScanInvoice,
@@ -45,6 +48,9 @@ class WorkerHomeScreen extends StatelessWidget {
   /// Last sync error ID; null when the server accepted everything.
   final String? syncError;
 
+  final VoidCallback? onCustomers;
+  final VoidCallback? onInventory;
+
   /// Null when the worker lacks the permission (the entry is hidden).
   final VoidCallback? onNotifications;
   final VoidCallback? onVoice;
@@ -60,6 +66,13 @@ class WorkerHomeScreen extends StatelessWidget {
     );
     void newTransaction(TransactionKind kind) => open(
       ManualTransactionScreen(operations: operations, initialKind: kind),
+    );
+    void openToday(TransactionKind kind) => open(
+      TransactionListScreen(
+        operations: operations,
+        initialKind: kind,
+        initialToday: true,
+      ),
     );
     final actions = [
       if (can(ShopPermission.sales))
@@ -137,21 +150,25 @@ class WorkerHomeScreen extends StatelessWidget {
               HxStatTile(
                 label: s.todaySales,
                 value: formatMoney(today(TransactionKind.sale)),
+                onTap: () => openToday(TransactionKind.sale),
               ),
               if (can(ShopPermission.purchases)) ...[
                 HxStatTile(
                   label: s.todayPurchases,
                   value: formatMoney(today(TransactionKind.purchase)),
+                  onTap: () => openToday(TransactionKind.purchase),
                 ),
                 HxStatTile(
                   label: s.todayExpenses,
                   value: formatMoney(today(TransactionKind.expense)),
+                  onTap: () => openToday(TransactionKind.expense),
                   color: AppColors.due,
                 ),
               ],
               HxStatTile(
                 label: s.customerDues,
                 value: formatMoney(dues),
+                onTap: onCustomers,
                 color: AppColors.due,
               ),
             ],
@@ -159,6 +176,7 @@ class WorkerHomeScreen extends StatelessWidget {
               HxStatTile(
                 label: s.lowStock,
                 value: '$lowStock',
+                onTap: onInventory,
                 color: lowStock > 0 ? AppColors.warning : AppColors.text,
               ),
             HxStatTile(

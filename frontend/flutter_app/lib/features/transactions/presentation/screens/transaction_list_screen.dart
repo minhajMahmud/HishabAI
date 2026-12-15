@@ -21,6 +21,8 @@ class TransactionListScreen extends StatefulWidget {
     super.key,
     required this.operations,
     this.ownerActions = false,
+    this.initialKind,
+    this.initialToday = false,
   });
 
   final MerchantOperationsController operations;
@@ -28,14 +30,23 @@ class TransactionListScreen extends StatefulWidget {
   /// Owner-only actions (cancel / adjust due). Off for merchants: the server rejects them (ERR-SEC-002).
   final bool ownerActions;
 
+  /// Filters set when opened from a "today" figure; the user can clear them.
+  final TransactionKind? initialKind;
+  final bool initialToday;
+
   @override
   State<TransactionListScreen> createState() => _TransactionListScreenState();
 }
 
 class _TransactionListScreenState extends State<TransactionListScreen> {
-  TransactionKind? _kind;
+  late TransactionKind? _kind = widget.initialKind;
   String _query = '';
-  DateTimeRange? _dateRange;
+  late DateTimeRange? _dateRange = widget.initialToday
+      ? DateTimeRange(
+          start: DateUtils.dateOnly(DateTime.now()),
+          end: DateUtils.dateOnly(DateTime.now()),
+        )
+      : null;
 
   @override
   Widget build(BuildContext context) {
