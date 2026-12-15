@@ -162,20 +162,81 @@ class TransactionItem(Base):
 
 
 class InventoryMovement(Base):
+    """Append-only stock ledger: the balance of a product in a state is the sum of its rows (a PostgreSQL trigger,
+    migration 0007, rejects UPDATE and DELETE). Only `sellable` rows count as stock that can be sold."""
+
     __tablename__ = "inventory_movements"
-    __table_args__ = (Index("ix_movements_product", "shop_id", "product_id", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_movements_product", "shop_id", "product_id", "occurred_at"),
+        Index("ix_movements_shop_time", "shop_id", "occurred_at"),
+        CheckConstraint("state IN ('sellable', 'damaged', 'quarantined')", name="ck_movements_state"),
+    )
     id: Mapped[str] = id_column()
     shop_id: Mapped[str] = shop_fk()
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"))
     transaction_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"), index=True)
     quantity_change: Mapped[Decimal] = mapped_column(Quantity)
-    # sale | purchase | opening | adjustment | cancellation
+    # sellable | damaged | quarantined. Moving stock between states writes one row out and one row in.
+    state: Mapped[str] = mapped_column(String(12), default="sellable", server_default="sellable")
+    # Balance of this product and state around this row, in recording order (occurred_at may be backdated by an
+    # offline device). NULL on rows recorded before migration 0007.
+    before_quantity: Mapped[Decimal | None] = mapped_column(Quantity)
+    after_quantity: Mapped[Decimal | None] = mapped_column(Quantity)
+    # What caused the row when it is not a transaction: state_move | stock_count.
+    reference_type: Mapped[str | None] = mapped_column(String(20))
+    reference_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    # sale | purchase | opening | adjustment | cancellation | damaged | quarantined | restored | written_off | recount
     kind: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(String(255))
     note: Mapped[str] = mapped_column(String(500), default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = created_column()
+
+
+class StockCount(Base):
+    """Physical count of sellable stock. Staff enter quantities; the owner's approval writes the variances to the
+    ledger. A shop has one open count at a time, so one difference can never be applied twice."""
+
+    __tablename__ = "stock_counts"
+    __table_args__ = (
+        Index("uq_stock_counts_open", "shop_id", unique=True,
+              postgresql_where=text("status IN ('counting', 'submitted')"),
+              sqlite_where=text("status IN ('counting', 'submitted')")),
+        CheckConstraint("status IN ('counting', 'submitted', 'approved', 'rejected')", name="ck_stock_counts_status"),
+    )
+    id: Mapped[str] = id_column()
+    shop_id: Mapped[str] = shop_fk()
+    status: Mapped[str] = mapped_column(String(10), default="counting")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = created_column()
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The owner who approved or rejected it.
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str] = mapped_column(String(255), default="")
+    lines: Mapped[list["StockCountLine"]] = relationship(lazy="selectin")
+
+
+class StockCountLine(Base):
+    __tablename__ = "stock_count_lines"
+    __table_args__ = (
+        Index("uq_stock_count_lines_product", "count_id", "product_id", unique=True),
+        CheckConstraint("counted_quantity >= 0", name="ck_stock_count_lines_counted"),
+    )
+    id: Mapped[str] = id_column()
+    shop_id: Mapped[str] = shop_fk()
+    count_id: Mapped[str] = mapped_column(ForeignKey("stock_counts.id", ondelete="RESTRICT"))
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True)
+    # Stock when the count started; never changed.
+    system_quantity: Mapped[Decimal] = mapped_column(Quantity)
+    # Stock at the moment this product was counted. variance = counted - expected, so sales made between the count
+    # and its approval are not undone.
+    expected_quantity: Mapped[Decimal | None] = mapped_column(Quantity)
+    counted_quantity: Mapped[Decimal | None] = mapped_column(Quantity)
+    counted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    counted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Payment(Base):

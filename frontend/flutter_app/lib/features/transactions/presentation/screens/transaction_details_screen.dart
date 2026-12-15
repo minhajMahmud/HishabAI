@@ -7,6 +7,9 @@ import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../shared/models/merchant_records.dart';
+import '../../../inventory/data/datasources/stock_data_source.dart';
+import '../../../inventory/presentation/widgets/live_stock.dart';
+import '../../../inventory/presentation/widgets/stock_ledger_tile.dart';
 import '../providers/merchant_operations_controller.dart';
 
 /// SCR-TRANS-04 — FR-TRANS-04..05. Cancellation is audited and reverses local stock and ledger entries.
@@ -16,6 +19,7 @@ class TransactionDetailsScreen extends StatefulWidget {
     required this.transaction,
     required this.operations,
     this.ownerActions = false,
+    this.stock,
   });
 
   final TransactionRecord transaction;
@@ -23,6 +27,9 @@ class TransactionDetailsScreen extends StatefulWidget {
 
   /// Owner-only actions (cancel / adjust due). Off for merchants: the server rejects them (ERR-SEC-002).
   final bool ownerActions;
+
+  /// Shows the stock before and after; null hides it (no backend, or no permission to manage stock).
+  final StockAccess? stock;
 
   @override
   State<TransactionDetailsScreen> createState() =>
@@ -147,6 +154,29 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
               ],
             ),
           ],
+          if (widget.stock case final stock?)
+            if (t.items.isNotEmpty) ...[
+              HxSection(s.stockChange),
+              LiveStock<List<StockLedgerRow>>(
+                operations: widget.operations,
+                stock: stock,
+                load: (source) => source.ledger(
+                  StockLedgerQuery(transactionId: t.id),
+                  limit: 200,
+                  offset: 0,
+                ),
+                builder: (context, rows) => HxCard(
+                  children: [
+                    if (rows.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Text(s.stockChangeNotSynced, style: Hx.body),
+                      ),
+                    for (final row in rows) StockLedgerTile(row),
+                  ],
+                ),
+              ),
+            ],
           Hx.gap,
           HxCard(
             children: [

@@ -78,7 +78,10 @@ def _validate(data: TransactionIn, source: str) -> tuple[list[tuple[str, Decimal
     return lines, total
 
 
-def _same(existing: Transaction, data: TransactionIn, total: int) -> bool:
+def _same(existing: Transaction, data: TransactionIn, lines: list[tuple[str, Decimal, int, int | None]],
+          total: int) -> bool:
+    if [(i.product_id, i.quantity, i.unit_price_paisa) for i in existing.items] != [line[:3] for line in lines]:
+        return False
     return (existing.kind, existing.customer_id, existing.supplier_id, existing.total_paisa, existing.paid_paisa) == (
         data.kind, data.customer_id, data.supplier_id, total, data.paid_paisa)
 
@@ -91,7 +94,7 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
         if existing is not None:
             if existing.shop_id != ctx.shop_id:
                 raise AppError("ERR-SEC-004", 403)
-            if not _same(existing, data, total):
+            if not _same(existing, data, lines, total):
                 raise AppError("ERR-TRANS-020", 409)
             return existing, True  # Replay of an already recorded transaction (FR-SYNC-04).
     at = occurred_at(data.occurred_at, "ERR-TRANS-014")

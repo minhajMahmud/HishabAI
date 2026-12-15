@@ -5,12 +5,16 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../data/datasources/stock_data_source.dart';
+import '../widgets/live_stock.dart';
 import '../widgets/product_row.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import 'add_product_screen.dart';
 import 'stock_adjustment_screen.dart';
+import 'stock_history_screen.dart';
+import 'stock_move_screen.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
 
 /// SCR-INV-04 — FR-INV-02, FR-INV-05..06.
@@ -19,10 +23,14 @@ class ProductDetailsScreen extends StatelessWidget {
     super.key,
     required this.product,
     required this.operations,
+    this.stock,
   });
 
   final Product product;
   final MerchantOperationsController operations;
+
+  /// Null hides the server-backed stock actions.
+  final StockAccess? stock;
 
   @override
   Widget build(BuildContext context) {
@@ -101,6 +109,30 @@ class ProductDetailsScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              if (stock case final stock?)
+                LiveStock<StockLevels>(
+                  operations: operations,
+                  stock: stock,
+                  load: (source) => source.levels(current.id),
+                  builder: (context, levels) => HxCard(
+                    children: [
+                      for (final state in StockState.values)
+                        HxKeyValue(
+                          s.stockState(state.name),
+                          '${formatQuantity(levels.of(state))} ${levels.unit}',
+                          valueColor:
+                              state != StockState.sellable &&
+                                  levels.of(state) > 0
+                              ? AppColors.due
+                              : null,
+                        ),
+                      HxKeyValue(
+                        s.minimumStock,
+                        '${formatQuantity(levels.minimumStock)} ${levels.unit}',
+                      ),
+                    ],
+                  ),
+                ),
               HxPair(
                 HxButton(
                   kind: HxButtonKind.filled,
@@ -112,6 +144,7 @@ class ProductDetailsScreen extends StatelessWidget {
                           StockAdjustmentScreen(
                             product: current,
                             operations: operations,
+                            stock: stock,
                           ),
                         ),
                 ),
@@ -128,6 +161,23 @@ class ProductDetailsScreen extends StatelessWidget {
                         ),
                 ),
               ),
+              if (stock case final stock?)
+                HxPair(
+                  HxButton(
+                    icon: Icons.swap_horiz,
+                    label: s.moveStock,
+                    onPressed: () => open(
+                      StockMoveScreen(productId: current.id, stock: stock),
+                    ),
+                  ),
+                  HxButton(
+                    icon: Icons.history,
+                    label: s.stockHistory,
+                    onPressed: () => open(
+                      StockHistoryScreen(stock: stock, productId: current.id),
+                    ),
+                  ),
+                ),
               HxSection(s.adjustStock),
               FutureBuilder<List<InventoryMovement>>(
                 future: operations.inventoryMovements(current.id),
@@ -153,7 +203,7 @@ class ProductDetailsScreen extends StatelessWidget {
                           subtitle:
                               '${formatDateTime(movement.occurredAt)}${movement.note.isEmpty ? '' : ' · ${movement.note}'}',
                           trailingText:
-                              '${movement.quantityChange > 0 ? '+' : ''}${movement.quantityChange}',
+                              '${movement.quantityChange > 0 ? '+' : ''}${formatQuantity(movement.quantityChange)}',
                           trailingColor: movement.quantityChange < 0
                               ? AppColors.due
                               : AppColors.success,

@@ -8,9 +8,16 @@ import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
+import '../../data/datasources/stock_data_source.dart';
+import '../widgets/live_stock.dart';
 import '../widgets/product_row.dart';
+import '../widgets/stock_ledger_tile.dart';
 import 'add_product_screen.dart';
+import 'low_stock_screen.dart';
 import 'product_details_screen.dart';
+import 'stock_count_screen.dart';
+import 'stock_history_screen.dart';
+import 'stock_list_screen.dart';
 import 'update_prices_screen.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
 
@@ -21,10 +28,14 @@ class InventoryDashboardScreen extends StatefulWidget {
     super.key,
     required this.operations,
     this.onScanInvoice,
+    this.stock,
   });
 
   final MerchantOperationsController operations;
   final VoidCallback? onScanInvoice;
+
+  /// Null hides stock counts and history (no backend, or no permission to manage stock).
+  final StockAccess? stock;
 
   @override
   State<InventoryDashboardScreen> createState() =>
@@ -59,6 +70,12 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
               .where((p) => p.isActive)
               .toList();
           final low = products.where((p) => p.stock <= p.minimumStock).toSet();
+          final empty = products.where((p) => p.stock <= 0).length;
+          // Rounded per product, as the server does.
+          final valuePaisa = products.fold(
+            0,
+            (sum, p) => sum + (p.stock * p.purchasePricePaisa).round(),
+          );
           final unsold = products.where((p) {
             final reference = _lastSale(p) ?? p.createdAt;
             return reference != null &&
@@ -91,6 +108,30 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
           );
           return HxPage(
             children: [
+              HxPair(
+                HxStatTile(
+                  label: s.products,
+                  value: '${products.length}',
+                  onTap: _openList,
+                ),
+                HxStatTile(label: s.stockValue, value: formatMoney(valuePaisa)),
+              ),
+              Hx.gap,
+              HxPair(
+                HxStatTile(
+                  label: s.lowStock,
+                  value: '${low.length - empty}',
+                  color: low.length > empty ? AppColors.due : AppColors.text,
+                  onTap: _openLowStock,
+                ),
+                HxStatTile(
+                  label: s.outOfStock,
+                  value: '$empty',
+                  color: empty > 0 ? AppColors.due : AppColors.text,
+                  onTap: _openLowStock,
+                ),
+              ),
+              Hx.gap,
               AppSearchField(
                 label: s.searchProduct,
                 onChanged: (value) => setState(() => _query = value),
@@ -125,6 +166,43 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                       ? null
                       : () => _push(UpdatePricesScreen(operations: operations)),
                 ),
+                if (widget.stock case final stock?) ...[
+                  Hx.gap,
+                  HxPair(
+                    HxButton(
+                      kind: HxButtonKind.white,
+                      height: 52,
+                      icon: Icons.list_alt,
+                      label: s.stockList,
+                      onPressed: _openList,
+                    ),
+                    HxButton(
+                      kind: HxButtonKind.white,
+                      height: 52,
+                      icon: Icons.add_shopping_cart,
+                      label: s.lowStockPage,
+                      onPressed: _openLowStock,
+                    ),
+                  ),
+                  Hx.gap,
+                  HxPair(
+                    HxButton(
+                      kind: HxButtonKind.white,
+                      height: 52,
+                      icon: Icons.fact_check_outlined,
+                      label: s.stockCount,
+                      onPressed: () =>
+                          _push(StockCountListScreen(stock: stock)),
+                    ),
+                    HxButton(
+                      kind: HxButtonKind.white,
+                      height: 52,
+                      icon: Icons.history,
+                      label: s.stockHistory,
+                      onPressed: () => _push(StockHistoryScreen(stock: stock)),
+                    ),
+                  ),
+                ],
               ],
               Hx.gap,
               HxChipBar(
@@ -236,6 +314,56 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                   ],
                 ),
               ],
+              if (widget.stock case final stock?) ...[
+                HxSection(s.recentMovements),
+                LiveStock<(StockSummary, List<StockLedgerRow>)>(
+                  operations: operations,
+                  stock: stock,
+                  load: (source) async => (
+                    await source.summary(),
+                    await source.ledger(
+                      const StockLedgerQuery(),
+                      limit: 5,
+                      offset: 0,
+                    ),
+                  ),
+                  builder: (context, data) {
+                    final (summary, rows) = data;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        HxPair(
+                          HxStatTile(
+                            label: s.stockState(StockState.damaged.name),
+                            value: s.productCount(summary.damaged),
+                            onTap: () => _openHeld(stock),
+                          ),
+                          HxStatTile(
+                            label: s.stockState(StockState.quarantined.name),
+                            value: s.productCount(summary.quarantined),
+                            onTap: () => _openHeld(stock),
+                          ),
+                        ),
+                        Hx.gap,
+                        HxCard(
+                          children: [
+                            if (rows.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  s.noStockMovements,
+                                  textAlign: TextAlign.center,
+                                  style: Hx.body,
+                                ),
+                              ),
+                            for (final row in rows) StockLedgerTile(row),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
               Hx.gap,
               HxCard(
                 padding: const EdgeInsets.symmetric(
@@ -262,8 +390,28 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
     );
   }
 
-  void _open(Product product) =>
-      _push(ProductDetailsScreen(product: product, operations: operations));
+  void _openLowStock() =>
+      _push(LowStockScreen(operations: operations, stock: widget.stock));
+
+  /// Null without a server: the tile is then not a button.
+  VoidCallback? get _openList => switch (widget.stock) {
+    final stock? => () => _push(
+      StockListScreen(operations: operations, stock: stock),
+    ),
+    null => null,
+  };
+
+  void _openHeld(StockAccess stock) => _push(
+    StockListScreen(operations: operations, stock: stock, heldOnly: true),
+  );
+
+  void _open(Product product) => _push(
+    ProductDetailsScreen(
+      product: product,
+      operations: operations,
+      stock: widget.stock,
+    ),
+  );
 
   DateTime? _lastSale(Product product) {
     DateTime? latest;

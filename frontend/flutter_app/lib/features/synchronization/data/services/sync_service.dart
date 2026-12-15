@@ -10,19 +10,16 @@ class SyncService {
 
   final ApiClient _client;
   final SyncOutbox _outbox;
-  bool _running = false;
+  Future<String?>? _running;
 
   /// Returns null when everything pending was accepted and the shop records were refreshed,
   /// otherwise an SRS error ID.
-  Future<String?> syncNow(String shopId) async {
-    if (_running) return null;
-    _running = true;
-    try {
-      return await _upload(shopId) ?? await _download(shopId);
-    } finally {
-      _running = false;
-    }
-  }
+  /// A call made while a sync is running waits for that one, so no caller reads figures from before it.
+  Future<String?> syncNow(String shopId) =>
+      _running ??= _sync(shopId).whenComplete(() => _running = null);
+
+  Future<String?> _sync(String shopId) async =>
+      await _upload(shopId) ?? await _download(shopId);
 
   Future<String?> _download(String shopId) async {
     final Map<String, dynamic> snapshot;
@@ -44,19 +41,17 @@ class SyncService {
       if (batch.isEmpty) return null;
       final List<dynamic> results;
       try {
-        results =
-            await _client.post('/sync/operations', {
-                  'operations': [
-                    for (final op in batch)
-                      {
-                        'op_id': op.opId,
-                        'type': op.type,
-                        'payload': op.payload,
-                        'created_at': op.createdAt.toUtc().toIso8601String(),
-                      },
-                  ],
-                })
-                as List<dynamic>;
+        results = await _client.post('/sync/operations', {
+          'operations': [
+            for (final op in batch)
+              {
+                'op_id': op.opId,
+                'type': op.type,
+                'payload': op.payload,
+                'created_at': op.createdAt.toUtc().toIso8601String(),
+              },
+          ],
+        }) as List<dynamic>;
       } on ApiException catch (error) {
         return error.errorId == 'ERR-SYNC-002'
             ? 'ERR-SYNC-002'

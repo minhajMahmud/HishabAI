@@ -41,6 +41,7 @@ class HxPage extends StatelessWidget {
     required this.children,
     this.padding = Hx.page,
     this.spacing = 0,
+    this.maxWidth = 720,
   });
 
   final List<Widget> children;
@@ -49,13 +50,16 @@ class HxPage extends StatelessWidget {
   /// Gap between children (forms use 14, like the design's field rhythm).
   final double spacing;
 
+  /// Wider for tables on tablets and desktops.
+  final double maxWidth;
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: padding,
     children: [
       Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: spacing,

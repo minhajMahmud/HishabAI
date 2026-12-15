@@ -201,6 +201,150 @@ class AppStrings {
   String get openingStock => _t('প্রারম্ভিক স্টক', 'Opening stock');
   String get adjustStock => _t('স্টক সমন্বয়', 'Adjust stock');
   String get adjustmentReason => _t('সমন্বয়ের কারণ', 'Adjustment reason');
+
+  // Stock list, reordering and adjustment
+  String get stockList => _t('সব মালের তালিকা', 'Stock list');
+  String stockStatusLabel(String status) => switch (status) {
+    'out_of_stock' => outOfStock,
+    'low' => lowStock,
+    'dead' => unsold,
+    _ => normalStock,
+  };
+  String stockSort(String sort) => switch (sort) {
+    'lowest' => _t('কম স্টক আগে', 'Lowest stock first'),
+    'highest' => _t('বেশি স্টক আগে', 'Highest stock first'),
+    'value' => _t('বেশি মূল্য আগে', 'Highest value first'),
+    _ => sortByName,
+  };
+  String get stockValue => _t('স্টকের মূল্য', 'Stock value');
+  String get reorderLevel => _t('সর্বনিম্ন', 'Reorder at');
+  String get actions => _t('কাজ', 'Actions');
+  String get copyTable => _t('তালিকা কপি করুন (CSV)', 'Copy as CSV');
+  String tableCopied(int n) => _t(
+    '$n টি পণ্য কপি হয়েছে। এক্সেল বা শিটে পেস্ট করে সংরক্ষণ করুন।',
+    n == 1
+        ? '1 product copied. Paste it into a sheet to keep it.'
+        : '$n products copied. Paste them into a sheet to keep them.',
+  );
+  String get reorder => _t('আবার কিনুন', 'Reorder');
+  String get lowStockPage => _t('কম স্টক ও ক্রয়', 'Low stock');
+  String get lowStockEmpty =>
+      _t('সব পণ্যের স্টক ঠিক আছে', 'Every product has enough stock');
+  String reorderSuggestion(String qty) =>
+      _t('কেনার পরামর্শ: $qty', 'Suggested order: $qty');
+  String get reorderRule => _t(
+    'পরামর্শ = সর্বনিম্ন স্টকের দ্বিগুণ পর্যন্ত পূরণ করতে যত লাগে। কেনার আগে বদলাতে পারবেন।',
+    'The suggestion fills stock up to twice the minimum. You can change it before you buy.',
+  );
+  String lastSupplier(String name) =>
+      _t('শেষ সাপ্লায়ার: $name', 'Last supplier: $name');
+  String get addStock => _t('যোগ করুন', 'Add');
+  String get removeStock => _t('বাদ দিন', 'Remove');
+  String get setStock => _t('গুনে ঠিক করুন', 'Set count');
+  String get stockAfter => _t('সমন্বয়ের পরে স্টক', 'Stock after');
+  String get sameStock => _t(
+    'স্টক আগের মতোই আছে, বদলানোর কিছু নেই।',
+    'This is already the current stock. There is nothing to change.',
+  );
+  String get stockMovedMeanwhile => _t(
+    'এর মধ্যে স্টক বদলে গেছে। নতুন হিসাব দেখে আবার সংরক্ষণ করুন।',
+    'The stock changed meanwhile. Check the new figures and save again.',
+  );
+  String get adjustHint => _t(
+    'নষ্ট মাল দোকানে রেখে দিলে “মালের অবস্থা বদলান” ব্যবহার করুন, তাহলে আলাদা হিসাব থাকবে।',
+    'If damaged units stay in the shop, use “Change state” so they are tracked separately.',
+  );
+  String get recentMovements =>
+      _t('সাম্প্রতিক স্টক লেনদেন', 'Recent stock movements');
+  String get stockChange => _t('স্টকের পরিবর্তন', 'Stock before and after');
+  String get stockChangeNotSynced => _t(
+    'সিঙ্ক হলে স্টকের আগে-পরের হিসাব এখানে দেখা যাবে।',
+    'Stock before and after appears here once this entry is synced.',
+  );
+  String get stockMovementReport =>
+      _t('স্টক লেনদেনের রিপোর্ট', 'Stock movement report');
+  String get quantityIn => _t('এসেছে', 'In');
+  String get quantityOut => _t('গেছে', 'Out');
+  String get anyState => _t('সব অবস্থা', 'Any state');
+  String get allCategories => _t('সব ক্যাটাগরি', 'All categories');
+  // Stock states, ledger and counts
+  String get stockHistory => _t('স্টকের ইতিহাস', 'Stock history');
+  String get stockMovements => _t('স্টকের লেনদেন', 'Stock movements');
+  String get noStockMovements =>
+      _t('কোনো স্টক লেনদেন নেই', 'No stock movements');
+  String get outOfStock => _t('স্টক শেষ', 'Out of stock');
+  String get heldStock => _t('নষ্ট ও আলাদা রাখা মাল', 'Damaged and on hold');
+  String get sellableValue => _t('বিক্রয়যোগ্য মালের মূল্য', 'Sellable value');
+  String get heldValue => _t('নষ্ট/আলাদা মালের মূল্য', 'Held stock value');
+  String get showMore => _t('আরও দেখুন', 'Show more');
+  String stockState(String state) => switch (state) {
+    'damaged' => damaged,
+    'quarantined' => _t('আলাদা রাখা', 'On hold'),
+    _ => _t('বিক্রয়যোগ্য', 'Sellable'),
+  };
+  String movementKind(String kind) => switch (kind) {
+    'sale' => _t('বিক্রি', 'Sale'),
+    'purchase' => _t('ক্রয়', 'Purchase'),
+    'opening' => openingStock,
+    'adjustment' => _t('সমন্বয়', 'Adjustment'),
+    'cancellation' => _t('লেনদেন বাতিল', 'Cancellation'),
+    'recount' => stockCount,
+    'damaged' => damaged,
+    'quarantined' => _t('আলাদা রাখা', 'On hold'),
+    'restored' => _t('বিক্রয়যোগ্য হয়েছে', 'Back to sellable'),
+    'written_off' => _t('বাতিল মাল', 'Written off'),
+    _ => kind,
+  };
+  String get moveStock => _t('মালের অবস্থা বদলান', 'Change state');
+  String get moveFrom => _t('এখনকার অবস্থা', 'From');
+  String get moveTo => _t('নতুন অবস্থা', 'To');
+  String get writeOff => _t('স্টক থেকে বাদ দিন', 'Write off');
+  String get writeOffConfirm => _t(
+    'এই মাল স্টক থেকে স্থায়ীভাবে বাদ যাবে। ইতিহাসে লেখা থাকবে।',
+    'These units leave your stock for good. The history keeps the record.',
+  );
+  String get stockCount => _t('স্টক গণনা', 'Stock count');
+  String get startStockCount => _t('নতুন গণনা শুরু করুন', 'Start a new count');
+  String get stockCountHelpTitle =>
+      _t('আগে সব ফোন সিঙ্ক করুন', 'Sync every phone first');
+  String get stockCountHelp => _t(
+    'অফলাইনে করা বিক্রি সিঙ্ক না হলে গণনায় ভুল পার্থক্য দেখাবে। শুধু বিক্রয়যোগ্য মাল গুনুন। মালিক অনুমোদন দিলে তবেই স্টক বদলাবে।',
+    'Offline sales that are not synced yet show up as false differences. Count sellable stock only. Stock changes only after the owner approves.',
+  );
+  String countStatus(String status) => switch (status) {
+    'counting' => _t('গণনা চলছে', 'Counting'),
+    'submitted' => _t('অনুমোদনের অপেক্ষায়', 'Waiting for approval'),
+    'approved' => _t('অনুমোদিত', 'Approved'),
+    _ => _t('বাতিল', 'Rejected'),
+  };
+  String countProgress(int counted, int total) =>
+      _t('$total টির মধ্যে $counted টি গোনা', '$counted of $total counted');
+  String countDifferences(int n) =>
+      _t('$n টিতে পার্থক্য', n == 1 ? '1 difference' : '$n differences');
+  String get systemStock => _t('শুরুতে হিসাবে', 'System at start');
+  String get countedQuantity => _t('গুনে পেলাম', 'Counted');
+  String get notCounted => _t('গোনা হয়নি', 'Not counted');
+  String get difference => _t('পার্থক্য', 'Difference');
+  String get submitCount => _t('জমা দিন', 'Submit');
+  String submitCountConfirm(int counted, int total) => _t(
+    '$total টির মধ্যে $counted টি পণ্য গোনা হয়েছে। না গোনা পণ্যের স্টক বদলাবে না।',
+    '$counted of $total products counted. Products you did not count stay unchanged.',
+  );
+  String get approveCount => _t('অনুমোদন দিন', 'Approve');
+  String approveCountConfirm(int n) => _t(
+    '$n টি পণ্যের স্টক গণনা অনুযায়ী বদলাবে।',
+    n == 1
+        ? 'Stock of 1 product will change to match the count.'
+        : 'Stock of $n products will change to match the count.',
+  );
+  String get rejectCount => _t('বাতিল করুন', 'Reject');
+  String get discardCount => _t('এই গণনা বাদ দিন', 'Discard this count');
+  String get waitingForApproval =>
+      _t('মালিকের অনুমোদনের অপেক্ষায়', 'Waiting for the owner to approve');
+  String get countSyncWarning => _t(
+    'এই ফোনের সব তথ্য সিঙ্ক হয়নি',
+    'Some entries on this phone are not synced',
+  );
   String get addTransaction => _t('লেনদেন যোগ করুন', 'Add transaction');
   String get transactionType => _t('লেনদেনের ধরন', 'Transaction type');
   String get customer => _t('কাস্টমার', 'Customer');
@@ -543,6 +687,7 @@ class AppStrings {
       'product' => _t('পণ্য', 'product'),
       'payment' => _t('পেমেন্ট', 'payment'),
       'invoice' => _t('চালান', 'invoice'),
+      'stock_count' => _t('স্টক গণনা', 'stock count'),
       'shop' => _t('দোকান', 'shop'),
       _ => entityType,
     };
@@ -567,6 +712,14 @@ class AppStrings {
       'cancel' => _t('$entity বাতিল', 'Cancelled $entity'),
       'correct' => _t('$entity সংশোধন', 'Corrected $entity'),
       'adjust_stock' => _t('স্টক সমন্বয়', 'Stock movement recorded'),
+      'move_stock' => _t('মালের অবস্থা বদল', 'Stock state changed'),
+      'stock_count.start' => _t('স্টক গণনা শুরু', 'Stock count started'),
+      'stock_count.submit' => _t('স্টক গণনা জমা', 'Stock count submitted'),
+      'stock_count.approved' => _t(
+        'স্টক গণনা অনুমোদিত',
+        'Stock count approved',
+      ),
+      'stock_count.rejected' => _t('স্টক গণনা বাতিল', 'Stock count rejected'),
       'adjust_due' => _t('বাকি সমন্বয়', 'Due adjusted'),
       'confirm' => _t('চালান নিশ্চিত', 'Invoice confirmed'),
       'reject' => _t('চালান বাতিল', 'Invoice rejected'),
@@ -1225,7 +1378,8 @@ class AppStrings {
   String get unsold => _t('অবিক্রীত', 'Unsold');
   String get all => _t('সব', 'All');
   String get byCategory => _t('ক্যাটাগরি অনুযায়ী দেখুন', 'Browse by category');
-  String productCount(int n) => _t('$nটি পণ্য', '$n products');
+  String productCount(int n) =>
+      _t('$nটি পণ্য', n == 1 ? '1 product' : '$n products');
   String get recentSales => _t('সাম্প্রতিক বিক্রি', 'Recent sales');
   String lowStockTitle(String name) =>
       _t('$name প্রায় শেষ', '$name is running out');
@@ -1430,6 +1584,50 @@ const _errors = <String, (String, String)>{
   'ERR-SEC-005': (
     'তথ্য সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
     'The data could not be saved. Please try again.',
+  ),
+  'ERR-INV-013': ('সঠিক পরিমাণ লিখুন।', 'Please enter a valid quantity.'),
+  'ERR-INV-014': ('কারণ লিখুন।', 'Please enter a reason.'),
+  'ERR-INV-015': (
+    'স্টক শূন্যের নিচে যেতে পারে না।',
+    'Stock quantity cannot become negative.',
+  ),
+  'ERR-INV-016': (
+    'পণ্যটি পাওয়া যায়নি।',
+    'The selected product does not exist.',
+  ),
+  'ERR-INV-020': (
+    'এই অবস্থায় এত মাল নেই।',
+    'There is not enough stock in this state.',
+  ),
+  'ERR-INV-021': (
+    'অন্য একটি অবস্থা বাছুন।',
+    'Choose a different stock state to move to.',
+  ),
+  'ERR-INV-022': (
+    'গণনাটি পাওয়া যায়নি।',
+    'The stock count could not be found.',
+  ),
+  'ERR-INV-023': (
+    'আরেকটি গণনা চলছে। আগে সেটি শেষ করুন।',
+    'Another stock count is still open. Finish it first.',
+  ),
+  'ERR-INV-024': (
+    'এই গণনা আর বদলানো যাবে না।',
+    'This stock count can no longer be changed.',
+  ),
+  'ERR-INV-025': (
+    'অন্তত একটি পণ্যের গোনা পরিমাণ লিখুন।',
+    'Please enter at least one counted quantity.',
+  ),
+  'ERR-INV-026': (
+    'গণনার পরে স্টক সমন্বয় করা হয়েছে। এই গণনা বাতিল করে আবার গুনুন।',
+    'Stock was adjusted after it was counted. Reject this count and count again.',
+  ),
+  'ERR-INV-027': ('বাতিলের কারণ লিখুন।', 'Please enter a reason.'),
+  'ERR-INV-028': ('গোনার মতো পণ্য নেই।', 'There are no products to count.'),
+  'ERR-INV-029': (
+    'এই পরিবর্তন আগেই অন্য তথ্যে লেখা হয়েছে। ফর্মটি আবার খুলুন।',
+    'This change was already recorded with different details. Open the form again.',
   ),
   'ERR-REPORT-001': ('শুরুর তারিখ বাছুন।', 'Please select a start date.'),
   'ERR-REPORT-002': ('শেষের তারিখ বাছুন।', 'Please select an end date.'),

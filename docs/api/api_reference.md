@@ -121,11 +121,11 @@ Requires `role = customer` and a verified mobile number (403 ERR-SEC-002 for oth
 
 ## Products and inventory (FR-INV-01..06)
 
-Stock is never written directly. It is the sum of inventory movements: opening, sale, purchase, adjustment and cancellation.
+Stock is never written directly. It is the sum of inventory movements (`opening`, `sale`, `purchase`, `adjustment`, `cancellation`, `recount`, and the state moves `damaged`, `quarantined`, `restored`, `written_off`).
 
 | Method | Path | Auth | Request | Response | Main errors |
 |---|---|---|---|---|---|
-| GET | `/products?q=&include_inactive=&status=` | Shop | — | `ProductOut[]` | |
+| GET | `/products?q=&include_inactive=&status=&category=&held=&sort=&limit=&offset=` | Shop | — | `ProductOut[]` | `held=true`: only products with damaged or on-hold stock; `sort`: `name` (default), `stock_low`, `stock_high`, `value` |
 | POST | `/products` | Shop | `ProductIn` | 201 `ProductOut` | INV-001..011; 409 INV-003 (same name in this shop, case-insensitive) |
 | PUT | `/products/{id}` | Shop | `ProductIn` (`opening_stock` ignored) | `ProductOut` | 404 INV-016 |
 | GET | `/products/{id}` | Shop | — | `ProductOut` | 404 INV-016 |
@@ -133,12 +133,35 @@ Stock is never written directly. It is the sum of inventory movements: opening, 
 | GET | `/products/{id}/price-history` | Shop | — | `PriceOut[]` | |
 | GET | `/products/categories`, `/products/units` | Shop | — | `string[]` | |
 | POST | `/products/stock-adjustments` | Shop | `StockAdjustIn` | 201 `MovementOut` | INV-013, INV-014 (reason required); 409 INV-015 (stock would go negative) |
+| GET | `/products/stock-summary` | `inventory` | — | `{products, low, out_of_stock, damaged, quarantined, *_value_paisa, open_count_id}` | |
+| GET | `/products/stock-ledger?product_id=&category=&state=&kind=&transaction_id=&q=&start=&end=&limit=&offset=` | `inventory` | — | `LedgerRowOut[]`, newest first (`limit` ≤ 200) | |
+| POST | `/products/stock-moves` | `inventory` | `StockMoveIn` | 201 `ProductOut` (200 on replay) | INV-013, INV-014, INV-021; 409 INV-020 (not enough in `from_state`), INV-029 (same `id`, other details) |
+| POST | `/stock-counts` | `inventory` | `{id?, product_ids?, category?, note}`; no filter = all active products | 201 `StockCountDetailOut` (200 on replay) | INV-028; 409 INV-023 (a count is open) |
+| GET | `/stock-counts`, `/stock-counts/{id}` | `inventory` | — | `StockCountOut[]`, `StockCountDetailOut` | 404 INV-022 |
+| PUT | `/stock-counts/{id}/lines` | `inventory` | `{lines: [{product_id, counted_quantity}]}` | `StockCountDetailOut` | INV-013; 409 INV-024 |
+| POST | `/stock-counts/{id}/submit` | `inventory` | — | `StockCountDetailOut` | INV-025; 409 INV-024 |
+| POST | `/stock-counts/{id}/approve`, `/reject` | Owner | `{note}` (required to reject) | `StockCountDetailOut` | INV-027; 409 INV-015, INV-024, INV-026 |
 
 - `ProductIn`: `{id?, name, category, unit, purchase_price_paisa ≥ 0, selling_price_paisa > 0 (AMB-20), minimum_stock ≥ 0, active, opening_stock ≥ 0}`.
 - `ProductOut`: adds `stock`, `status`, `last_sold_at` and `created_at`.
   - `status` is one of `out_of_stock`, `low` (stock ≤ minimum), `dead` (no sale for 21 days) or `normal`.
 - `StockAdjustIn`: `{id?, product_id, actual_stock | quantity_change, reason, note, occurred_at?}`.
   - Send exactly one of `actual_stock` and `quantity_change`. Re-sending the same `id` is harmless.
+
+**Stock states.** Every movement has a `state`: `sellable`, `damaged` or `quarantined`. `stock` is the sellable sum only; `damaged` and `quarantined` are separate fields of `ProductOut`.
+
+- `StockMoveIn`: `{id?, product_id, from_state, to_state, quantity, reason, note}`. `to_state: null` writes the stock off.
+- `before_quantity` and `after_quantity` follow recording order. An offline entry that arrives late has an older `occurred_at`, so balances can look out of order in a list sorted by time. They are `null` on rows older than migration `0007`.
+- `GET /sync/snapshot` sends sellable movements only, because devices add up every movement they receive.
+
+**Stock counts.** A shop has one open count at a time. Stock changes only on approval.
+
+- `system_quantity` is the stock when the count started and never changes. `expected_quantity` is the stock when the line was saved. `variance = counted − expected`, so sales made before approval are kept.
+- Send only newly counted lines: saving a line again compares it with the stock at that moment.
+- Approval is refused (INV-026) if a product was adjusted by hand after it was counted.
+- Offline sales that sync after a product is counted are subtracted again. Sync every device before counting.
+
+**Reports.** `GET /reports/stock_movements` totals movements in and out per product, kind and state. `GET /reports/held_stock` lists damaged and quarantined stock now.
 
 ## Transactions, payments, dues (FR-TRANS-02..05, FR-PAY-01..07)
 

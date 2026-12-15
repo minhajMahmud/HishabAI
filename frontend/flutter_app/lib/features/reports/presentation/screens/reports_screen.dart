@@ -7,15 +7,21 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../finance/domain/usecases/profit_loss_calculator.dart';
+import '../../../inventory/data/datasources/stock_data_source.dart';
+import '../../../inventory/presentation/screens/stock_list_screen.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../domain/usecases/report_calculator.dart';
 import 'report_viewer_screen.dart';
+import 'stock_movement_report_screen.dart';
 
 /// SCR-REP-01 — FR-REPORT-01..06, RA-14.
 class ReportsScreen extends StatefulWidget {
-  const ReportsScreen({super.key, required this.operations});
+  const ReportsScreen({super.key, required this.operations, this.stock});
 
   final MerchantOperationsController operations;
+
+  /// Adds the stock reports that only the server can make; null hides them.
+  final StockAccess? stock;
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
@@ -172,6 +178,39 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                   ),
                 ),
+              if (widget.stock case final stock?)
+                for (final (icon, label, screen) in [
+                  (
+                    Icons.swap_vert,
+                    s.stockMovementReport,
+                    StockMovementReportScreen(
+                      source: stock.source,
+                      from: _from,
+                      through: _through,
+                    ),
+                  ),
+                  (
+                    Icons.report_gmailerrorred_outlined,
+                    s.heldStock,
+                    StockListScreen(
+                      operations: widget.operations,
+                      stock: stock,
+                      heldOnly: true,
+                    ),
+                  ),
+                ])
+                  HxRow(
+                    leading: Icon(icon, color: AppColors.primary),
+                    title: label,
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.textMuted,
+                    ),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => screen),
+                    ),
+                  ),
             ],
           ),
         ],
