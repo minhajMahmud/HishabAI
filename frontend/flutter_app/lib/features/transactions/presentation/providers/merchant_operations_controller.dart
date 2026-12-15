@@ -61,6 +61,15 @@ class MerchantOperationsController extends ChangeNotifier {
     }
   }
 
+  /// Everything a customer or supplier settled: separate payments plus the part paid at the sale or purchase.
+  int paidPaisa(String partyId) =>
+      payments
+          .where((p) => p.partyId == partyId)
+          .fold<int>(0, (sum, p) => sum + p.amountPaisa) +
+      transactions
+          .where((t) => t.partyId == partyId && !t.isCancelled)
+          .fold<int>(0, (sum, t) => sum + t.paidPaisa);
+
   Future<Customer> saveCustomer(
     Customer customer, {
     int openingDuePaisa = 0,

@@ -252,6 +252,8 @@ class _HomeShellState extends State<HomeShell> {
         workerName: widget.userName,
         operations: widget.operations,
         onTransactions: () => _selectSection(AppSection.transactions),
+        onCustomers: () => _selectSection(AppSection.khata),
+        onInventory: () => _selectSection(AppSection.inventory),
         onRefresh: () async {
           await _syncAndReload();
         },

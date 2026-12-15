@@ -122,7 +122,7 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
                   label:
                       '${entry.deltaPaisa > 0 ? s.gaveColumn : s.gotColumn} ${formatMoney(entry.deltaPaisa.abs())}',
                   child: HxRow(
-                    title: entry.description,
+                    title: s.ledgerDescription(entry.description),
                     subtitle:
                         '${s.relativeDay(entry.occurredAt, now)}, ${formatDateTime(entry.occurredAt).split(' ').last} · ${s.due}: ${formatMoney(entry.balancePaisa)} · ${s.syncStatusLabel(entry.syncStatus)}',
                     // + = gave on credit (due grows), − = payment received.

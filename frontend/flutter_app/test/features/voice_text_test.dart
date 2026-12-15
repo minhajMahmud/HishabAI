@@ -159,6 +159,49 @@ void main() {
     },
   );
 
+  testWidgets('a spoken expense opens the review and saves as an expense', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'Electricity bill 500',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.expense,
+            rawKind: 'expense',
+            paidPaisa: 50000,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text(en.expenseCategory), findsOneWidget);
+    expect(find.text(en.productName), findsNothing);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.saveTransaction));
+    await tester.pumpAndSettle();
+    final draft = repository.transactionDrafts.single;
+    expect(draft.kind, TransactionKind.expense);
+    expect(draft.expenseCategory, 'Electricity bill 500');
+    expect((draft.totalPaisa, draft.paidPaisa), (50000, 50000));
+    expect(draft.items, isEmpty);
+  });
+
   testWidgets('offline demo cannot parse text and says so', (tester) async {
     await pumpVoice(tester, const DemoVoiceTransactionDataSource());
     expect(find.text(en.startDemoRecording), findsWidgets);

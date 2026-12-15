@@ -12,6 +12,7 @@ const en = AppStrings.en;
 class _FakeAdmin implements AdminRepository {
   final statusCalls = <(String, bool, String)>[];
   final userQueries = <AdminQuery>[];
+  final shopQueries = <AdminQuery>[];
   var _active = true;
 
   @override
@@ -65,9 +66,10 @@ class _FakeAdmin implements AdminRepository {
   }
 
   @override
-  Future<List<AdminShop>> shops([
-    AdminQuery query = const AdminQuery(),
-  ]) async => const [];
+  Future<List<AdminShop>> shops([AdminQuery query = const AdminQuery()]) async {
+    shopQueries.add(query);
+    return const [];
+  }
 
   @override
   Future<List<AdminAuditEntry>> shopActivity(String shopId) async => const [];
@@ -215,6 +217,48 @@ void main() {
     expect(repo.userQueries.last.offset, 0);
     // One short page: no pager.
     expect(find.text(en.previousPage), findsNothing);
+  });
+
+  testWidgets('each overview figure opens its filtered list', (tester) async {
+    final repo = _FakeAdmin();
+    await tester.pumpWidget(_shell(repo));
+    await tester.pumpAndSettle();
+    final grid = find.byType(GridView);
+    Future<void> tapCard(String label) async {
+      final card = find.descendant(of: grid, matching: find.text(label));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (label, kind, active) in <(String, String?, bool?)>[
+      (en.totalUsers, null, null),
+      (en.activeUsers, null, true),
+      (en.suspendedUsers, null, false),
+      (en.shopOwners, 'owner', null),
+      (en.workers, 'worker', null),
+      (en.customersLabel, 'customer', null),
+      (en.newMerchants30d, 'owner', null),
+    ]) {
+      await tapCard(label);
+      final q = repo.userQueries.last;
+      expect((q.kind, q.active), (kind, active), reason: label);
+      expect(q.from != null, label == en.newMerchants30d, reason: label);
+      await openSection(tester, en.overview);
+    }
+    for (final (label, active) in [
+      (en.totalShops, null),
+      (en.suspendedShops, false),
+    ]) {
+      await tapCard(label);
+      expect(repo.shopQueries.last.active, active, reason: label);
+      await openSection(tester, en.overview);
+    }
+
+    // The navigation itself opens the list without the card's filter.
+    await openSection(tester, en.shops);
+    expect(repo.shopQueries.last.active, isNull);
   });
 
   testWidgets('system section shows live checks, including failures', (

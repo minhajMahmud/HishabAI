@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -162,3 +163,34 @@ def test_voice_supports_customer_payment_supplier_payment_and_stock_adjust(clien
     assert r4["extracted_data"]["customer"]["id"] == c["id"]
     assert r4["extracted_data"]["product"]["id"] == p["id"]
     assert (r4["extracted_data"]["quantity"], r4["extracted_data"]["total_paisa"], r4["extracted_data"]["paid_paisa"]) == (1, 6000, 6000)
+
+
+def test_insights_that_need_history(client, merchant):
+    """Sales and expense trends, unsold products and the cash shortfall appear once older records exist."""
+    def record(days_ago, **body):
+        at = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+        r = client.post(f"{API}/transactions", json={"id": uid(), "occurred_at": at, **body}, headers=merchant)
+        assert r.status_code == 201, r.text
+
+    def sell(days_ago, product, price):
+        record(days_ago, kind="sale", paid_paisa=price,
+               items=[{"product_id": product["id"], "quantity": 1, "unit_price_paisa": price}])
+
+    def spend(days_ago, amount):
+        record(days_ago, kind="expense", expense_category="Rent", expense_amount_paisa=amount, paid_paisa=amount)
+
+    rice, soap = make_product(client, merchant), make_product(client, merchant, name="Soap")
+    sell(1, rice, 6000)
+    spend(1, 5000)
+    # One day of records: nothing to compare with yet.
+    assert client.get(f"{API}/insights", headers=merchant).json()["error"]["id"] == "ERR-AI-002"
+
+    sell(25, soap, 6000)
+    sell(10, rice, 12000)
+    spend(10, 2000)
+    spend(20, 115000)  # opening cash is 100000: almost nothing is left
+    items = {i["id"]: i for i in client.get(f"{API}/insights", params={"lang": "en"}, headers=merchant).json()}
+    assert items["sales_trend"]["supporting_metric"] == "-50%"
+    assert "50.00" in items["expense_trend"]["description"]
+    assert items["dead_stock"]["description"] == "Soap"
+    assert items["cash_flow"]["is_estimate"] is True

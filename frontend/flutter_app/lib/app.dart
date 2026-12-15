@@ -169,6 +169,7 @@ class _HishabAppState extends State<HishabApp> {
     return ValueListenableBuilder(
       valueListenable: _locale,
       builder: (context, locale, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
         navigatorKey: _navigatorKey,
         builder: (context, child) => Listener(
           behavior: HitTestBehavior.translucent,

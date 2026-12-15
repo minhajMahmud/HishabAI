@@ -11,6 +11,7 @@ import '../../../finance/domain/usecases/dashboard_calculator.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/manual_transaction_screen.dart';
+import 'today_entries_screen.dart';
 
 /// SCR-DASH-01 Dashboard (Figma "Homepage") — FR-FIN-01, FR-INV-03, NFR-06.2, NFR-01.1.
 class DashboardScreen extends StatelessWidget {
@@ -67,6 +68,10 @@ class DashboardScreen extends StatelessWidget {
             ),
           ),
         );
+    void open(Widget screen) => Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
     return AnimatedBuilder(
       animation: operations,
       builder: (context, _) {
@@ -196,10 +201,16 @@ class DashboardScreen extends StatelessWidget {
                           : null,
                     ),
                     color: AppColors.success,
+                    onTap: () => open(
+                      TodayEntriesScreen.cashReceived(operations: operations),
+                    ),
                   ),
                   HxStatTile(
                     label: s.creditSales,
                     value: formatMoney(summary.creditSalesTodayPaisa),
+                    onTap: () => open(
+                      TodayEntriesScreen.creditSales(operations: operations),
+                    ),
                   ),
                 ),
                 Hx.gap,
