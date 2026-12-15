@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/network/api_client.dart';
+import 'package:hishab_ai/core/routing/home_shell.dart';
 import 'package:hishab_ai/features/dashboard/presentation/screens/worker_home_screen.dart';
 import 'package:hishab_ai/features/shop_profile/data/repositories/api_shop_repository.dart';
 import 'package:hishab_ai/features/shop_profile/domain/entities/shop_member.dart';
@@ -66,6 +67,50 @@ class _Outbox implements SyncOutbox {
   }
 }
 
+/// Queues an upload for every saved product, like the SQLite store.
+class _QueueingRepository extends FakeMerchantOperationsRepository {
+  final queue = <PendingSyncItem>[];
+  final saved = <Product>[];
+
+  @override
+  Future<List<Product>> products(String shopId) async => [...saved];
+
+  @override
+  Future<List<PendingSyncItem>> pendingSyncItems(String shopId) async => [
+    ...queue,
+  ];
+
+  @override
+  Future<Product> saveProduct(
+    String shopId,
+    Product product, {
+    double openingStock = 0,
+  }) async {
+    saved.add(product);
+    queue.add(
+      PendingSyncItem(
+        id: 'op-${product.id}',
+        entityType: 'product.upsert',
+        createdAt: DateTime(2026, 12, 14),
+        status: 'PENDING',
+      ),
+    );
+    return product;
+  }
+}
+
+Product _product(String id) => Product(
+  id: id,
+  name: 'Product $id',
+  category: 'grocery',
+  unit: 'kg',
+  purchasePricePaisa: 100,
+  sellingPricePaisa: 200,
+  minimumStock: 0,
+  stock: 0,
+  createdAt: DateTime(2026, 12, 14),
+);
+
 OutboxOperation _op() => OutboxOperation(
   opId: 'op1',
   type: 'transaction.create',
@@ -101,6 +146,55 @@ void main() {
       await SyncService(_FakeServer(), outbox).syncNow('shop-1'),
       'ERR-SYNC-003',
     );
+  });
+
+  testWidgets('a saved product uploads at once; offline does not loop', (
+    tester,
+  ) async {
+    final repository = _QueueingRepository();
+    final operations = MerchantOperationsController(repository);
+    var syncs = 0;
+    var offline = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: HomeShell(
+          shopId: 'shop-1',
+          shopName: 'Rahim Store',
+          openingCashPaisa: 0,
+          operations: operations,
+          onReauthenticate: (_) async => null,
+          syncNow: (_) async {
+            syncs++;
+            if (offline) return 'ERR-SYNC-002';
+            repository.queue.clear();
+            // Another device's product arrives with the first download.
+            if (syncs == 1) repository.saved.add(_product('remote'));
+            return null;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(syncs, 1);
+    expect(operations.products.single.id, 'remote'); // shown without re-login
+
+    await operations.saveProduct(_product('p1'));
+    await tester.pumpAndSettle();
+    expect(syncs, 2);
+    expect(operations.syncQueue, isEmpty);
+
+    offline = true;
+    await operations.saveProduct(_product('p2'));
+    await tester.pumpAndSettle();
+    expect(syncs, 3); // tried once, kept in the queue
+    expect(operations.syncQueue, hasLength(1));
+
+    offline = false;
+    await operations.saveProduct(_product('p3'));
+    await tester.pumpAndSettle();
+    expect(syncs, 4); // takes the waiting entry along
+    expect(operations.syncQueue, isEmpty);
   });
 
   test('a shop answer without permissions grants none (fail closed)', () async {
