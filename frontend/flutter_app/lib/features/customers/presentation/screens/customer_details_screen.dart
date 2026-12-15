@@ -42,12 +42,9 @@ class CustomerDetailsScreen extends StatelessWidget {
           (item) => item.id == customer.id,
         );
         final current = matches.isEmpty ? customer : matches.first;
-        final transacted = operations.transactions
-            .where((t) => t.partyId == current.id && !t.isCancelled)
-            .fold<int>(0, (sum, t) => sum + t.totalPaisa);
-        final paid = operations.payments
-            .where((p) => p.partyId == current.id)
-            .fold<int>(0, (sum, p) => sum + p.amountPaisa);
+        final paid = operations.paidPaisa(current.id);
+        // Opening due and adjustments count too, so total − paid is always the due shown.
+        final transacted = current.duePaisa + paid;
         return Scaffold(
           appBar: AppBar(
             title: Text(current.name),

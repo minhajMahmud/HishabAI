@@ -121,12 +121,8 @@ class SupplierLedgerScreen extends StatelessWidget {
                     );
                   }
                   final entries = snapshot.data!.reversed.toList();
-                  final bought = entries
-                      .where((e) => e.deltaPaisa > 0)
-                      .fold<int>(0, (sum, e) => sum + e.deltaPaisa);
-                  final paid = entries
-                      .where((e) => e.deltaPaisa < 0)
-                      .fold<int>(0, (sum, e) => sum - e.deltaPaisa);
+                  final paid = operations.paidPaisa(current.id);
+                  final bought = current.outstandingPaisa + paid;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -190,7 +186,7 @@ class SupplierLedgerScreen extends StatelessWidget {
                                         : AppColors.success,
                                   ),
                                 ),
-                                title: entry.description,
+                                title: s.ledgerDescription(entry.description),
                                 subtitle:
                                     '${formatDateTime(entry.occurredAt)} · ${s.due} ${formatMoney(entry.balancePaisa)} · ${s.syncStatusLabel(entry.syncStatus)}',
                                 trailingText:

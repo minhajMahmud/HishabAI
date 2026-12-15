@@ -713,6 +713,27 @@ class AppStrings {
     'cancellation' => _t('বাতিল কেনাকাটা', 'Cancelled purchase'),
     _ => kind,
   };
+  /// Ledger rows store fixed codes shared with the server, so they are translated only for display.
+  String ledgerDescription(String stored) {
+    const adjustment = 'Adjustment: ';
+    const cancellation = 'Transaction cancellation: ';
+    if (stored.startsWith(adjustment)) {
+      return '${_t('সমন্বয়', 'Adjustment')}: ${stored.substring(adjustment.length)}';
+    }
+    if (stored.startsWith(cancellation)) {
+      return '${_t('লেনদেন বাতিল', 'Cancelled entry')}: ${stored.substring(cancellation.length)}';
+    }
+    return switch (stored) {
+      'sale' => _t('বাকিতে বিক্রি', 'Credit sale'),
+      'purchase' => _t('বাকিতে কেনা', 'Credit purchase'),
+      'customerReceipt' => _t('পেমেন্ট পেয়েছি', 'Payment received'),
+      'supplierPayment' => _t('পেমেন্ট দিয়েছি', 'Payment made'),
+      'Opening due' => openingDue,
+      'Balance brought forward' => _t('আগের জের', 'Balance brought forward'),
+      _ => stored,
+    };
+  }
+
   String get portalNotAvailable => _t(
     'এই অ্যাকাউন্টের জন্য প্যানেলটি এখনো চালু হয়নি।',
     'This portal is not available for your account yet.',

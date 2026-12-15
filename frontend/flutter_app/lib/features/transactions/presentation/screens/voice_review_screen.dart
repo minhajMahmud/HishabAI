@@ -48,6 +48,10 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         ? ''
         : (widget.response.paidPaisa! / 100).toStringAsFixed(2),
   );
+  // The spoken words name the expense; the shopkeeper can shorten them.
+  late final TextEditingController _expenseCategory = TextEditingController(
+    text: widget.response.transcript.trim(),
+  );
   late String _rawKind =
       widget.response.rawKind ?? (widget.response.kind?.name ?? 'sale');
   late TransactionKind _kind = widget.response.kind ?? TransactionKind.sale;
@@ -68,6 +72,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     _quantity.dispose();
     _unitPrice.dispose();
     _paid.dispose();
+    _expenseCategory.dispose();
     super.dispose();
   }
 
@@ -93,6 +98,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     final isPaymentCmd =
         _rawKind == 'customer_payment' || _rawKind == 'supplier_payment';
     final isStockCmd = _rawKind == 'stock_adjust';
+    final isExpense = _rawKind == 'expense';
     final isPurchase = _rawKind == 'purchase' || _rawKind == 'supplier_payment';
     final selectedPartyId = isPurchase ? _supplierId : _customerId;
     final hasParty =
@@ -100,9 +106,12 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         (isPurchase
             ? suppliers.any((item) => item.id == selectedPartyId)
             : customers.any((item) => item.id == selectedPartyId));
-    final needsParty = isPurchase || isPaymentCmd || (due != null && due > 0);
+    final needsParty =
+        !isExpense && (isPurchase || isPaymentCmd || (due != null && due > 0));
     final validAmounts = isPaymentCmd
         ? (paid != null && paid > 0)
+        : isExpense
+        ? (paid != null && paid > 0 && _expenseCategory.text.trim().isNotEmpty)
         : isStockCmd
         ? (quantity != null && quantity > 0)
         : (quantity != null &&
@@ -114,7 +123,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               paid >= 0 &&
               paid <= total);
     final lowConfidence = _confidence < 0.7;
-    final needsProduct = !isPaymentCmd && _rawKind != 'expense';
+    final needsProduct = !isPaymentCmd && !isExpense;
     final canContinue =
         validAmounts &&
         (!needsProduct ||
@@ -122,13 +131,14 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 products.any((item) => item.id == _productId))) &&
         (!needsParty || hasParty) &&
         (!lowConfidence || _lowConfidenceReviewed);
-    final missing = isPaymentCmd || isStockCmd
+    final missing = isPaymentCmd || isStockCmd || isExpense
         ? null
         : _missingField(s, quantity, unitPrice, paid);
     final unknownProduct = needsProduct && _productId == null;
     final unknownCustomer =
         !isPurchase &&
         !isStockCmd &&
+        !isExpense &&
         (_customerId == null &&
             (widget.response.customerName != null ||
                 isPaymentCmd ||
@@ -247,6 +257,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       value: 'purchase',
                       child: Text(s.purchase),
                     ),
+                    DropdownMenuItem(value: 'expense', child: Text(s.expense)),
                     DropdownMenuItem(
                       value: 'customer_payment',
                       child: Text(
@@ -268,9 +279,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                   ],
                   onChanged: (value) => setState(() {
                     _rawKind = value ?? 'sale';
-                    _kind = _rawKind == 'purchase'
-                        ? TransactionKind.purchase
-                        : TransactionKind.sale;
+                    _kind = switch (_rawKind) {
+                      'purchase' => TransactionKind.purchase,
+                      'expense' => TransactionKind.expense,
+                      _ => TransactionKind.sale,
+                    };
                     _customerId = _findCustomerId(widget.response.customerName);
                     _supplierId = _findSupplierId(widget.response.customerName);
                   }),
@@ -308,7 +321,15 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                     ),
                   ),
               ],
-              if (!isStockCmd)
+              if (isExpense)
+                HxField(
+                  child: TextFormField(
+                    controller: _expenseCategory,
+                    decoration: InputDecoration(labelText: s.expenseCategory),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              if (!isStockCmd && !isExpense)
                 if (isPurchase)
                   HxField(
                     child: DropdownButtonFormField<String>(
@@ -356,7 +377,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       ),
                     ),
                 ],
-              if (!isPaymentCmd)
+              if (!isPaymentCmd && !isExpense)
                 HxField(
                   child: TextFormField(
                     controller: _quantity,
@@ -367,7 +388,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
-              if (!isPaymentCmd && !isStockCmd) ...[
+              if (!isPaymentCmd && !isStockCmd && !isExpense) ...[
                 HxField(
                   child: TextFormField(
                     controller: _unitPrice,
@@ -385,7 +406,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 HxField(
                   child: TextFormField(
                     controller: _paid,
-                    decoration: InputDecoration(labelText: s.cashPaid),
+                    decoration: InputDecoration(
+                      labelText: isExpense ? s.amount : s.cashPaid,
+                    ),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -411,7 +434,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               ),
             ],
           ),
-          if (!isPaymentCmd && !isStockCmd && total != null) ...[
+          if (!isPaymentCmd && !isStockCmd && !isExpense && total != null) ...[
             Hx.gap,
             HxCard(
               children: [
@@ -651,6 +674,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         _supplierId = _findSupplierId(parsed.customerName);
         _productId = _findProductId(parsed.productName);
         _quantity.text = parsed.quantity?.toString() ?? '';
+        _expenseCategory.text = text;
         _unitPrice.text = parsed.unitPricePaisa == null
             ? ''
             : (parsed.unitPricePaisa! / 100).toStringAsFixed(2);
@@ -710,19 +734,21 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   }
 
   void _continueToConfirmation() {
-    final quantity = parseQuantity(_quantity.text)!;
-    final unitPrice = parseMoneyPaisa(_unitPrice.text)!;
+    final isExpense = _rawKind == 'expense';
     final paid = parseMoneyPaisa(_paid.text)!;
     final draft = TransactionDraft(
       clientId: _clientId,
       kind: _kind,
       items: [
-        TransactionItemDraft(
-          productId: _productId!,
-          quantity: quantity,
-          unitPricePaisa: unitPrice,
-        ),
+        if (!isExpense)
+          TransactionItemDraft(
+            productId: _productId!,
+            quantity: parseQuantity(_quantity.text)!,
+            unitPricePaisa: parseMoneyPaisa(_unitPrice.text)!,
+          ),
       ],
+      expenseCategory: isExpense ? _expenseCategory.text.trim() : '',
+      expenseAmountPaisa: isExpense ? paid : 0,
       paidPaisa: paid,
       paymentMethod: _paymentMethod,
       customerId: _kind == TransactionKind.sale ? _customerId : null,
