@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
@@ -25,7 +26,7 @@ class CustomerLedgerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text('${s.ledger}: ${customer.name}')),
+      appBar: HxAppBar('${s.ledger}: ${customer.name}'),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.l),
         children: [
@@ -44,6 +45,7 @@ class CustomerLedgerList extends StatefulWidget {
     required this.customer,
     required this.operations,
     this.limit,
+    this.onViewAll,
   });
 
   final Customer customer;
@@ -51,6 +53,9 @@ class CustomerLedgerList extends StatefulWidget {
 
   /// Shows only the newest [limit] rows when set.
   final int? limit;
+
+  /// Heads the card with "লেনদেনের ইতিহাস" and a link to the full list.
+  final VoidCallback? onViewAll;
 
   @override
   State<CustomerLedgerList> createState() => _CustomerLedgerListState();
@@ -117,26 +122,104 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
         return FadeSlideIn(
           child: HxCard(
             children: [
-              for (final entry in entries)
-                Semantics(
-                  label:
-                      '${entry.deltaPaisa > 0 ? s.gaveColumn : s.gotColumn} ${formatMoney(entry.deltaPaisa.abs())}',
-                  child: HxRow(
-                    title: s.ledgerDescription(entry.description),
-                    subtitle:
-                        '${s.relativeDay(entry.occurredAt, now)}, ${formatDateTime(entry.occurredAt).split(' ').last} · ${s.due}: ${formatMoney(entry.balancePaisa)} · ${s.syncStatusLabel(entry.syncStatus)}',
-                    // + = gave on credit (due grows), − = payment received.
-                    trailingText:
-                        '${entry.deltaPaisa > 0 ? '+' : '−'}${formatMoney(entry.deltaPaisa.abs())}',
-                    trailingColor: entry.deltaPaisa > 0
-                        ? AppColors.due
-                        : AppColors.success,
-                  ),
+              if (widget.onViewAll case final viewAll?)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.transactionHistory,
+                        style: Hx.section.copyWith(fontSize: 18),
+                      ),
+                    ),
+                    TextButton(onPressed: viewAll, child: Text(s.viewAll)),
+                  ],
                 ),
+              for (final entry in entries)
+                _LedgerRow(entry, s.relativeDay(entry.occurredAt, now)),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Khata row: icon of the entry's kind, when it happened, due after it, sync state, signed amount.
+class _LedgerRow extends StatelessWidget {
+  const _LedgerRow(this.entry, this.day);
+
+  final LedgerEntry entry;
+  final String day;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final gave = entry.deltaPaisa > 0;
+    final (icon, tint) = switch (entry.description) {
+      'customerReceipt' ||
+      'supplierPayment' => (Icons.download_outlined, AppColors.success),
+      'Opening due' ||
+      'Balance brought forward' => (Icons.layers_outlined, AppColors.warning),
+      final text when text.startsWith('Adjustment') => (
+        Icons.swap_horiz,
+        AppColors.due,
+      ),
+      final text when text.startsWith('Transaction cancellation') => (
+        Icons.undo,
+        AppColors.textMuted,
+      ),
+      _ => (Icons.shopping_cart_outlined, AppColors.primary),
+    };
+    final (syncIcon, syncColor) = switch (entry.syncStatus) {
+      'SYNCED' => (Icons.cloud_done_outlined, AppColors.success),
+      'FAILED' => (Icons.cloud_off_outlined, AppColors.due),
+      _ => (Icons.cloud_upload_outlined, AppColors.warning),
+    };
+    final amount = formatMoney(entry.deltaPaisa.abs());
+    return Semantics(
+      label: '${gave ? s.gaveColumn : s.gotColumn} $amount',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            HxTile(icon, color: tint, size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.ledgerDescription(entry.description),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Hx.section,
+                  ),
+                  Text(
+                    '$day ${formatDateTime(entry.occurredAt).split(' ').last} · ${s.dueAmount(formatMoney(entry.balancePaisa))}',
+                    style: Hx.subtitle,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              syncIcon,
+              size: 20,
+              color: syncColor,
+              semanticLabel: s.syncStatusLabel(entry.syncStatus),
+            ),
+            const SizedBox(width: 8),
+            // + = gave on credit (due grows), − = payment received.
+            Text(
+              '${gave ? '+' : '−'}$amount',
+              style: Hx.amount.copyWith(
+                fontSize: 17,
+                color: gave ? AppColors.due : AppColors.success,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

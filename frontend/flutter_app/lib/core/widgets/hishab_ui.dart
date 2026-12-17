@@ -102,20 +102,26 @@ class HxCard extends StatelessWidget {
   final bool divided;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: color,
-    borderRadius: BorderRadius.circular(16),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(
-      padding: padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, child) in children.indexed) ...[
-            if (divided && i > 0) const Divider(height: 1),
-            child,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: AppShadows.card,
+    ),
+    child: Material(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, child) in children.indexed) ...[
+              if (divided && i > 0) const Divider(height: 1),
+              child,
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );
@@ -126,17 +132,21 @@ class HxInfoCard extends StatelessWidget {
   const HxInfoCard({
     super.key,
     required this.title,
+    this.titleStyle,
     this.body,
     this.color = AppColors.surface,
     this.onTap,
     this.leading,
+    this.trailing,
   });
 
   final String title;
+  final TextStyle? titleStyle;
   final String? body;
   final Color color;
   final VoidCallback? onTap;
   final Widget? leading;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -155,7 +165,7 @@ class HxInfoCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: Hx.section),
+                  Text(title, style: titleStyle ?? Hx.section),
                   if (body != null) ...[
                     const SizedBox(height: 4),
                     Text(body!, style: Hx.body),
@@ -163,6 +173,7 @@ class HxInfoCard extends StatelessWidget {
                 ],
               ),
             ),
+            ?trailing,
           ],
         ),
       ),
@@ -170,7 +181,93 @@ class HxInfoCard extends StatelessWidget {
   );
 }
 
-/// Gradient summary card: small label, 32/700 figure, two footer facts.
+/// Gradient panel with the design's fine waves; [art] is an illustration on the right.
+class HxHero extends StatelessWidget {
+  const HxHero({super.key, required this.child, this.art, this.onTap});
+
+  final Widget child;
+
+  /// File name in assets/images without extension.
+  final String? art;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    borderRadius: BorderRadius.circular(20),
+    clipBehavior: Clip.antiAlias,
+    child: Ink(
+      decoration: const BoxDecoration(gradient: AppColors.heroGradient),
+      child: InkWell(
+        onTap: onTap,
+        child: CustomPaint(
+          painter: const _Waves(),
+          child: Stack(
+            children: [
+              if (art != null)
+                Positioned(
+                  right: 14,
+                  top: 12,
+                  bottom: 12,
+                  width: 130,
+                  child: ExcludeSemantics(
+                    child: Image.asset(
+                      'assets/images/$art.webp',
+                      alignment: Alignment.centerRight,
+                    ),
+                  ),
+                ),
+              Padding(padding: const EdgeInsets.all(18), child: child),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Waves extends CustomPainter {
+  const _Waves();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.6
+      ..color = const Color(0x2EFFFFFF);
+    final Size(width: w, height: h) = size;
+    for (var i = 0; i < 14; i++) {
+      final d = i * 7.0;
+      canvas.drawPath(
+        Path()
+          ..moveTo(w * 0.62 + d, h)
+          ..cubicTo(
+            w * 0.72 + d,
+            h * 0.45,
+            w * 0.86,
+            h * 0.95 - d,
+            w,
+            h * 0.35 - d,
+          ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Waves oldDelegate) => false;
+}
+
+/// Text styles on a [HxHero].
+const hxHeroLabel = TextStyle(fontSize: 15, color: Color(0xFFF1EAFF));
+const hxHeroValue = TextStyle(
+  fontSize: 34,
+  height: 1.25,
+  fontWeight: FontWeight.w700,
+  color: Colors.white,
+  fontFeatures: AppTypography.tabular,
+);
+
+/// [HxHero] with a small label, a large figure and two footer facts.
 class HxHeroCard extends StatelessWidget {
   const HxHeroCard({
     super.key,
@@ -179,6 +276,7 @@ class HxHeroCard extends StatelessWidget {
     this.left,
     this.right,
     this.onTap,
+    this.art,
   });
 
   final String label;
@@ -186,57 +284,31 @@ class HxHeroCard extends StatelessWidget {
   final String? left;
   final String? right;
   final VoidCallback? onTap;
+  final String? art;
 
   @override
-  Widget build(BuildContext context) {
-    const foot = TextStyle(fontSize: 13, color: Color(0xFFE0E7FF));
-    return Material(
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppColors.primary, AppColors.primaryDeep],
-          ),
+  Widget build(BuildContext context) => HxHero(
+    onTap: onTap,
+    art: art,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: hxHeroLabel),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, style: hxHeroValue),
         ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: foot),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      fontFeatures: AppTypography.tabular,
-                    ),
-                  ),
-                ),
-                if (left != null || right != null) ...[
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Expanded(child: Text(left ?? '', style: foot)),
-                      if (right != null) Text(right!, style: foot),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+        if (left != null || right != null)
+          Row(
+            children: [
+              Expanded(child: Text(left ?? '', style: hxHeroLabel)),
+              if (right != null) Text(right!, style: hxHeroLabel),
+            ],
           ),
-        ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 /// White figure tile: 12 muted label over a 19/700 coloured amount.
@@ -301,7 +373,7 @@ class HxPair extends StatelessWidget {
   );
 }
 
-enum HxButtonKind { filled, tinted, white, danger, accent }
+enum HxButtonKind { filled, tinted, white, danger, accent, plain }
 
 /// 48 px r14 action: filled brand, tinted brand, white, danger or accent.
 class HxButton extends StatelessWidget {
@@ -325,20 +397,22 @@ class HxButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = switch (kind) {
-      HxButtonKind.filled => (AppColors.primary, Colors.white),
+      HxButtonKind.filled => (Colors.transparent, Colors.white),
       HxButtonKind.tinted => (AppColors.primaryLight, AppColors.primary),
       HxButtonKind.white => (AppColors.surface, AppColors.text),
       HxButtonKind.danger => (AppColors.due, Colors.white),
       HxButtonKind.accent => (AppColors.accent, Colors.white),
+      HxButtonKind.plain => (Colors.transparent, AppColors.primary),
     };
     final enabled = onPressed != null && !busy;
     return Semantics(
       button: true,
       enabled: enabled,
-      child: Material(
-        color: enabled ? bg : bg.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
+      child: HxSurface(
+        gradient: kind == HxButtonKind.filled,
+        radius: 14,
+        opacity: enabled ? 1 : 0.5,
+        color: bg,
         child: InkWell(
           onTap: enabled ? onPressed : null,
           child: SizedBox(
@@ -381,7 +455,7 @@ class HxButton extends StatelessWidget {
   }
 }
 
-/// Initial letter in a tinted r12 square (customer, supplier, shop avatar).
+/// Initial letter in a tinted circle (customer, supplier, shop avatar).
 class HxAvatar extends StatelessWidget {
   const HxAvatar(this.name, {super.key, this.size = 40, this.emoji});
 
@@ -398,7 +472,7 @@ class HxAvatar extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: AppColors.primaryLight,
-      borderRadius: BorderRadius.circular(size * 0.3),
+      borderRadius: BorderRadius.circular(size * (emoji == null ? 0.5 : 0.22)),
     ),
     child: Text(
       emoji ?? (name.trim().isEmpty ? '?' : name.trim().characters.first),
@@ -522,10 +596,9 @@ class HxNotice extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(13),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon ?? fallback, size: 20, color: fg),
-              const SizedBox(width: 10),
+              Icon(icon ?? fallback, size: 26, color: fg),
+              HxRule(color: fg.withValues(alpha: 0.35)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -567,12 +640,16 @@ class HxChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.tone,
+    this.color = AppColors.surface,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final HxTone? tone;
+
+  /// Background of an unselected chip without a [tone].
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -581,15 +658,15 @@ class HxChip extends StatelessWidget {
         : switch (tone) {
             HxTone.danger => (Hx.dueTint, AppColors.due),
             HxTone.warning => (Hx.warnTint, Hx.warnText),
-            _ => (AppColors.surface, AppColors.text),
+            _ => (color, AppColors.text),
           };
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
+      child: HxSurface(
+        gradient: selected,
+        radius: 20,
         color: bg,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -629,66 +706,6 @@ class HxChipBar extends StatelessWidget {
   );
 }
 
-/// Segmented tabs used for transaction kind and report period (white track, brand pill).
-class HxSegments<T> extends StatelessWidget {
-  const HxSegments({
-    super.key,
-    required this.options,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final List<(T, String)> options;
-  final T selected;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Row(
-      children: [
-        for (final (value, label) in options)
-          Expanded(
-            child: Semantics(
-              selected: value == selected,
-              button: true,
-              child: Material(
-                color: value == selected
-                    ? AppColors.primary
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => onSelected(value),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: value == selected
-                            ? Colors.white
-                            : AppColors.textMuted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
-}
-
 /// Numbered rule row (voice entry rules).
 class HxNumbered extends StatelessWidget {
   const HxNumbered(this.number, this.text, {super.key});
@@ -698,36 +715,34 @@ class HxNumbered extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$number',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Row(
+      children: [
+        Container(
+          width: 34,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Text(
+            '$number',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(text, style: Hx.body)),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: Hx.body.copyWith(fontSize: 14, color: AppColors.text),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -762,33 +777,6 @@ class HxKeyValue extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Floating confirmation in the design's dark toast style.
-void showHxToast(BuildContext context, String message, {bool error = false}) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        backgroundColor: error ? AppColors.due : AppColors.primaryDeep,
-        content: Row(
-          children: [
-            Icon(
-              error ? Icons.error_outline : Icons.check_circle,
-              color: error ? Colors.white : const Color(0xFF6EE7B7),
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
 }
 
 /// Form header: 84 px tinted circle with an icon and a short caption under it.
@@ -986,5 +974,408 @@ class HxBrandHeader extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+/// Rounded tappable surface: the brand gradient when [gradient], else [color].
+class HxSurface extends StatelessWidget {
+  const HxSurface({
+    super.key,
+    required this.child,
+    this.gradient = false,
+    this.color = AppColors.surface,
+    this.radius = 14,
+    this.opacity = 1,
+  });
+
+  final Widget child;
+  final bool gradient;
+  final Color color;
+  final double radius;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: opacity,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: gradient ? AppColors.brandGradient : null,
+        color: gradient ? null : color,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// Thin vertical line between an icon and its text.
+class HxRule extends StatelessWidget {
+  const HxRule({super.key, this.height = 34, this.color = AppColors.outline});
+
+  final double height;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    height: height,
+    margin: const EdgeInsets.symmetric(horizontal: 12),
+    color: color,
+  );
+}
+
+/// Segmented tabs (white track, gradient pill); [icons] puts an icon above each label.
+class HxSegments<T> extends StatelessWidget {
+  const HxSegments({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.icons,
+  });
+
+  final List<(T, String)> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final Map<T, IconData>? icons;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      boxShadow: AppShadows.card,
+    ),
+    child: Row(
+      spacing: 4,
+      children: [
+        for (final (value, label) in options)
+          Expanded(
+            child: Semantics(
+              selected: value == selected,
+              button: true,
+              child: HxSurface(
+                gradient: value == selected,
+                radius: 13,
+                color: icons == null
+                    ? Colors.transparent
+                    : AppColors.primaryLight,
+                child: InkWell(
+                  onTap: () => onSelected(value),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      children: [
+                        if (icons?[value] case final icon?)
+                          Icon(
+                            icon,
+                            size: 28,
+                            color: value == selected
+                                ? Colors.white
+                                : AppColors.text,
+                          ),
+                        Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: value == selected
+                                ? Colors.white
+                                : AppColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Floating confirmation: green (rose for errors) with a close button.
+void showHxToast(BuildContext context, String message, {bool error = false}) {
+  final color = error ? AppColors.due : const Color(0xFF05603A);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        backgroundColor: error ? Hx.dueTint : const Color(0xFFDDF8E8),
+        showCloseIcon: true,
+        closeIconColor: color,
+        content: Row(
+          children: [
+            Icon(
+              error ? Icons.error : Icons.check_circle,
+              color: color,
+              size: 22,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+}
+
+/// Field decoration of the design: icon, thin rule, then the text.
+InputDecoration hxInput({
+  IconData? icon,
+  Color iconColor = AppColors.textMuted,
+  String? hint,
+  String? label,
+  String? error,
+  bool money = false,
+  Widget? suffix,
+}) => InputDecoration(
+  hintText: money && hint != null ? '৳ $hint' : hint,
+  labelText: label,
+  errorText: error,
+  errorMaxLines: 2,
+  // Inside the box while empty, above the text once filled.
+  floatingLabelBehavior: FloatingLabelBehavior.auto,
+  prefixIcon: icon == null
+      ? null
+      : Padding(
+          padding: const EdgeInsets.only(left: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 24, color: iconColor),
+              const HxRule(height: 24, color: Color(0xFFC9BDEB)),
+            ],
+          ),
+        ),
+  prefixIconConstraints: const BoxConstraints(minHeight: 48),
+  prefixText: money ? '৳ ' : null,
+  prefixStyle: const TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    color: AppColors.text,
+  ),
+  suffixIcon: suffix,
+);
+
+/// Bold label above a field. The label is read out together with the field.
+class HxLabeled extends StatelessWidget {
+  const HxLabeled(
+    this.label, {
+    super.key,
+    required this.child,
+    this.required = false,
+    this.merge = true,
+  });
+
+  final String label;
+  final Widget child;
+  final bool required;
+
+  /// Off when [child] has buttons of its own (e.g. a stepper).
+  final bool merge;
+
+  @override
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: label,
+            children: [
+              if (required)
+                const TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: AppColors.due),
+                ),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Hx.section,
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+    return merge ? MergeSemantics(child: column) : column;
+  }
+}
+
+/// Card heading: icon in a tinted circle beside a bold title.
+class HxCardTitle extends StatelessWidget {
+  const HxCardTitle(this.icon, this.title, {super.key});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: const BoxDecoration(
+            color: AppColors.primaryLight,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 24, color: AppColors.primary),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Two figures side by side on a tinted panel (মোট | বাকি).
+class HxTotals extends StatelessWidget {
+  const HxTotals(this.left, this.right, {super.key});
+
+  final (String, String) left;
+  final (String, String) right;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget figure((String, String) item, Color color) => Expanded(
+      child: Column(
+        children: [
+          Text(item.$1, style: Hx.section),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              item.$2,
+              style: Hx.amount.copyWith(fontSize: 26, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.primaryLight,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          figure(left, AppColors.primary),
+          const HxRule(height: 40, color: Color(0xFFC9BDEB)),
+          figure(right, AppColors.due),
+        ],
+      ),
+    );
+  }
+}
+
+/// Illustration, title, line and one action for a page with nothing on it yet.
+class HxEmpty extends StatelessWidget {
+  const HxEmpty({
+    super.key,
+    required this.art,
+    required this.title,
+    this.body,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  /// File name in assets/images without extension.
+  final String art;
+  final String title;
+  final String? body;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: Image.asset('assets/images/$art.webp', height: 220),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: AppColors.text,
+          ),
+        ),
+        if (body != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            body!,
+            textAlign: TextAlign.center,
+            style: Hx.body.copyWith(fontSize: 15),
+          ),
+        ],
+        if (onAction != null) ...[
+          const SizedBox(height: 22),
+          HxButton(
+            kind: HxButtonKind.filled,
+            height: 54,
+            icon: Icons.person_add_alt,
+            label: actionLabel!,
+            onPressed: onAction,
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// Icon on a soft square of its own colour (figures, list rows, quick actions).
+class HxTile extends StatelessWidget {
+  const HxTile(this.icon, {super.key, required this.color, this.size = 48});
+
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.11),
+      borderRadius: BorderRadius.circular(size * 0.27),
+    ),
+    child: Icon(icon, size: size * 0.55, color: color),
   );
 }

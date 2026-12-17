@@ -6,6 +6,7 @@ import '../../../../core/utils/money_parser.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/search_field.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../widgets/product_row.dart';
@@ -28,7 +29,7 @@ class _UpdatePricesScreenState extends State<UpdatePricesScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.priceChangeTitle)),
+      appBar: HxAppBar(s.priceChangeTitle),
       body: AnimatedBuilder(
         animation: widget.operations,
         builder: (context, _) {
@@ -49,44 +50,116 @@ class _UpdatePricesScreenState extends State<UpdatePricesScreen> {
                 onChanged: (value) => setState(() => _query = value),
               ),
               Hx.gap,
-              HxCard(
-                children: [
-                  if (products.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        s.noProducts,
-                        textAlign: TextAlign.center,
-                        style: Hx.body,
+              Text(s.productList, style: Hx.section.copyWith(fontSize: 19)),
+              Text(s.productCount(products.length), style: Hx.body),
+              Hx.gap,
+              for (final product in products) ...[
+                _PriceCard(
+                  product: product,
+                  onChange: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => UpdatePriceScreen(
+                        product: product,
+                        operations: widget.operations,
                       ),
                     ),
-                  for (final product in products)
-                    ProductRow(
-                      product: product,
-                      action: SizedBox(
-                        width: 118,
-                        child: HxButton(
-                          height: 40,
-                          icon: Icons.edit_outlined,
-                          label: s.changePrice,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => UpdatePriceScreen(
-                                product: product,
-                                operations: widget.operations,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                  ),
+                ),
+                Hx.gap,
+              ],
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// One product: picture, name, "দাম বদলান", then buying and selling price.
+class _PriceCard extends StatelessWidget {
+  const _PriceCard({required this.product, required this.onChange});
+
+  final Product product;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    Widget price(String label, int paisa, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Hx.body),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatMoney(paisa),
+              style: Hx.amount.copyWith(fontSize: 19, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+    return HxCard(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ProductThumb(product, size: 66),
+            Expanded(
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const HxRule(height: 40),
+                      Expanded(
+                        child: Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Hx.section.copyWith(fontSize: 17),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 128,
+                        child: HxButton(
+                          height: 42,
+                          icon: Icons.edit_outlined,
+                          label: s.changePrice,
+                          onPressed: onChange,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 12, 0, 10),
+                    child: Divider(height: 1),
+                  ),
+                  Row(
+                    children: [
+                      const SizedBox(width: 12),
+                      price(
+                        s.buyShort,
+                        product.purchasePricePaisa,
+                        AppColors.text,
+                      ),
+                      const HxRule(),
+                      price(
+                        s.sellShort,
+                        product.sellingPricePaisa,
+                        AppColors.success,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -109,15 +182,12 @@ class UpdatePriceScreen extends StatefulWidget {
 class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
   final _formKey = GlobalKey<FormState>();
   late final _buy = TextEditingController(
-    text: _plain(widget.product.purchasePricePaisa),
+    text: moneyInput(widget.product.purchasePricePaisa),
   );
   late final _sell = TextEditingController(
-    text: _plain(widget.product.sellingPricePaisa),
+    text: moneyInput(widget.product.sellingPricePaisa),
   );
   bool _busy = false;
-
-  static String _plain(int paisa) =>
-      paisa % 100 == 0 ? '${paisa ~/ 100}' : (paisa / 100).toStringAsFixed(2);
 
   @override
   void dispose() {
@@ -131,7 +201,7 @@ class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
     final s = AppStrings.of(context);
     final p = widget.product;
     return Scaffold(
-      appBar: AppBar(title: Text(s.changePrice)),
+      appBar: HxAppBar(s.changePrice),
       body: Form(
         key: _formKey,
         child: HxPage(
@@ -142,11 +212,7 @@ class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
               children: [
                 Row(
                   children: [
-                    HxAvatar(
-                      p.name,
-                      size: 52,
-                      emoji: productEmoji(p.name, p.category),
-                    ),
+                    ProductThumb(p),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -248,6 +314,9 @@ class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
           stock: p.stock,
           isActive: p.isActive,
           createdAt: p.createdAt,
+          supplierId: p.supplierId,
+          imageId: p.imageId,
+          image: p.image,
         ),
       );
       if (!mounted) return;

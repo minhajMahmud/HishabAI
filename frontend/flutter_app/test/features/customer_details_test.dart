@@ -71,7 +71,8 @@ void main() {
       ),
     );
 
-    expect(find.text('৳ 500'), findsOneWidget);
+    // Nothing paid yet, so the due and the total are the same.
+    expect(find.text('৳ 500'), findsNWidgets(2));
     final payment = tester.getTopLeft(find.text('Payment received'));
     final sale = tester.getTopLeft(find.text('Sale: Rice'));
     expect(payment.dy, lessThan(sale.dy));
@@ -79,7 +80,7 @@ void main() {
     expect(find.text('+৳ 900'), findsOneWidget);
     expect(find.text('−৳ 400'), findsOneWidget);
 
-    await tester.tap(find.text(en.takePayment('৳ 500')));
+    await tester.tap(find.text(en.takePayment));
     await tester.pumpAndSettle();
     expect(find.byType(RecordPaymentScreen), findsOneWidget);
     Navigator.of(tester.element(find.byType(RecordPaymentScreen))).pop();
@@ -92,6 +93,9 @@ void main() {
     );
     expect(screen.initialKind, TransactionKind.sale);
     expect(screen.initialCustomerId, 'c1');
+    // Credit to this customer is always a sale.
+    expect(find.text(en.purchase), findsNothing);
+    expect(find.text(en.expense), findsNothing);
   });
 
   testWidgets('inactive customer cannot take new credit', (tester) async {

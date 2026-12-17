@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
 
@@ -19,7 +20,7 @@ class SqfliteMerchantOperationsRepository
     final directory = await getDatabasesPath();
     return openDatabase(
       '$directory/hishab_ai.db',
-      version: 3,
+      version: 4,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async {
         await db.execute('''
@@ -42,7 +43,8 @@ class SqfliteMerchantOperationsRepository
             id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, name TEXT NOT NULL,
             category TEXT NOT NULL, unit TEXT NOT NULL, purchase_price_paisa INTEGER NOT NULL,
             selling_price_paisa INTEGER NOT NULL, minimum_stock REAL NOT NULL,
-            active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
+            active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
+            supplier_id TEXT, image_id TEXT, image BLOB
           )
         ''');
         await db.execute('''
@@ -126,6 +128,15 @@ class SqfliteMerchantOperationsRepository
         if (oldVersion < 3) {
           await _createOutboxTable(db);
           await _rebuildOutbox(db);
+        }
+        if (oldVersion < 4) {
+          for (final column in [
+            'supplier_id TEXT',
+            'image_id TEXT',
+            'image BLOB',
+          ]) {
+            await db.execute('ALTER TABLE products ADD COLUMN $column');
+          }
         }
       },
     );
@@ -337,6 +348,9 @@ class SqfliteMerchantOperationsRepository
             stock: (row['stock']! as num).toDouble(),
             isActive: row['active'] == 1,
             createdAt: DateTime.parse(row['created_at']! as String),
+            supplierId: row['supplier_id'] as String?,
+            imageId: row['image_id'] as String?,
+            image: row['image'] as Uint8List?,
           ),
         )
         .toList();
@@ -425,6 +439,9 @@ class SqfliteMerchantOperationsRepository
         'minimum_stock': product.minimumStock,
         'active': product.isActive ? 1 : 0,
         'created_at': old?['created_at'] ?? now.toIso8601String(),
+        'supplier_id': product.supplierId,
+        'image_id': product.imageId,
+        'image': product.image,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (old == null ||
           old['purchase_price_paisa'] != product.purchasePricePaisa ||
@@ -460,6 +477,12 @@ class SqfliteMerchantOperationsRepository
         'minimum_stock': product.minimumStock,
         'active': product.isActive,
         'opening_stock': old == null ? openingStock : 0,
+        'supplier_id': product.supplierId,
+        // A photo is uploaded only when it changed.
+        if (old?['image_id'] != product.imageId) ...{
+          'image': product.image == null ? null : base64Encode(product.image!),
+          'image_id': product.imageId,
+        },
       });
     });
     return Product(
@@ -473,6 +496,9 @@ class SqfliteMerchantOperationsRepository
       stock: product.id.isEmpty ? openingStock : product.stock,
       isActive: product.isActive,
       createdAt: product.createdAt ?? now,
+      supplierId: product.supplierId,
+      imageId: product.imageId,
+      image: product.image,
     );
   }
 
@@ -1291,6 +1317,32 @@ class SqfliteMerchantOperationsRepository
   }
 
   @override
+  Future<List<String>> productsMissingPhoto(String shopId) async {
+    final rows = await (await _database).query(
+      'products',
+      columns: ['id'],
+      where: 'shop_id = ? AND image_id IS NOT NULL AND image IS NULL',
+      whereArgs: [shopId],
+    );
+    return [for (final row in rows) row['id']! as String];
+  }
+
+  @override
+  Future<void> savePhoto(
+    String shopId,
+    String productId,
+    String imageId,
+    Uint8List image,
+  ) async {
+    await (await _database).update(
+      'products',
+      {'image': image},
+      where: 'shop_id = ? AND id = ? AND image_id = ?',
+      whereArgs: [shopId, productId, imageId],
+    );
+  }
+
+  @override
   Future<bool> applySnapshot(
     String shopId,
     Map<String, dynamic> snapshot,
@@ -1310,6 +1362,16 @@ class SqfliteMerchantOperationsRepository
         ),
       );
       if ((unsent ?? 0) > 0) return false;
+      // Snapshots carry only photo ids; photos already on this device are kept.
+      final photos = {
+        for (final row in await txn.query(
+          'products',
+          columns: ['image_id', 'image'],
+          where: 'shop_id = ? AND image IS NOT NULL',
+          whereArgs: [shopId],
+        ))
+          row['image_id']: row['image'],
+      };
       for (final table in [
         'customers',
         'suppliers',
@@ -1358,6 +1420,9 @@ class SqfliteMerchantOperationsRepository
           'minimum_stock': p['minimum_stock'],
           'active': p['active'] == true ? 1 : 0,
           'created_at': local(p['created_at']),
+          'supplier_id': p['supplier_id'],
+          'image_id': p['image_id'],
+          'image': photos[p['image_id']],
         });
       }
       // History before the window arrives folded into one opening row per party or product.

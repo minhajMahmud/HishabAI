@@ -146,12 +146,16 @@ void main() {
       await pumpVoice(tester, source);
       expect(find.text(en.startDemoRecording), findsNothing);
 
+      await tester.ensureVisible(find.text(en.makeDraft));
+      await tester.pump();
       await tester.tap(find.text(en.makeDraft));
       await tester.pump();
       expect(find.text(en.typeTransactionRequired), findsOneWidget);
       expect(source.parsed, isNull);
 
       await tester.enterText(find.byType(TextField), 'Sold rice to Rahim');
+      await tester.ensureVisible(find.text(en.makeDraft));
+      await tester.pump();
       await tester.tap(find.text(en.makeDraft));
       await tester.pumpAndSettle();
       expect(source.parsed, 'Sold rice to Rahim');
@@ -206,6 +210,8 @@ void main() {
     await pumpVoice(tester, const DemoVoiceTransactionDataSource());
     expect(find.text(en.startDemoRecording), findsWidgets);
     await tester.enterText(find.byType(TextField), 'Sold rice');
+    await tester.ensureVisible(find.text(en.makeDraft));
+    await tester.pump();
     await tester.tap(find.text(en.makeDraft));
     await tester.pumpAndSettle();
     expect(find.byType(VoiceReviewScreen), findsNothing);

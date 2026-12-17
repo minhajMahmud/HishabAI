@@ -1,3 +1,5 @@
+import base64
+
 from app.tests.conftest import API, SHOP, auth, register, uid
 
 
@@ -68,6 +70,34 @@ def test_product_rules_and_derived_stock(client, merchant):
     assert product["stock"] == 1.5 and product["status"] == "low"
     kinds = [m["kind"] for m in client.get(f"{API}/products/{p['id']}/movements", headers=merchant).json()]
     assert kinds == ["adjustment", "opening"]
+
+
+def test_product_photo_and_supplier(client, merchant):
+    other = auth(register(client, mobile="01912345678"))
+    client.post(f"{API}/shop", json={**SHOP, "mobile": "01912345678"}, headers=other)
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 50).decode()
+    supplier = make_supplier(client, merchant)
+    p = make_product(client, merchant)
+    url = f"{API}/products/{p['id']}"
+    base = {k: p[k] for k in ("name", "category", "unit", "purchase_price_paisa", "selling_price_paisa")}
+    assert client.get(f"{url}/image", headers=merchant).status_code == 404
+    saved = client.put(url, json=base | {"image": png, "image_id": "photo-1", "supplier_id": supplier["id"]},
+                       headers=merchant).json()
+    assert (saved["image_id"], saved["supplier_id"]) == ("photo-1", supplier["id"])
+    assert client.get(f"{url}/image", headers=merchant).json() == {"image_id": "photo-1", "image": png}
+    assert client.get(f"{url}/image", headers=other).status_code == 403
+    # An older client that sends neither field must not wipe them.
+    assert client.put(url, json=base, headers=merchant).json()["image_id"] == "photo-1"
+    row = client.get(f"{API}/sync/snapshot", headers=merchant).json()["products"][0]
+    assert (row["image_id"], row["supplier_id"], "image" in row) == ("photo-1", supplier["id"], False)
+    too_big = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 400_000).decode()
+    for bad in ("not base64!", base64.b64encode(b"<svg/>").decode(), too_big):
+        r = client.put(url, json=base | {"image": bad}, headers=merchant)
+        assert (r.status_code, r.json()["error"]["id"]) == (400, "ERR-INV-017")
+    foreign = make_supplier(client, other)
+    assert client.put(url, json=base | {"supplier_id": foreign["id"]}, headers=merchant).status_code == 403
+    cleared = client.put(url, json=base | {"image": None, "supplier_id": None}, headers=merchant).json()
+    assert (cleared["image_id"], cleared["supplier_id"]) == (None, None)
 
 
 def test_credit_sale_updates_stock_ledger_and_is_idempotent(client, merchant):

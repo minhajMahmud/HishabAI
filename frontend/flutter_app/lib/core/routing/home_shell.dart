@@ -31,6 +31,7 @@ import '../theme/app_theme.dart';
 import '../widgets/adaptive_navigation.dart';
 import '../widgets/hishab_ui.dart';
 import '../widgets/motion.dart';
+import '../widgets/shell_header.dart';
 import '../widgets/state_view.dart';
 import '../widgets/responsive.dart';
 import 'app_routes.dart';
@@ -92,6 +93,11 @@ class _HomeShellState extends State<HomeShell> {
 
   bool get _isOwner => widget.role == AppRole.shopOwner;
   bool _can(String permission) => widget.operations.can(permission);
+  bool get _canScan => RoleNavigation.canOpen(
+    widget.role,
+    MenuEntry.scanInvoice,
+    widget.operations.permissions,
+  );
 
   @override
   void initState() {
@@ -171,24 +177,32 @@ class _HomeShellState extends State<HomeShell> {
     }
     final index = _index.clamp(0, sections.length - 1);
     final section = sections[index];
-    return AdaptiveNavigationScaffold(
-      selectedIndex: index,
-      onSelected: (i) => setState(() => _index = i),
-      brandLabel: widget.shopName,
-      destinations: [
-        for (final item in sections)
-          switch (RoleNavigation.destination(item, s)) {
-            (final icon, final selected, final label) => NavDestination(
-              icon: icon,
-              selectedIcon: selected,
-              label: label,
-            ),
-          },
-      ],
-      body: KeyedSubtree(
-        key: ValueKey(section),
-        // Builder gives a context inside the tab's Navigator, so _push keeps the nav bar visible.
-        child: Builder(builder: (tab) => _sectionBody(tab, section)),
+    return ShellActions(
+      operations: widget.operations,
+      onScanInvoice: _canScan ? _openInvoiceCapture : null,
+      onNotifications: _isOwner || _can(ShopPermission.notifications)
+          ? _openNotifications
+          : null,
+      child: AdaptiveNavigationScaffold(
+        selectedIndex: index,
+        onSelected: (i) => setState(() => _index = i),
+        brandLabel: widget.shopName,
+        destinations: [
+          for (final item in sections)
+            switch (RoleNavigation.destination(item, s)) {
+              (final icon, final selected, final label) => NavDestination(
+                icon: icon,
+                selectedIcon: selected,
+                label: label,
+                barLabel: item == AppSection.voice ? s.voiceEntry : null,
+              ),
+            },
+        ],
+        body: KeyedSubtree(
+          key: ValueKey(section),
+          // Builder gives a context inside the tab's Navigator, so _push keeps the nav bar visible.
+          child: Builder(builder: (tab) => _sectionBody(tab, section)),
+        ),
       ),
     );
   }
@@ -204,11 +218,9 @@ class _HomeShellState extends State<HomeShell> {
       AppSection.dashboard => DashboardScreen(
         shopName: widget.shopName,
         openingCashPaisa: widget.openingCashPaisa,
-        businessType: widget.businessType,
         operations: widget.operations,
         onCustomers: () => _selectSection(AppSection.khata),
         onInventory: () => _selectSection(AppSection.inventory),
-        onVoice: () => _selectSection(AppSection.voice),
         onScanInvoice: () => _openInvoiceCapture(context),
         onTransactions: () => _push(
           context,
@@ -219,14 +231,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
         onSuppliers: () =>
             _push(context, SupplierListScreen(operations: widget.operations)),
-        onNotifications: () => _push(
-          context,
-          NotificationListScreen(
-            operations: widget.operations,
-            onOpenTarget: (notification) =>
-                _openNotificationTarget(context, notification),
-          ),
-        ),
+        onNotifications: () => _openNotifications(context),
         onInsights: () => _push(
           context,
           InsightsScreen(dataSource: widget.insightDataSource),
@@ -266,14 +271,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         onNotifications: _can(ShopPermission.notifications)
-            ? () => _push(
-                context,
-                NotificationListScreen(
-                  operations: widget.operations,
-                  onOpenTarget: (notification) =>
-                      _openNotificationTarget(context, notification),
-                ),
-              )
+            ? () => _openNotifications(context)
             : null,
         onVoice: _can(ShopPermission.voice)
             ? () => _push(
@@ -284,14 +282,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               )
             : null,
-        onScanInvoice:
-            RoleNavigation.canOpen(
-              widget.role,
-              MenuEntry.scanInvoice,
-              widget.operations.permissions,
-            )
-            ? () => _openInvoiceCapture(context)
-            : null,
+        onScanInvoice: _canScan ? () => _openInvoiceCapture(context) : null,
       ),
       AppSection.transactions => TransactionListScreen(
         operations: widget.operations,
@@ -319,14 +310,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       AppSection.inventory => InventoryDashboardScreen(
         operations: widget.operations,
-        onScanInvoice:
-            RoleNavigation.canOpen(
-              widget.role,
-              MenuEntry.scanInvoice,
-              widget.operations.permissions,
-            )
-            ? () => _openInvoiceCapture(context)
-            : null,
+        ownerActions: _isOwner,
       ),
       AppSection.more => _moreMenu(context, s),
       AppSection.customerHome ||
@@ -439,7 +423,10 @@ class _HomeShellState extends State<HomeShell> {
       title: s.inventory,
       onTap: () => _push(
         context,
-        InventoryDashboardScreen(operations: widget.operations),
+        InventoryDashboardScreen(
+          operations: widget.operations,
+          ownerActions: _isOwner,
+        ),
       ),
     ),
     MenuEntry.suppliers => _MoreRow(
@@ -475,14 +462,7 @@ class _HomeShellState extends State<HomeShell> {
     ),
     MenuEntry.notifications => _MoreRow(
       title: s.notifications,
-      onTap: () => _push(
-        context,
-        NotificationListScreen(
-          operations: widget.operations,
-          onOpenTarget: (notification) =>
-              _openNotificationTarget(context, notification),
-        ),
-      ),
+      onTap: () => _openNotifications(context),
     ),
     MenuEntry.syncStatus => _MoreRow(
       title: s.syncStatus,
@@ -548,6 +528,15 @@ class _HomeShellState extends State<HomeShell> {
           operations: widget.operations,
         ),
       ),
+    ),
+  );
+
+  void _openNotifications(BuildContext context) => _push(
+    context,
+    NotificationListScreen(
+      operations: widget.operations,
+      onOpenTarget: (notification) =>
+          _openNotificationTarget(context, notification),
     ),
   );
 

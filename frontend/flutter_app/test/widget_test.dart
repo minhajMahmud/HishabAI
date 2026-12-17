@@ -199,10 +199,8 @@ void main() {
       ),
     );
 
-    expect(
-      find.widgetWithText(TextFormField, en.purchasePrice),
-      findsOneWidget,
-    );
+    expect(find.text(en.purchasePrice), findsOneWidget);
+    expect(find.text(en.sellingPrice), findsNothing);
   });
 
   testWidgets('transaction confirmation disables repeat submission', (
@@ -422,9 +420,18 @@ void main() {
       expect(find.text("Today's sales ৳ 8"), findsOneWidget);
       expect(find.text('৳ 107'), findsOneWidget);
       expect(find.textContaining('৳ 6'), findsAtLeastNWidgets(1));
-      // No customers yet: the setup checklist stays, with products ticked off.
+      // Only the customer step is left of the setup checklist.
+      expect(find.text(en.stepsLeft(1)), findsOneWidget);
+      expect(find.text('Add customer'), findsNothing);
+      await tester.ensureVisible(find.text(en.gettingStarted));
+      await tester.tap(find.text(en.gettingStarted));
+      await tester.pumpAndSettle();
       expect(find.text('Add customer'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
+      expect(find.text(en.addProduct), findsNothing);
+
+      await tester.tap(find.byTooltip(en.hideBalance));
+      await tester.pumpAndSettle();
+      expect(find.text('৳ 107'), findsNothing);
       await tester.scrollUntilVisible(
         find.text(en.lowStockTitle('Rice')),
         200,

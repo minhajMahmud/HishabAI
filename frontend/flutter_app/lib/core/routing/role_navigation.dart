@@ -3,6 +3,28 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/shop_profile/domain/entities/shop_member.dart';
 import '../localization/app_strings.dart';
 
+// Open book and box from cupertino_icons; Material has no such outlines.
+const _book = IconData(
+  0xf3e7,
+  fontFamily: 'CupertinoIcons',
+  fontPackage: 'cupertino_icons',
+);
+const _bookFill = IconData(
+  0xf3e8,
+  fontFamily: 'CupertinoIcons',
+  fontPackage: 'cupertino_icons',
+);
+const _box = IconData(
+  0xf61b,
+  fontFamily: 'CupertinoIcons',
+  fontPackage: 'cupertino_icons',
+);
+const _boxFill = IconData(
+  0xf61c,
+  fontFamily: 'CupertinoIcons',
+  fontPackage: 'cupertino_icons',
+);
+
 /// Portals (docs/requirements/srs_amendment_roles.md). Public registration creates a shopOwner (the SRS
 /// "merchant" who creates a shop) or a customer; workers join by an owner's invitation; admins are provisioned
 /// server-side. Shop-level permissions of a worker come from the shop ([ShopPermission]).
@@ -136,7 +158,7 @@ abstract final class RoleNavigation {
     AppSection section,
     AppStrings s,
   ) => switch (section) {
-    AppSection.dashboard => (Icons.dashboard_outlined, Icons.dashboard, s.home),
+    AppSection.dashboard => (Icons.home_outlined, Icons.home, s.home),
     AppSection.workerHome => (Icons.home_outlined, Icons.home, s.home),
     AppSection.transactions => (
       Icons.receipt_long_outlined,
@@ -149,12 +171,8 @@ abstract final class RoleNavigation {
       Icons.document_scanner,
       s.isBn ? 'চালান' : 'Invoice',
     ),
-    AppSection.khata => (Icons.menu_book_outlined, Icons.menu_book, s.khata),
-    AppSection.inventory => (
-      Icons.inventory_2_outlined,
-      Icons.inventory_2,
-      s.isBn ? 'স্টক' : 'Stock',
-    ),
+    AppSection.khata => (_book, _bookFill, s.khata),
+    AppSection.inventory => (_box, _boxFill, s.isBn ? 'স্টক' : 'Stock'),
     AppSection.more => (Icons.more_horiz, Icons.more_horiz, s.more),
     AppSection.customerHome => (Icons.home_outlined, Icons.home, s.home),
     AppSection.purchases => (

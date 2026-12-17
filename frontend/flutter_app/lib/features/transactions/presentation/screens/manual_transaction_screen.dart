@@ -5,8 +5,12 @@ import '../../../../core/utils/money_parser.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/payment_methods.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
+import '../../../../shared/widgets/party_picker.dart';
+import '../../../inventory/presentation/widgets/product_row.dart';
 import 'transaction_confirmation_screen.dart';
 import '../providers/merchant_operations_controller.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
@@ -24,6 +28,7 @@ class ManualTransactionScreen extends StatefulWidget {
     this.initialUnitPricePaisa,
     this.initialPaidPaisa,
     this.initialPaymentMethod,
+    this.saleOnly = false,
   });
 
   final MerchantOperationsController operations;
@@ -36,6 +41,9 @@ class ManualTransactionScreen extends StatefulWidget {
   final int? initialPaidPaisa;
   final String? initialPaymentMethod;
 
+  /// Opened from a customer's account: no purchase or expense tabs.
+  final bool saleOnly;
+
   @override
   State<ManualTransactionScreen> createState() =>
       _ManualTransactionScreenState();
@@ -44,15 +52,18 @@ class ManualTransactionScreen extends StatefulWidget {
 class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
   final _formKey = GlobalKey<FormState>();
   late final _quantity = TextEditingController(
-    text: (widget.initialQuantity ?? 1).toString(),
+    text: formatQuantity(widget.initialQuantity ?? 1),
   );
   late final _unitPrice = TextEditingController(
     text: widget.initialUnitPricePaisa == null
         ? ''
-        : (widget.initialUnitPricePaisa! / 100).toStringAsFixed(2),
+        : moneyInput(widget.initialUnitPricePaisa!),
   );
   late final _paid = TextEditingController(
-    text: ((widget.initialPaidPaisa ?? 0) / 100).toStringAsFixed(2),
+    // Empty means nothing was paid yet.
+    text: (widget.initialPaidPaisa ?? 0) == 0
+        ? ''
+        : moneyInput(widget.initialPaidPaisa!),
   );
   final _expenseAmount = TextEditingController();
   final _category = TextEditingController();
@@ -108,222 +119,288 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                   (parseMoneyPaisa(_unitPrice.text) ?? 0))
               .round();
 
+    final price = _kind == TransactionKind.purchase
+        ? s.purchasePrice
+        : s.sellingPrice;
     return Scaffold(
-      appBar: AppBar(title: Text(s.newTransaction)),
+      appBar: HxAppBar(widget.saleOnly ? s.gaveOnCredit : s.newTransaction),
       body: Form(
         key: _formKey,
         child: HxPage(
           spacing: 14,
           children: [
             // Only kinds the user may record (worker permissions; the server checks too).
-            HxChipBar(
-              chips: [
-                for (final (kind, label, allowed) in [
-                  (
-                    TransactionKind.sale,
-                    s.sale,
-                    widget.operations.can(ShopPermission.sales),
-                  ),
-                  (
-                    TransactionKind.purchase,
-                    s.purchase,
-                    widget.operations.can(ShopPermission.purchases),
-                  ),
-                  (
-                    TransactionKind.expense,
-                    s.expense,
-                    widget.operations.can(ShopPermission.purchases),
-                  ),
-                ])
-                  if (allowed)
-                    HxChip(
-                      label: label,
-                      selected: _kind == kind,
-                      onTap: () => setState(() {
-                        _kind = kind;
-                        _partyId = null;
-                        _productId = null;
-                      }),
-                    ),
-              ],
-            ),
-            if (_kind != TransactionKind.expense) ...[
-              DropdownButtonFormField<String>(
-                initialValue: partyNames.containsKey(_partyId)
-                    ? _partyId
-                    : null,
-                decoration: InputDecoration(
-                  labelText: _kind == TransactionKind.sale
-                      ? s.customer
-                      : s.supplier,
-                  helperText: _kind == TransactionKind.sale
-                      ? s.walkInSale
-                      : null,
-                ),
-                items: partyNames.entries
-                    .map(
-                      (entry) => DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
-                      ),
-                    )
-                    .toList(),
+            if (!widget.saleOnly)
+              HxSegments<TransactionKind>(
+                icons: const {
+                  TransactionKind.sale: Icons.shopping_cart_outlined,
+                  TransactionKind.purchase: Icons.shopping_bag_outlined,
+                  TransactionKind.expense:
+                      Icons.account_balance_wallet_outlined,
+                },
+                options: [
+                  if (widget.operations.can(ShopPermission.sales))
+                    (TransactionKind.sale, s.sale),
+                  if (widget.operations.can(ShopPermission.purchases)) ...[
+                    (TransactionKind.purchase, s.purchase),
+                    (TransactionKind.expense, s.expense),
+                  ],
+                ],
+                selected: _kind,
+                onSelected: (kind) => setState(() {
+                  if (kind == _kind) return;
+                  _kind = kind;
+                  _partyId = null;
+                  _productId = null;
+                  _unitPrice.clear();
+                }),
+              ),
+            if (_kind != TransactionKind.expense)
+              PartyPicker(
+                label: _kind == TransactionKind.sale ? s.customer : s.supplier,
+                hint: _kind == TransactionKind.sale
+                    ? s.selectCustomer
+                    : s.selectSupplier,
+                noneLabel: _kind == TransactionKind.sale
+                    ? s.walkInSale
+                    : s.noSupplier,
+                emptyIcon: _kind == TransactionKind.sale
+                    ? Icons.person_outline
+                    : Icons.local_shipping_outlined,
+                names: partyNames,
+                selected: _partyId,
                 onChanged: (value) => setState(() => _partyId = value),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: productNames.containsKey(_productId)
-                    ? _productId
-                    : null,
-                decoration: InputDecoration(labelText: s.productName),
-                items: productNames.entries
-                    .map(
-                      (entry) => DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
+            HxCard(
+              divided: false,
+              padding: const EdgeInsets.all(14),
+              children: [
+                if (_kind != TransactionKind.expense) ...[
+                  HxLabeled(
+                    s.productName,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(_kind),
+                      isExpanded: true,
+                      initialValue: productNames.containsKey(_productId)
+                          ? _productId
+                          : null,
+                      decoration: hxInput(
+                        icon: Icons.inventory_2_outlined,
+                        iconColor: AppColors.primary,
+                        hint: s.selectProduct,
                       ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _productId = value;
-                    final matches = products.where((item) => item.id == value);
-                    final Product? product = matches.isEmpty
-                        ? null
-                        : matches.first;
-                    if (product != null) {
-                      _unitPrice.text =
-                          ((_kind == TransactionKind.sale
-                                      ? product.sellingPricePaisa
-                                      : product.purchasePricePaisa) /
-                                  100)
-                              .toStringAsFixed(2);
-                    }
-                  });
-                },
-                validator: (value) => value == null ? s.productName : null,
-              ),
-              if (selectedProduct != null && _kind == TransactionKind.sale)
-                HxNotice(
-                  tone: HxTone.info,
-                  icon: Icons.inventory_2_outlined,
-                  title: s.inStockNow(
-                    '${selectedProduct.stock} ${selectedProduct.unit}',
+                      items: [
+                        for (final entry in productNames.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(
+                              entry.value,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() {
+                        _productId = value;
+                        final product = products
+                            .where((item) => item.id == value)
+                            .firstOrNull;
+                        if (product != null) {
+                          _unitPrice.text = moneyInput(
+                            _kind == TransactionKind.sale
+                                ? product.sellingPricePaisa
+                                : product.purchasePricePaisa,
+                          );
+                        }
+                      }),
+                      validator: (value) =>
+                          value == null ? s.selectProduct : null,
+                    ),
+                  ),
+                  if (selectedProduct != null && _kind == TransactionKind.sale)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        s.inStockNow(
+                          '${formatQuantity(selectedProduct.stock)} ${selectedProduct.unit}',
+                        ),
+                        style: Hx.body.copyWith(color: AppColors.primary),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  HxPair(
+                    HxLabeled(
+                      s.quantity,
+                      merge: false,
+                      child: TextFormField(
+                        controller: _quantity,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text,
+                        ),
+                        decoration: InputDecoration(
+                          errorMaxLines: 2,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                          ),
+                          prefixIcon: _step(Icons.remove, s.decrease, -1),
+                          suffixIcon: _step(Icons.add, s.increase, 1),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        validator: (value) {
+                          final quantity = parseQuantity(value ?? '');
+                          if (quantity == null || quantity <= 0) {
+                            return s.quantity;
+                          }
+                          if (_kind == TransactionKind.sale &&
+                              selectedProduct != null &&
+                              quantity > selectedProduct.stock) {
+                            return s.stockLeft(
+                              '${formatQuantity(selectedProduct.stock)} ${selectedProduct.unit}',
+                            );
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    HxLabeled(
+                      price,
+                      child: _money(
+                        _unitPrice,
+                        (value) =>
+                            parseMoneyPaisa(value) == null ? price : null,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  HxLabeled(
+                    s.expenseAmount,
+                    child: _money(
+                      _expenseAmount,
+                      (value) => (parseMoneyPaisa(value) ?? 0) == 0
+                          ? s.expenseAmount
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  HxLabeled(
+                    s.expenseCategory,
+                    child: TextFormField(
+                      controller: _category,
+                      decoration: hxInput(
+                        icon: Icons.sell_outlined,
+                        hint: s.expenseCategoryHint,
+                      ),
+                      validator: (value) => (value?.trim().isNotEmpty ?? false)
+                          ? null
+                          : s.expenseCategoryHint,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                HxPair(
+                  HxLabeled(
+                    s.cashPaid,
+                    child: _money(_paid, (value) {
+                      final paid = value.trim().isEmpty
+                          ? 0
+                          : parseMoneyPaisa(value);
+                      return paid == null || paid > total ? s.paid : null;
+                    }),
+                  ),
+                  HxLabeled(
+                    s.paymentMethod,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _paymentMethod,
+                      decoration: hxInput(
+                        icon: paymentMethodIcon(_paymentMethod),
+                        iconColor: AppColors.success,
+                      ),
+                      items: [
+                        for (final method in paymentMethods)
+                          DropdownMenuItem(
+                            value: method,
+                            child: Text(
+                              s.paymentMethodLabel(method),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setState(() => _paymentMethod = value ?? 'CASH'),
+                    ),
                   ),
                 ),
-              TextFormField(
-                controller: _quantity,
-                decoration: InputDecoration(labelText: s.quantity),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 16),
+                HxTotals(
+                  (s.total, formatMoney(total)),
+                  (
+                    s.due,
+                    formatMoney(total - (parseMoneyPaisa(_paid.text) ?? 0)),
+                  ),
                 ),
-                onChanged: (_) => setState(() {}),
-                validator: (value) {
-                  final quantity = parseQuantity(value ?? '');
-                  if (quantity == null || quantity <= 0) return s.quantity;
-                  if (_kind == TransactionKind.sale &&
-                      selectedProduct != null &&
-                      quantity > selectedProduct.stock) {
-                    return s.currentStock;
-                  }
-                  return null;
-                },
-              ),
-              TextFormField(
-                controller: _unitPrice,
-                decoration: InputDecoration(
-                  labelText: _kind == TransactionKind.purchase
-                      ? s.purchasePrice
-                      : s.sellingPrice,
-                  prefixText: '৳ ',
+                const SizedBox(height: 14),
+                HxLabeled(
+                  s.noteOptional,
+                  child: TextFormField(
+                    controller: _note,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: hxInput(
+                      icon: Icons.edit_outlined,
+                      hint: s.noteHint,
+                    ),
+                  ),
                 ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                onChanged: (_) => setState(() {}),
-                validator: (value) => parseMoneyPaisa(value ?? '') == null
-                    ? (_kind == TransactionKind.purchase
-                          ? s.purchasePrice
-                          : s.sellingPrice)
-                    : null,
-              ),
-            ] else ...[
-              TextFormField(
-                controller: _expenseAmount,
-                decoration: InputDecoration(
-                  labelText: s.amount,
-                  prefixText: '৳ ',
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                onChanged: (_) => setState(() {}),
-                validator: (value) {
-                  final amount = parseMoneyPaisa(value ?? '');
-                  return amount == null || amount == 0 ? s.amount : null;
-                },
-              ),
-              TextFormField(
-                controller: _category,
-                decoration: InputDecoration(labelText: s.expenseCategory),
-                validator: (value) => (value?.trim().isNotEmpty ?? false)
-                    ? null
-                    : s.expenseCategory,
-              ),
-            ],
-            TextFormField(
-              controller: _paid,
-              decoration: InputDecoration(
-                labelText: s.cashPaid,
-                prefixText: '৳ ',
-              ),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              onChanged: (_) => setState(() {}),
-              validator: (value) {
-                final paid = parseMoneyPaisa(value ?? '');
-                return paid == null || paid > total ? s.paid : null;
-              },
-            ),
-            DropdownButtonFormField<String>(
-              initialValue: _paymentMethod,
-              decoration: InputDecoration(labelText: s.paymentMethod),
-              items: [
-                DropdownMenuItem(value: 'CASH', child: Text(s.cash)),
-                DropdownMenuItem(value: 'BANK', child: Text(s.bank)),
-                DropdownMenuItem(
-                  value: 'MOBILE_BANKING',
-                  child: Text(s.mobileBanking),
-                ),
-                DropdownMenuItem(value: 'OTHER', child: Text(s.other)),
-              ],
-              onChanged: (value) =>
-                  setState(() => _paymentMethod = value ?? 'CASH'),
-            ),
-            HxCard(
-              children: [
-                HxKeyValue(s.total, formatMoney(total)),
-                HxKeyValue(
-                  s.due,
-                  formatMoney(total - (parseMoneyPaisa(_paid.text) ?? 0)),
-                  valueColor: AppColors.due,
+                const SizedBox(height: 16),
+                HxButton(
+                  kind: HxButtonKind.filled,
+                  height: 54,
+                  icon: Icons.check_circle,
+                  label: s.verifyAction,
+                  onPressed: _continue,
                 ),
               ],
-            ),
-            TextFormField(
-              controller: _note,
-              decoration: InputDecoration(labelText: s.noteOptional),
-            ),
-            HxButton(
-              kind: HxButtonKind.filled,
-              label: s.verifyAction,
-              onPressed: _continue,
             ),
           ],
         ),
       ),
     );
   }
+
+  /// Plus or minus button inside the quantity box; never goes below zero.
+  Widget _step(IconData icon, String tooltip, int by) => Padding(
+    padding: const EdgeInsets.all(6),
+    child: IconButton(
+      tooltip: tooltip,
+      color: AppColors.primary,
+      style: IconButton.styleFrom(
+        backgroundColor: AppColors.primaryLight,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      onPressed: () {
+        final next = (parseQuantity(_quantity.text) ?? 0) + by;
+        if (next > 0) setState(() => _quantity.text = formatQuantity(next));
+      },
+      icon: Icon(icon),
+    ),
+  );
+
+  Widget _money(
+    TextEditingController controller,
+    String? Function(String value) validator,
+  ) => TextFormField(
+    controller: controller,
+    decoration: hxInput(hint: '0.00', money: true),
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    onChanged: (_) => setState(() {}),
+    validator: (value) => validator(value ?? ''),
+  );
 
   void _continue() {
     if (!_formKey.currentState!.validate()) return;
@@ -338,7 +415,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                 unitPricePaisa: parseMoneyPaisa(_unitPrice.text)!,
               ),
             ],
-      paidPaisa: parseMoneyPaisa(_paid.text)!,
+      paidPaisa: parseMoneyPaisa(_paid.text) ?? 0,
       paymentMethod: _paymentMethod,
       clientId: _clientId,
       customerId: _kind == TransactionKind.sale ? _partyId : null,

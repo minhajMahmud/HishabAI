@@ -1,11 +1,17 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/money_parser.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/payment_methods.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
+import '../../../../shared/widgets/party_picker.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-PAY-01 — FR-PAY-01, FR-PAY-03, FR-PAY-06. Customer and supplier balances are separate.
@@ -64,75 +70,150 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
         : null;
     final due = customer?.duePaisa ?? supplier?.outstandingPaisa ?? 0;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(isCustomer ? s.receivePayment : s.paySupplier),
-      ),
+      appBar: HxAppBar(isCustomer ? s.receivePayment : s.paySupplier),
       body: Form(
         key: _formKey,
         child: HxPage(
           spacing: 14,
           children: [
-            DropdownButtonFormField<String>(
-              initialValue: validPartyId,
-              decoration: InputDecoration(
-                labelText: isCustomer ? s.customer : s.supplier,
-              ),
-              items: names.entries
-                  .map(
-                    (entry) => DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    ),
-                  )
-                  .toList(),
+            PartyPicker(
+              label: isCustomer ? s.customer : s.supplier,
+              hint: isCustomer ? s.selectCustomer : s.selectSupplier,
+              emptyIcon: isCustomer
+                  ? Icons.person_outline
+                  : Icons.local_shipping_outlined,
+              names: names,
+              selected: validPartyId,
+              required: true,
               onChanged: (value) => setState(() => _partyId = value),
-              validator: (value) =>
-                  value == null ? (isCustomer ? s.customer : s.supplier) : null,
             ),
-            if (customer != null || supplier != null)
-              HxHeroCard(label: s.currentDue, value: formatMoney(due)),
-            TextFormField(
-              controller: _amount,
-              decoration: InputDecoration(
-                labelText: s.amount,
-                prefixText: '৳ ',
+            if (validPartyId != null)
+              HxHeroCard(
+                label: s.currentDue,
+                value: formatMoney(due),
+                art: 'hero_wallet',
               ),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              validator: (value) {
-                final amount = parseMoneyPaisa(value ?? '');
-                if (amount == null || amount == 0) return s.amount;
-                return amount > due ? s.currentDue : null;
-              },
-            ),
-            Text(s.paymentMethod, style: Hx.subtitle),
-            HxChipBar(
-              chips: [
-                for (final (value, label) in [
-                  ('CASH', s.cash),
-                  ('BANK', s.bank),
-                  ('MOBILE_BANKING', s.mobileBanking),
-                  ('OTHER', s.other),
-                ])
-                  HxChip(
-                    label: label,
-                    selected: _method == value,
-                    onTap: () => setState(() => _method = value),
+            HxCard(
+              divided: false,
+              padding: const EdgeInsets.all(14),
+              children: [
+                HxLabeled(
+                  s.amount,
+                  merge: false,
+                  child: TextFormField(
+                    controller: _amount,
+                    style: Hx.amount.copyWith(
+                      fontSize: 24,
+                      color: AppColors.primaryDeep,
+                    ),
+                    decoration: hxInput(
+                      hint: '0.00',
+                      money: true,
+                      suffix: due <= 0
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: AppColors.primaryLight,
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: () => _amount.text = moneyInput(due),
+                                child: Text(s.fullAmount),
+                              ),
+                            ),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) {
+                      final amount = parseMoneyPaisa(value ?? '');
+                      if (amount == null || amount == 0) return s.amount;
+                      return amount > due
+                          ? '${s.currentDue} ${formatMoney(due)}'
+                          : null;
+                    },
                   ),
+                ),
+                const SizedBox(height: 16),
+                Text(s.paymentMethod, style: Hx.section),
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 8,
+                  children: [
+                    for (final method in paymentMethods)
+                      Expanded(
+                        child: _MethodTile(
+                          icon: paymentMethodIcon(method),
+                          label: s.paymentMethodLabel(method),
+                          selected: _method == method,
+                          onTap: () => setState(() => _method = method),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                HxLabeled(
+                  s.referenceOptional,
+                  child: TextFormField(
+                    controller: _reference,
+                    decoration: hxInput(
+                      icon: Icons.link,
+                      hint: s.referenceHint,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                HxLabeled(
+                  s.noteOptional,
+                  child: TextFormField(
+                    controller: _note,
+                    decoration: hxInput(
+                      icon: Icons.edit_outlined,
+                      hint: s.noteHint,
+                    ),
+                  ),
+                ),
               ],
             ),
-            TextFormField(
-              controller: _reference,
-              decoration: InputDecoration(labelText: s.referenceOptional),
-            ),
-            TextFormField(
-              controller: _note,
-              decoration: InputDecoration(labelText: s.noteOptional),
-            ),
+            if (validPartyId != null)
+              HxSurface(
+                color: AppColors.primaryLight,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.receipt_long_outlined,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          s.dueAfterPayment,
+                          style: Hx.section.copyWith(color: AppColors.primary),
+                        ),
+                      ),
+                      ListenableBuilder(
+                        listenable: _amount,
+                        builder: (context, _) => Text(
+                          formatMoney(
+                            max(0, due - (parseMoneyPaisa(_amount.text) ?? 0)),
+                          ),
+                          style: Hx.amount.copyWith(
+                            fontSize: 20,
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             HxButton(
               kind: HxButtonKind.filled,
-              icon: Icons.check,
+              height: 54,
+              icon: Icons.check_circle,
               label: s.recordPayment,
               busy: _busy,
               onPressed: _save,
@@ -178,4 +259,72 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
   }
 
   void _showError(String message) => showHxToast(context, message, error: true);
+}
+
+/// Payment method as a tile; the chosen one is filled and ticked.
+class _MethodTile extends StatelessWidget {
+  const _MethodTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? Colors.white : AppColors.text;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: HxSurface(
+        gradient: selected,
+        color: AppColors.primaryLight,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 86,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 28, color: color),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+                if (selected)
+                  const Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Icon(
+                      Icons.check_circle,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

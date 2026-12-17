@@ -58,6 +58,10 @@ class ProductIn(BaseModel):
     minimum_stock: Decimal = Decimal("0")
     active: bool = True
     opening_stock: Decimal = Decimal("0")
+    # Left out = unchanged; null = removed. Older clients send neither.
+    supplier_id: str | None = None
+    image: str | None = None  # base64 JPEG/PNG/WEBP
+    image_id: str | None = ClientId
 
 
 class ProductOut(BaseModel):
@@ -73,6 +77,13 @@ class ProductOut(BaseModel):
     last_sold_at: datetime | None
     active: bool
     created_at: datetime
+    supplier_id: str | None = None
+    image_id: str | None = None
+
+
+class ProductImageOut(BaseModel):
+    image_id: str
+    image: str
 
 
 class StockAdjustIn(BaseModel):
