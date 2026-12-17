@@ -1,10 +1,10 @@
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/routing/home_shell.dart';
 import 'package:hishab_ai/core/routing/role_navigation.dart';
 import 'package:hishab_ai/features/shop_profile/domain/entities/shop_member.dart';
 import 'package:hishab_ai/core/theme/app_theme.dart';
+import 'package:hishab_ai/core/widgets/adaptive_navigation.dart';
 import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -109,8 +109,8 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester, AppRole.shopOwner, const Size(390, 844));
-    expect(find.byType(NavigationRail), findsNothing);
-    for (final label in [en.home, en.khata, en.voice, 'Stock', en.more]) {
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    for (final label in [en.home, en.khata, en.voiceEntry, 'Stock', en.more]) {
       expect(find.text(label), findsWidgets, reason: label);
     }
     await tester.tap(find.text(en.more).last);
@@ -125,16 +125,12 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester, AppRole.shopOwner, const Size(1000, 800));
-    expect(
-      tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-      isTrue,
-    );
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(find.text(en.voice), findsOneWidget);
 
     await pumpShell(tester, AppRole.shopOwner, const Size(1400, 900));
-    expect(
-      tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-      isTrue,
-    );
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(find.text(en.voice), findsOneWidget);
     expect(
       find.text('Rahim Store'),
       findsWidgets,

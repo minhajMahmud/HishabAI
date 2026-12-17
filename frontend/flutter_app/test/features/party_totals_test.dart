@@ -100,8 +100,10 @@ void main() {
         onReauthenticate: (_) async => null,
       ),
     );
-    expect(find.text('${bn.totalTransacted} ৳ 762'), findsOneWidget);
-    expect(find.text('${bn.totalPaid} ৳ 312'), findsOneWidget);
+    expect(find.text(bn.totalTransacted), findsOneWidget);
+    expect(find.text('৳ 762'), findsOneWidget);
+    expect(find.text(bn.totalPaid), findsOneWidget);
+    expect(find.text('৳ 312'), findsOneWidget);
     for (final label in [
       'প্রারম্ভিক বাকি',
       'বাকিতে বিক্রি',

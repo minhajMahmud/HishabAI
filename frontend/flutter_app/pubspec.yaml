@@ -67,6 +67,7 @@ flutter:
   # Noto Sans Bengali (SIL OFL 1.1, see assets/fonts/OFL.txt): weights the theme uses.
   assets:
     - assets/fonts/OFL.txt
+    - assets/images/
   fonts:
     - family: Noto Sans Bengali
       fonts:

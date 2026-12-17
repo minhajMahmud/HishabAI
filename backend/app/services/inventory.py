@@ -1,4 +1,6 @@
 """Products, stock and price history (FR-INV-01..06). Stock = sum of inventory movements."""
+import base64
+import binascii
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -7,13 +9,16 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.time import as_utc, occurred_at, utcnow
-from app.core.validators import is_business_name
+from app.core.validators import is_business_name, sniff_image
 from app.models import InventoryMovement, PriceHistory, Product, Transaction, TransactionItem
-from app.schemas.business import MovementOut, PriceOut, ProductIn, ProductOut, StockAdjustIn
+from app.models.common import new_id
+from app.schemas.business import MovementOut, PriceOut, ProductImageOut, ProductIn, ProductOut, StockAdjustIn
+from app.services import parties
 from app.services.audit import audit
 from app.services.context import Ctx
 
 QTY = Decimal("0.001")
+MAX_PHOTO_BYTES = 300 * 1024
 DEAD_STOCK_DAYS = 21  # Same rule as the Flutter report calculator.
 
 
@@ -76,7 +81,8 @@ def product_out(product: Product, on_hand: Decimal, last_sale: datetime | None, 
                       purchase_price_paisa=product.purchase_price_paisa,
                       selling_price_paisa=product.selling_price_paisa, minimum_stock=float(product.minimum_stock),
                       stock=float(on_hand), status=status_of(product, on_hand, last_sale, now),
-                      last_sold_at=last_sale, active=product.active, created_at=product.created_at)
+                      last_sold_at=last_sale, active=product.active, created_at=product.created_at,
+                      supplier_id=product.supplier_id, image_id=product.image_id)
 
 
 def list_products(db: Session, ctx: Ctx, q: str | None, include_inactive: bool,
@@ -114,6 +120,23 @@ def record_price(db: Session, ctx: Ctx, product: Product, source: str, at: datet
                         selling_price_paisa=product.selling_price_paisa, effective_at=at, source=source))
 
 
+def _photo(encoded: str) -> bytes:
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise AppError("ERR-INV-017") from None
+    if len(data) > MAX_PHOTO_BYTES or sniff_image(data) is None:
+        raise AppError("ERR-INV-017")
+    return data
+
+
+def product_image(db: Session, ctx: Ctx, product_id: str) -> ProductImageOut:
+    product = get_product(db, ctx, product_id)
+    if product.image is None:
+        raise AppError("ERR-API-404", 404)
+    return ProductImageOut(image_id=product.image_id, image=base64.b64encode(product.image).decode())
+
+
 def save_product(db: Session, ctx: Ctx, data: ProductIn) -> Product:
     name, category, unit = data.name.strip(), data.category.strip(), data.unit.strip()
     if not name:
@@ -145,6 +168,11 @@ def save_product(db: Session, ctx: Ctx, data: ProductIn) -> Product:
     values = dict(name=name, name_key=key, category=category, unit=unit,
                   purchase_price_paisa=data.purchase_price_paisa, selling_price_paisa=data.selling_price_paisa,
                   minimum_stock=minimum, active=data.active)
+    if "supplier_id" in data.model_fields_set:
+        values["supplier_id"] = parties.get_supplier(db, ctx, data.supplier_id).id if data.supplier_id else None
+    if "image" in data.model_fields_set:
+        values["image"] = _photo(data.image) if data.image else None
+        values["image_id"] = (data.image_id or new_id()) if data.image else None
     if existing is None:
         product = Product(shop_id=ctx.shop_id, **values)
         if data.id:

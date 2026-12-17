@@ -211,10 +211,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Karim'));
     await tester.pumpAndSettle();
-    final paymentPrefix = bn.takePayment('').split('(').first;
-    final gotPayment = tester.widget<HxButton>(
-      find.byWidgetPredicate(
-        (w) => w is HxButton && w.label.startsWith(paymentPrefix),
+    final gotPayment = tester.widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(bn.takePayment),
+        matching: find.bySubtype<ButtonStyleButton>(),
       ),
     );
     expect(gotPayment.onPressed, isNull);
@@ -279,12 +279,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text(en.workerList));
+      await tester.pumpAndSettle();
       expect(find.text(en.noWorkers), findsOneWidget);
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
+      await tester.pumpAndSettle();
 
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'Selim');
       await tester.enterText(fields.at(1), '01922222222');
-      await tester.tap(find.text(en.addWorker));
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
       await tester.pumpAndSettle();
       expect(find.text(en.error('ERR-MEMBER-001')), findsOneWidget);
 
@@ -293,7 +297,7 @@ void main() {
         find.widgetWithText(FilterChip, en.permissionLabel('voice')),
       );
       await tester.enterText(fields.at(1), '01811111111');
-      await tester.tap(find.text(en.addWorker));
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
       await tester.pumpAndSettle();
       expect(find.text('12345678'), findsOneWidget);
       expect(repo.staff.single.permissions, {

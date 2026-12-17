@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/network/api_client.dart';
@@ -58,6 +59,17 @@ class _Outbox implements SyncOutbox {
   @override
   Future<void> recordOutcomes(String shopId, List<OutboxOutcome> o) async =>
       pending = [];
+
+  @override
+  Future<List<String>> productsMissingPhoto(String shopId) async => const [];
+
+  @override
+  Future<void> savePhoto(
+    String shopId,
+    String productId,
+    String imageId,
+    Uint8List image,
+  ) async {}
 
   @override
   Future<bool> applySnapshot(String shopId, Map<String, dynamic> s) async {

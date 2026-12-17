@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
@@ -5,13 +6,11 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
-import '../../../../core/widgets/filter_pill_bar.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/motion.dart';
-import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/search_field.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../domain/entities/shop_member.dart';
@@ -41,6 +40,19 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
   String _query = '';
   MemberStatus? _statusFilter;
 
+  /// Null until the owner picks a tab: a shop that has workers opens on the list, a new one on the form.
+  bool? _showList;
+
+  @override
+  void initState() {
+    super.initState();
+    _members.then((members) {
+      if (mounted && _showList == null && members.isNotEmpty) {
+        setState(() => _showList = true);
+      }
+    }, onError: (_) {});
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -57,9 +69,8 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
   static String _errorId(Object error) =>
       error is ApiException ? error.errorId : 'ERR-SEC-005';
 
-  void _snack(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {bool error = false}) =>
+      showHxToast(context, message, error: error);
 
   Future<void> _add() async {
     if (_busy || !_form.currentState!.validate()) return;
@@ -98,6 +109,7 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
     setState(() {
       _busy = false;
       _permissions = {...ShopPermission.defaults};
+      _showList = true;
     });
     _reload();
     final code = member.inviteCode;
@@ -152,7 +164,7 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
         _snack(s.workerUpdated);
       }
     } on Exception catch (error) {
-      if (mounted) _snack(s.error(_errorId(error)));
+      if (mounted) _snack(s.error(_errorId(error)), error: true);
     }
   }
 
@@ -175,7 +187,7 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: AppSpacing.m),
-                _PermissionChips(
+                _PermissionPicker(
                   selected: selected,
                   onChanged: (value) => setSheet(() => selected = value),
                 ),
@@ -289,7 +301,7 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
       await widget.repository.removeMember(member.userId);
       _reload();
     } on Exception catch (error) {
-      if (mounted) _snack(s.error(_errorId(error)));
+      if (mounted) _snack(s.error(_errorId(error)), error: true);
     }
   }
 
@@ -297,170 +309,220 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.workers)),
-      body: ResponsiveContent(
-        maxWidth: 640,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.l),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.l),
-                child: Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        s.workerHelp,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.l),
-                      AppTextField(label: s.workerName, controller: _name),
-                      AppTextField(
-                        label: s.workerMobile,
-                        controller: _mobile,
-                        keyboardType: TextInputType.phone,
-                        validator: Validators.mobile,
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: AppTextField(
-                              label: s.isBn
-                                  ? 'পদবি (ঐচ্ছিক)'
-                                  : 'Designation (optional)',
-                              controller: _designation,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.m),
-                          Expanded(
-                            child: AppTextField(
-                              label: s.isBn
-                                  ? 'কর্মী আইডি (ঐচ্ছিক)'
-                                  : 'Employee ID (optional)',
-                              controller: _employeeCode,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        s.permissionsLabel,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: AppSpacing.s),
-                      _PermissionChips(
-                        selected: _permissions,
-                        onChanged: (value) =>
-                            setState(() => _permissions = value),
-                      ),
-                      const SizedBox(height: AppSpacing.m),
-                      if (_addError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.m),
-                          child: Text(
-                            s.error(_addError!),
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      AppButton(
-                        label: s.addWorker,
-                        busy: _busy,
-                        onPressed: _add,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            SectionHeader(s.workers),
-            AppSearchField(
-              onChanged: (value) => setState(() => _query = value),
-            ),
-            const SizedBox(height: AppSpacing.s),
-            FilterPillBar<MemberStatus?>(
-              selected: _statusFilter,
-              onSelected: (v) => setState(() => _statusFilter = v),
-              options: [
-                FilterPillOption(value: null, label: s.allNotifications),
-                FilterPillOption(value: MemberStatus.active, label: s.active),
-                FilterPillOption(
-                  value: MemberStatus.invited,
-                  label: s.invitedStatus,
-                ),
-                FilterPillOption(
-                  value: MemberStatus.inactive,
-                  label: s.accessOff,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s),
-            FutureBuilder<List<ShopMember>>(
-              future: _members,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return StateView(
-                    icon: Icons.cloud_off_outlined,
-                    message: s.error(_errorId(snapshot.error!)),
-                    actionLabel: s.retry,
-                    onAction: _reload,
-                  );
-                }
-                if (!snapshot.hasData) return const StateView.loading();
-                final q = _query.trim().toLowerCase();
-                final members = snapshot.data!.where((m) {
-                  if (_statusFilter != null && m.status != _statusFilter) {
-                    return false;
-                  }
-                  if (q.isEmpty) return true;
-                  return m.fullName.toLowerCase().contains(q) ||
-                      m.mobile.contains(q) ||
-                      (m.designation ?? '').toLowerCase().contains(q) ||
-                      (m.employeeCode ?? '').toLowerCase().contains(q);
-                }).toList();
-                if (members.isEmpty) {
-                  return StateView(
-                    icon: Icons.badge_outlined,
-                    message: s.noWorkers,
-                  );
-                }
-                return Column(
-                  children: [
-                    for (final (i, member) in members.indexed)
-                      FadeSlideIn(
-                        index: i,
-                        child: _MemberCard(
-                          member: member,
-                          onSelected: (action) => switch (action) {
-                            _MemberAction.permissions => _editPermissions(
-                              member,
-                            ),
-                            _MemberAction.activity => _showActivity(member),
-                            _MemberAction.toggle => _change(
-                              () => widget.repository.updateMember(
-                                member.userId,
-                                active: member.status != MemberStatus.active,
-                              ),
-                            ),
-                            _MemberAction.newCode => _change(
-                              () =>
-                                  widget.repository.renewInvite(member.userId),
-                            ),
-                            _MemberAction.remove => _remove(member),
-                          },
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
+      appBar: HxAppBar(s.workers),
+      body: HxPage(
+        children: [
+          HxSegments<bool>(
+            options: [(false, s.addWorker), (true, s.workerList)],
+            selected: _showList ?? false,
+            onSelected: (value) => setState(() => _showList = value),
+          ),
+          Hx.gap,
+          if (_showList ?? false) ..._list(s) else _addForm(s),
+        ],
       ),
     );
   }
+
+  Widget _addForm(AppStrings s) => Form(
+    key: _form,
+    child: HxCard(
+      divided: false,
+      padding: const EdgeInsets.all(14),
+      children: [
+        _IconNote(Icons.person_add_alt, s.workerCodeHint),
+        const SizedBox(height: 14),
+        HxField(
+          child: TextFormField(
+            controller: _name,
+            decoration: hxInput(
+              icon: Icons.person_outline,
+              label: s.workerName,
+            ),
+            validator: (value) => switch (Validators.fullName(value)) {
+              null => null,
+              final id => s.error(id),
+            },
+          ),
+        ),
+        HxField(
+          child: TextFormField(
+            controller: _mobile,
+            decoration: hxInput(icon: Icons.smartphone, label: s.workerMobile),
+            keyboardType: TextInputType.phone,
+            validator: (value) => switch (Validators.mobile(value)) {
+              null => null,
+              final id => s.error(id),
+            },
+          ),
+        ),
+        HxPair(
+          HxField(
+            child: TextFormField(
+              controller: _designation,
+              decoration: hxInput(
+                icon: Icons.work_outline,
+                label: s.designationOptional,
+              ),
+            ),
+          ),
+          HxField(
+            child: TextFormField(
+              controller: _employeeCode,
+              decoration: hxInput(
+                icon: Icons.badge_outlined,
+                label: s.employeeCodeOptional,
+              ),
+            ),
+          ),
+        ),
+        _PermissionPicker(
+          selected: _permissions,
+          onChanged: (value) => setState(() => _permissions = value),
+        ),
+        const SizedBox(height: 14),
+        _IconNote(Icons.lock_outline, s.ownerOnlyNote),
+        if (_addError != null) ...[
+          Hx.gap,
+          HxNotice(tone: HxTone.danger, title: s.error(_addError!)),
+        ],
+        const SizedBox(height: 14),
+        HxButton(
+          kind: HxButtonKind.filled,
+          height: 54,
+          icon: Icons.person_add_alt,
+          label: s.addWorker,
+          busy: _busy,
+          onPressed: _add,
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _list(AppStrings s) => [
+    AppSearchField(
+      label: s.searchNameOrNumber,
+      onChanged: (value) => setState(() => _query = value),
+    ),
+    Hx.gap,
+    HxChipBar(
+      chips: [
+        for (final (status, label) in [
+          (null, s.allStatuses),
+          (MemberStatus.active, s.active),
+          (MemberStatus.invited, s.invitedStatus),
+          (MemberStatus.inactive, s.accessOff),
+        ])
+          HxChip(
+            label: label,
+            selected: _statusFilter == status,
+            onTap: () => setState(() => _statusFilter = status),
+          ),
+      ],
+    ),
+    Hx.gap,
+    FutureBuilder<List<ShopMember>>(
+      future: _members,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return SizedBox(
+            height: 260,
+            child: StateView(
+              icon: Icons.cloud_off_outlined,
+              message: s.error(_errorId(snapshot.error!)),
+              actionLabel: s.retry,
+              onAction: _reload,
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const SizedBox(height: 260, child: StateView.loading());
+        }
+        if (snapshot.data!.isEmpty) {
+          return HxEmpty(
+            art: 'empty_workers',
+            title: s.noWorkers,
+            actionLabel: s.addWorker,
+            onAction: () => setState(() => _showList = false),
+          );
+        }
+        final q = _query.trim().toLowerCase();
+        final members = snapshot.data!.where((m) {
+          if (_statusFilter != null && m.status != _statusFilter) {
+            return false;
+          }
+          if (q.isEmpty) return true;
+          return m.fullName.toLowerCase().contains(q) ||
+              m.mobile.contains(q) ||
+              (m.designation ?? '').toLowerCase().contains(q) ||
+              (m.employeeCode ?? '').toLowerCase().contains(q);
+        }).toList();
+        if (members.isEmpty) {
+          return SizedBox(
+            height: 260,
+            child: StateView(
+              icon: Icons.badge_outlined,
+              message: s.noMatchingWorkers,
+            ),
+          );
+        }
+        return Column(
+          spacing: 12,
+          children: [
+            for (final (i, member) in members.indexed)
+              FadeSlideIn(
+                index: i,
+                child: _MemberCard(
+                  member: member,
+                  onSelected: (action) => switch (action) {
+                    _MemberAction.permissions => _editPermissions(member),
+                    _MemberAction.activity => _showActivity(member),
+                    _MemberAction.toggle => _change(
+                      () => widget.repository.updateMember(
+                        member.userId,
+                        active: member.status != MemberStatus.active,
+                      ),
+                    ),
+                    _MemberAction.newCode => _change(
+                      () => widget.repository.renewInvite(member.userId),
+                    ),
+                    _MemberAction.remove => _remove(member),
+                  },
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  ];
+}
+
+/// Tinted line with an icon: how joining works, what stays with the owner.
+class _IconNote extends StatelessWidget {
+  const _IconNote(this.icon, this.text);
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => HxSurface(
+    color: AppColors.primaryLight,
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Icon(icon, size: 28, color: AppColors.primary),
+          const HxRule(color: Color(0xFFC9BDEB)),
+          Expanded(
+            child: Text(
+              text,
+              style: Hx.body.copyWith(fontSize: 14, color: AppColors.text),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 enum _MemberAction { permissions, activity, toggle, newCode, remove }
@@ -483,70 +545,90 @@ class _MemberCard extends StatelessWidget {
       for (final p in ShopPermission.all)
         if (member.permissions.contains(p)) s.permissionLabel(p),
     ];
-    return Card(
-      child: ListTile(
-        leading: const Icon(Icons.badge_outlined),
-        title: Row(
+    return HxCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Flexible(
-              child: Text(member.fullName, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            StatusPill(label: statusLabel, color: statusColor),
-          ],
-        ),
-        subtitle: Text(
-          [
-            [
-              member.mobile,
-              if (member.designation != null && member.designation!.isNotEmpty)
-                member.designation!,
-              if (member.employeeCode != null &&
-                  member.employeeCode!.isNotEmpty)
-                member.employeeCode!,
-            ].join(' · '),
-            permissions.isEmpty ? '—' : permissions.join(', '),
-            if (member.lastActiveAt != null)
-              '${s.lastLogin}: ${formatDateTime(member.lastActiveAt!)}',
-          ].join('\n'),
-        ),
-        isThreeLine: true,
-        trailing: PopupMenuButton<_MemberAction>(
-          tooltip: s.moreActions,
-          onSelected: onSelected,
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: _MemberAction.permissions,
-              child: Text(s.editPermissions),
-            ),
-            PopupMenuItem(
-              value: _MemberAction.activity,
-              child: Text(s.accountActivity),
-            ),
-            if (member.status == MemberStatus.invited)
-              PopupMenuItem(
-                value: _MemberAction.newCode,
-                child: Text(s.newInviteCode),
-              )
-            else
-              PopupMenuItem(
-                value: _MemberAction.toggle,
-                child: Text(
-                  member.status == MemberStatus.active
-                      ? s.turnOffAccess
-                      : s.turnOnAccess,
-                ),
+            HxAvatar(member.fullName, size: 46),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        member.fullName,
+                        style: Hx.section.copyWith(fontSize: 17),
+                      ),
+                      StatusPill(label: statusLabel, color: statusColor),
+                    ],
+                  ),
+                  Text(
+                    [
+                      [
+                        member.mobile,
+                        if (member.designation?.isNotEmpty ?? false)
+                          member.designation!,
+                        if (member.employeeCode?.isNotEmpty ?? false)
+                          member.employeeCode!,
+                      ].join(' · '),
+                      permissions.isEmpty ? '—' : permissions.join(', '),
+                      if (member.lastActiveAt != null)
+                        '${s.lastLogin}: ${formatDateTime(member.lastActiveAt!)}',
+                    ].join('\n'),
+                    style: Hx.body,
+                  ),
+                ],
               ),
-            PopupMenuItem(value: _MemberAction.remove, child: Text(s.remove)),
+            ),
+            PopupMenuButton<_MemberAction>(
+              tooltip: s.moreActions,
+              onSelected: onSelected,
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: _MemberAction.permissions,
+                  child: Text(s.editPermissions),
+                ),
+                PopupMenuItem(
+                  value: _MemberAction.activity,
+                  child: Text(s.accountActivity),
+                ),
+                if (member.status == MemberStatus.invited)
+                  PopupMenuItem(
+                    value: _MemberAction.newCode,
+                    child: Text(s.newInviteCode),
+                  )
+                else
+                  PopupMenuItem(
+                    value: _MemberAction.toggle,
+                    child: Text(
+                      member.status == MemberStatus.active
+                          ? s.turnOffAccess
+                          : s.turnOnAccess,
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: _MemberAction.remove,
+                  child: Text(s.remove),
+                ),
+              ],
+            ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
 
-class _PermissionChips extends StatelessWidget {
-  const _PermissionChips({required this.selected, required this.onChanged});
+/// Role list that fills in the permissions, and a tick box for each one.
+class _PermissionPicker extends StatelessWidget {
+  const _PermissionPicker({required this.selected, required this.onChanged});
 
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
@@ -554,32 +636,63 @@ class _PermissionChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    // A role is only a starting set; any other combination reads "নিজের মতো".
+    final role = ShopPermission.templates.entries
+        .where((entry) => setEquals(entry.value.toSet(), selected))
+        .firstOrNull
+        ?.key;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: AppSpacing.s,
-          runSpacing: AppSpacing.s,
-          children: [
-            for (final entry in ShopPermission.templates.entries)
-              ActionChip(
-                label: Text(_templateLabel(s, entry.key)),
-                onPressed: () => onChanged({...entry.value}),
+        DropdownButtonFormField<PermissionTemplate>(
+          key: ValueKey(role),
+          isExpanded: true,
+          initialValue: role,
+          hint: Text(s.templateLabel(null)),
+          // Dropdown text ignores the surrounding style, so keep the theme's Bangla font.
+          style: Theme.of(context).textTheme.titleMedium!.merge(Hx.section),
+          decoration: hxInput(
+            icon: Icons.verified_user_outlined,
+            iconColor: AppColors.primary,
+            label: s.workerRole,
+          ).copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
+          items: [
+            for (final template in ShopPermission.templates.keys)
+              DropdownMenuItem(
+                value: template,
+                child: Text(s.templateLabel(template)),
               ),
-            ActionChip(
-              label: Text(s.isBn ? 'ডিফল্ট' : 'Reset defaults'),
-              onPressed: () => onChanged({...ShopPermission.defaults}),
-            ),
           ],
+          onChanged: (template) {
+            if (template != null) {
+              onChanged({...ShopPermission.templates[template]!});
+            }
+          },
         ),
-        const SizedBox(height: AppSpacing.m),
+        const SizedBox(height: 14),
+        Text(s.permissionsLabel, style: Hx.section.copyWith(fontSize: 17)),
+        const SizedBox(height: 8),
         Wrap(
-          spacing: AppSpacing.s,
-          runSpacing: AppSpacing.s,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             for (final p in ShopPermission.all)
               FilterChip(
+                showCheckmark: false,
+                avatar: Icon(
+                  selected.contains(p)
+                      ? Icons.check_box
+                      : Icons.check_box_outline_blank,
+                  size: 22,
+                  color: AppColors.primary,
+                ),
                 label: Text(s.permissionLabel(p)),
+                backgroundColor: AppColors.surface,
+                selectedColor: const Color(0xFFDFD0FF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.outline),
+                ),
                 selected: selected.contains(p),
                 onSelected: (on) => onChanged(
                   on ? {...selected, p} : ({...selected}..remove(p)),
@@ -590,14 +703,4 @@ class _PermissionChips extends StatelessWidget {
       ],
     );
   }
-
-  static String _templateLabel(AppStrings s, PermissionTemplate template) =>
-      switch (template) {
-        PermissionTemplate.cashier => s.isBn ? 'ক্যাশিয়ার' : 'Cashier',
-        PermissionTemplate.salesAssistant =>
-          s.isBn ? 'বিক্রয় সহকারী' : 'Sales Assistant',
-        PermissionTemplate.inventoryAssistant =>
-          s.isBn ? 'মজুদ সহকারী' : 'Inventory Assistant',
-        PermissionTemplate.accountant => s.isBn ? 'হিসাবরক্ষক' : 'Accountant',
-      };
 }

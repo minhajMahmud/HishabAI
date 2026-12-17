@@ -10,6 +10,7 @@ from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm, r
 from app.config.settings import Settings
 from app.core.errors import AppError
 from app.core.time import utcnow
+from app.core.validators import sniff_image
 from app.integrations import ai
 from app.models import InvoiceRecord, Product, Supplier, Transaction
 from app.models.common import new_id
@@ -17,16 +18,6 @@ from app.schemas.ai import InvoiceConfirmIn, InvoiceLineOut, InvoiceOut
 from app.services import transactions
 from app.services.audit import audit
 from app.services.context import Ctx
-
-
-def sniff_image(data: bytes) -> tuple[str, str] | None:
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg", ".jpg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png", ".png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp", ".webp"
-    return None
 
 
 def to_out(record: InvoiceRecord) -> InvoiceOut:

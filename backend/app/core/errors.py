@@ -78,6 +78,7 @@ MESSAGES = {
     "ERR-INV-014": "Please provide a reason for the stock adjustment.",
     "ERR-INV-015": "Stock quantity cannot become negative.",
     "ERR-INV-016": "The selected product does not exist.",
+    "ERR-INV-017": "The product photo must be a JPG, PNG or WEBP image of at most 300 KB.",
     "ERR-TRANS-001": "Please select a transaction type.",
     "ERR-TRANS-002": "Please select a product.",
     "ERR-TRANS-003": "The selected product does not exist.",

@@ -2,24 +2,37 @@ import 'package:material_ui/material_ui.dart';
 
 /// Design tokens: docs/ui/panel_architecture.md §4 and docs/ui/design_system.md.
 abstract final class AppColors {
-  // Rich e-commerce palette: royal indigo brand + warm orange call-to-action (Voice, primary CTAs).
-  // Green (`success`) only for receivable/positive amounts; rose (`due`) only for dues/errors.
-  static const primary = Color(0xFF4338CA);
-  static const primaryDark = Color(0xFF3730A3);
-  static const primaryDeep = Color(0xFF1E1B4B);
-  static const primaryLight = Color(0xFFEEF2FF);
+  // Violet brand + warm orange for speaking. Green (`success`) only for receivable/positive amounts;
+  // rose (`due`) only for dues/errors.
+  static const primary = Color(0xFF5B25D9);
+  static const primaryDark = Color(0xFF4A1FC3);
+  static const primaryDeep = Color(0xFF21125F);
+  static const primaryLight = Color(0xFFEDE5FF);
+
+  /// Filled buttons, selected tabs and chips.
+  static const brandGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF7F45F0), Color(0xFF491FC3)],
+  );
+  static const heroGradient = LinearGradient(
+    begin: Alignment.bottomLeft,
+    end: Alignment.topRight,
+    colors: [Color(0xFF2A1A8A), Color(0xFF5427D6), Color(0xFF9A3CF8)],
+  );
   static const accent = Color(0xFFF97316);
   static const accentDark = Color(0xFFEA580C);
   static const due = Color(0xFFE11D48);
   static const warning = Color(0xFFD97706);
   static const success = Color(0xFF059669);
   static const info = Color(0xFF0284C7);
-  static const background = Color(0xFFF5F6FA);
+  static const scan = Color(0xFF2563EB);
+  static const background = Color(0xFFF5F3FE);
   static const surface = Colors.white;
-  static const surfaceAlt = Color(0xFFEEF0F6);
-  static const outline = Color(0xFFE4E7EF);
-  static const text = Color(0xFF111827);
-  static const textMuted = Color(0xFF6B7280);
+  static const surfaceAlt = Color(0xFFEFEAFD);
+  static const outline = Color(0xFFE2DBF5);
+  static const text = Color(0xFF0F0A3C);
+  static const textMuted = Color(0xFF5F5A78);
 }
 
 abstract final class AppSpacing {
@@ -46,8 +59,13 @@ abstract final class AppElevation {
   static const high = 6.0;
 }
 
-/// Soft elevation shadows used only for primary summary cards and floating controls.
 abstract final class AppShadows {
+  /// Faint violet lift under white cards.
+  static const card = [
+    BoxShadow(color: Color(0x124A1FC3), blurRadius: 10, offset: Offset(0, 3)),
+  ];
+
+  /// Primary summary cards and floating controls.
   static const soft = [
     BoxShadow(color: Color(0x140F172A), blurRadius: 24, offset: Offset(0, 10)),
   ];
@@ -127,14 +145,13 @@ class _BackSquare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 36,
-    height: 36,
-    decoration: BoxDecoration(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(AppRadius.m),
-      border: Border.all(color: AppColors.outline),
+    width: 40,
+    height: 40,
+    decoration: const BoxDecoration(
+      color: AppColors.primaryLight,
+      shape: BoxShape.circle,
     ),
-    child: const Icon(Icons.arrow_back, size: 20, color: AppColors.text),
+    child: const Icon(Icons.arrow_back, size: 22, color: AppColors.text),
   );
 }
 
@@ -256,14 +273,14 @@ ThemeData buildAppTheme() {
         fontFamilyFallback: _bangla,
       ),
       hintStyle: const TextStyle(
-        color: Color(0xFF9CA3AF),
+        color: Color(0xFF7D7896),
         fontFamilyFallback: _bangla,
       ),
       contentPadding: const EdgeInsets.fromLTRB(15, 14, 15, 12),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.outline),
+        borderSide: const BorderSide(color: Color(0xFFC9BDEB)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

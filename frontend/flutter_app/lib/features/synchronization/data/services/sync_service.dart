@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../../core/network/api_client.dart';
 import '../../../../shared/services/sync_outbox.dart';
 
@@ -33,9 +35,26 @@ class SyncService {
       return error.errorId == 'ERR-SYNC-002' ? 'ERR-SYNC-002' : 'ERR-SYNC-003';
     }
     // False only if a new local entry arrived meanwhile; it uploads (and refreshes) next time.
-    return await _outbox.applySnapshot(shopId, snapshot)
-        ? null
-        : 'ERR-SYNC-003';
+    if (!await _outbox.applySnapshot(shopId, snapshot)) return 'ERR-SYNC-003';
+    await _downloadPhotos(shopId);
+    return null;
+  }
+
+  /// A photo that fails to load never fails the sync: it is tried again next time.
+  Future<void> _downloadPhotos(String shopId) async {
+    for (final id in await _outbox.productsMissingPhoto(shopId)) {
+      try {
+        final photo = await _client.get('/products/$id/image') as Map;
+        await _outbox.savePhoto(
+          shopId,
+          id,
+          photo['image_id'] as String,
+          base64Decode(photo['image'] as String),
+        );
+      } on ApiException {
+        continue;
+      }
+    }
   }
 
   Future<String?> _upload(String shopId) async {

@@ -63,13 +63,7 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
             HxCard(
               children: [
                 HxRow(
-                  leading: HxAvatar(
-                    widget.product.name,
-                    emoji: productEmoji(
-                      widget.product.name,
-                      widget.product.category,
-                    ),
-                  ),
+                  leading: ProductThumb(widget.product, size: 44),
                   title: widget.product.name,
                   subtitle: '${s.currentStock}: ${widget.product.stock}',
                 ),
