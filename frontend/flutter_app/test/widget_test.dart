@@ -969,6 +969,8 @@ void main() {
 
     await tester.tap(find.text(bn.more));
     await tester.pumpAndSettle();
+    await tester.tap(find.text(bn.sectionAccount));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(bn.settings));
     await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
@@ -986,6 +988,10 @@ void main() {
       isTrue,
     );
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text(en.settings), findsWidgets); // back on More
+    await tester.ensureVisible(find.text(en.logout));
     await tester.tap(find.text(en.logout));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(HxButton, en.logout).last);
@@ -1023,6 +1029,8 @@ void main() {
       );
       await login(tester);
       await tester.tap(find.text(bn.more));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(bn.sectionAccount));
       await tester.pumpAndSettle();
       await tester.tap(find.text(bn.settings));
       await tester.pumpAndSettle();

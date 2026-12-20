@@ -189,6 +189,8 @@ class AppStrings {
   String get damaged => _t('নষ্ট', 'Damaged');
   String get expired => _t('মেয়াদোত্তীর্ণ', 'Expired');
   String get lost => _t('হারানো', 'Lost');
+  String get restockReason => _t('নতুন মাল এসেছে', 'New stock arrived');
+  String get quantityToAdd => _t('কত যোগ করবেন', 'Quantity to add');
   String get countCorrection => _t('গণনা সংশোধন', 'Count correction');
   String get other => _t('অন্যান্য', 'Other');
   String get productName => _t('পণ্যের নাম', 'Product name');
@@ -377,6 +379,8 @@ class AppStrings {
     'গত ৩০ দিনের লেনদেনের গড় থেকে অনুমান। এটি নিশ্চিত নয়।',
     'Estimated from your last 30 days of recorded cash flow. This is not a guarantee.',
   );
+  String get sectionShop => _t('দোকানের প্রোফাইল', 'Shop profile');
+  String optionCount(int n) => _t('$nটি অপশন', '$n options');
   String get sectionBusiness => _t('ব্যবসা পরিচালনা', 'Run your business');
   String get sectionAnalysis => _t('হিসাব ও বিশ্লেষণ', 'Accounts & analysis');
   String get sectionAccount => _t('তথ্য ও অ্যাকাউন্ট', 'Data & account');
@@ -713,6 +717,7 @@ class AppStrings {
     'cancellation' => _t('বাতিল কেনাকাটা', 'Cancelled purchase'),
     _ => kind,
   };
+
   /// Ledger rows store fixed codes shared with the server, so they are translated only for display.
   String ledgerDescription(String stored) {
     const adjustment = 'Adjustment: ';
@@ -866,10 +871,10 @@ class AppStrings {
 
   // Notifications and data status
   String get allNotifications => _t('সব', 'All');
+  String get businessNotifications => _t('ব্যবসা', 'Business');
   String get stockNotifications => _t('স্টক', 'Stock');
   String get dueNotifications => _t('কাস্টমারের বাকি', 'Dues');
   String get supplierNotifications => _t('সাপ্লায়ার', 'Supplier');
-  String get businessNotifications => _t('ব্যবসা', 'Business');
   String get markAllRead => _t('সব পড়া হয়েছে', 'Mark all read');
   String get noNotifications => _t('কোনো নোটিফিকেশন নেই', 'No notifications');
   String notificationTitle(String type) => switch (type) {
@@ -1288,8 +1293,7 @@ class AppStrings {
   String get customerAccount => _t('কাস্টমারের হিসাব', 'Customer account');
   String get newCustomer => _t('নতুন কাস্টমার', 'New customer');
   String get customerAdded => _t('কাস্টমার যোগ হয়েছে', 'Customer added');
-  String get noCustomersYet =>
-      _t('এখনো কোনো কাস্টমার নেই', 'No customers yet');
+  String get noCustomersYet => _t('এখনো কোনো কাস্টমার নেই', 'No customers yet');
   String get noCustomersBody => _t(
     'বাকির হিসাব রাখতে কাস্টমার যোগ করুন।',
     'Add a customer to keep track of dues.',

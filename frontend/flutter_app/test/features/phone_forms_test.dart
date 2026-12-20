@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/features/inventory/presentation/screens/add_product_screen.dart';
+import 'package:hishab_ai/features/inventory/presentation/screens/stock_adjustment_screen.dart';
 import 'package:hishab_ai/features/payments/presentation/screens/record_payment_screen.dart';
 import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/manual_transaction_screen.dart';
@@ -28,6 +29,17 @@ class _SavingRepository extends FakeMerchantOperationsRepository {
     saved.add(product);
     return product;
   }
+
+  final adjusted = <(double, String)>[];
+
+  @override
+  Future<void> adjustStock(
+    String shopId,
+    String productId, {
+    required double actualStock,
+    required String reason,
+    required String note,
+  }) async => adjusted.add((actualStock, reason));
 }
 
 Future<void> _pump(
@@ -173,5 +185,37 @@ void main() {
     await tester.tap(find.byTooltip(en.decrease));
     await tester.pump();
     expect(find.text('৳ 72'), findsNWidgets(2));
+  });
+
+  testWidgets('add stock adds the arrived quantity to the current stock', (
+    tester,
+  ) async {
+    const rice = Product(
+      id: 'p1',
+      name: 'Rice',
+      category: 'Grocery',
+      unit: 'কেজি',
+      purchasePricePaisa: 6000,
+      sellingPricePaisa: 7200,
+      minimumStock: 10,
+      stock: 5,
+    );
+    final repository = _SavingRepository(products: const [rice]);
+    await _pump(
+      tester,
+      repository,
+      (operations) => StockAdjustmentScreen(
+        product: rice,
+        operations: operations,
+        restock: true,
+      ),
+    );
+    expect(find.text(en.restockReason), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '10');
+    await tester.tap(find.text(en.save));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.save).last); // confirm dialog
+    await tester.pumpAndSettle();
+    expect(repository.adjusted, [(15.0, 'restock')]);
   });
 }

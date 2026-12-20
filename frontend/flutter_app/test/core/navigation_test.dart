@@ -17,6 +17,7 @@ Future<void> pumpShell(
   AppRole role,
   Size size, {
   Set<String> permissions = const {...ShopPermission.all},
+  RouteFactory? onGenerateRoute,
 }) async {
   tester.view
     ..physicalSize = size
@@ -37,6 +38,7 @@ Future<void> pumpShell(
         )..permissions = permissions,
         onReauthenticate: (_) async => null,
         role: role,
+        onGenerateRoute: onGenerateRoute,
       ),
     ),
   );
@@ -115,6 +117,8 @@ void main() {
     }
     await tester.tap(find.text(en.more).last);
     await tester.pumpAndSettle();
+    await tester.tap(find.text(en.sectionBusiness));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(en.transactions));
     await tester.pumpAndSettle();
     // Transaction list was pushed, yet the bar is still there.
@@ -151,6 +155,10 @@ void main() {
     expect(find.text(en.voice), findsNothing);
     await tester.tap(find.text(en.more).last);
     await tester.pumpAndSettle();
+    expect(find.text(en.sectionShop), findsNothing);
+    await tester.tap(find.text(en.sectionBusiness));
+    await tester.tap(find.text(en.sectionAccount));
+    await tester.pumpAndSettle();
     expect(find.text(en.suppliers), findsOneWidget);
     expect(find.text(en.settings), findsOneWidget);
     for (final hidden in [
@@ -168,5 +176,37 @@ void main() {
     await pumpShell(tester, AppRole.customer, const Size(390, 844));
     expect(find.text(en.portalNotAvailable), findsOneWidget);
     expect(find.text(en.more), findsNothing);
+  });
+
+  testWidgets('desktop: sidebar works from inner pages and settings', (
+    tester,
+  ) async {
+    await pumpShell(
+      tester,
+      AppRole.shopOwner,
+      const Size(1400, 900),
+      onGenerateRoute: (settings) => MaterialPageRoute<void>(
+        builder: (_) => Scaffold(body: Text('page ${settings.name}')),
+      ),
+    );
+    await tester.tap(find.text(en.more));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.sectionAccount));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.settings));
+    await tester.pumpAndSettle();
+    // Settings opened inside the tab: the sidebar is still there.
+    expect(find.textContaining('page '), findsOneWidget);
+    expect(find.text(en.home), findsOneWidget);
+
+    // Tapping the open tab again goes back to its first page.
+    await tester.tap(find.text(en.more));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('page '), findsNothing);
+    expect(find.text(en.sectionAccount), findsOneWidget);
+
+    await tester.tap(find.text(en.home));
+    await tester.pumpAndSettle();
+    expect(find.text(en.sectionAccount), findsNothing);
   });
 }

@@ -10,6 +10,7 @@ import '../../../finance/domain/usecases/dashboard_calculator.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/manual_transaction_screen.dart';
+import '../../../inventory/presentation/screens/stock_adjustment_screen.dart';
 import '../../../inventory/presentation/widgets/product_row.dart';
 import 'today_entries_screen.dart';
 
@@ -175,12 +176,10 @@ class DashboardScreen extends StatelessWidget {
 
                 onTap: onInventory,
                 onAddStock: () => open(
-                  ManualTransactionScreen(
+                  StockAdjustmentScreen(
+                    product: low,
                     operations: operations,
-                    initialKind: TransactionKind.purchase,
-                    initialProductId: low.id,
-                    initialUnitPricePaisa: low.purchasePricePaisa,
-                    initialSupplierId: low.supplierId,
+                    restock: true,
                   ),
                 ),
               );

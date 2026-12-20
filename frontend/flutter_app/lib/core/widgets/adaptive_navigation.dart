@@ -33,6 +33,7 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
     required this.body,
     this.brandIcon = Icons.menu_book_rounded,
     this.brandLabel,
+    this.onGenerateRoute,
   });
 
   final List<NavDestination> destinations;
@@ -44,13 +45,20 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
   final IconData brandIcon;
   final String? brandLabel;
 
+  /// Named pages (settings, shop profile) open inside the tab, so the bar/sidebar stays.
+  final RouteFactory? onGenerateRoute;
+
   @override
   Widget build(BuildContext context) {
     final content = AnimatedSwitcher(
       duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.medium,
       switchInCurve: AppMotion.standard,
       switchOutCurve: AppMotion.standard,
-      child: _TabNavigator(key: body.key, child: body),
+      child: _TabNavigator(
+        key: body.key,
+        onGenerateRoute: onGenerateRoute,
+        child: body,
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -84,11 +92,12 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
 }
 
 /// A tab's own Navigator: pushed pages stay inside the shell, so the nav never scrolls or disappears.
-/// System back pops this stack first; dialogs and named routes still use the root navigator.
+/// System back pops this stack first; dialogs still use the root navigator.
 class _TabNavigator extends StatefulWidget {
-  const _TabNavigator({super.key, required this.child});
+  const _TabNavigator({super.key, required this.child, this.onGenerateRoute});
 
   final Widget child;
+  final RouteFactory? onGenerateRoute;
 
   @override
   State<_TabNavigator> createState() => _TabNavigatorState();
@@ -105,6 +114,7 @@ class _TabNavigatorState extends State<_TabNavigator> {
       // Same page type and key on every build, so the root page updates in place and pushed pages stay.
       pages: [MaterialPage<void>(child: widget.child)],
       onDidRemovePage: (_) {},
+      onGenerateRoute: widget.onGenerateRoute,
     ),
   );
 }

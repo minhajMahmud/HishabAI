@@ -118,6 +118,15 @@ def test_sync_snapshot_stores_notifications(client, merchant):
     assert [(n["type"], n["target_id"]) for n in rows] == [("customer_due", c["id"])]
 
 
+def test_resolved_notifications_are_removed(client, merchant):
+    p = make_product(client, merchant, stock=1, minimum=2)
+    assert [n["type"] for n in client.get(f"{API}/notifications", headers=merchant).json()] == ["low_stock"]
+    r = client.post(f"{API}/products/stock-adjustments", json={"product_id": p["id"], "quantity_change": 5,
+                                                     "reason": "restock"}, headers=merchant)
+    assert r.status_code == 201
+    assert client.get(f"{API}/notifications", headers=merchant).json() == []
+
+
 def test_ocr_field_extraction_rules():
     fields = tesseract.extract_fields(["মেসার্স করিম স্টোর", "চালান নং: ৪৫৬", "তারিখ: ০১-১১-২০২৬",
                                        "চিনি ১০ ৯৫ ৯৫০", "ডাল 5 120", "মোট ১৫৫০"])

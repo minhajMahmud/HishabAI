@@ -249,7 +249,6 @@ enum MerchantNotificationType {
   lowStock,
   customerDue,
   supplierOutstanding,
-  businessAlert,
 }
 
 class MerchantNotification {

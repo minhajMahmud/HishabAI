@@ -66,7 +66,7 @@ enum MenuEntry {
   settings,
 }
 
-enum MenuGroup { business, analysis, account }
+enum MenuGroup { shop, business, analysis, account }
 
 /// Single source of truth for what each role may navigate to. Screens not listed for a role are not
 /// reachable from its shell; server-side shop ownership checks still apply (ADR-009).
@@ -105,6 +105,7 @@ abstract final class RoleNavigation {
     Set<String> permissions = const {},
   ]) => switch (role) {
     AppRole.shopOwner => const {
+      MenuGroup.shop: [MenuEntry.shopProfile, MenuEntry.workers],
       MenuGroup.business: [
         MenuEntry.transactions,
         MenuEntry.scanInvoice,
@@ -121,12 +122,10 @@ abstract final class RoleNavigation {
       MenuGroup.account: [
         MenuEntry.syncStatus,
         MenuEntry.dataAndBackup,
-        MenuEntry.shopProfile,
-        MenuEntry.workers,
         MenuEntry.settings,
       ],
     },
-    // Settings stays reachable because logout (FR-AUTH-04) lives there.
+    // Logout (FR-AUTH-04) sits at the foot of the More page.
     AppRole.worker => {
       MenuGroup.business: [
         if (permissions.contains(ShopPermission.invoices) &&

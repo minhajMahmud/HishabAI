@@ -170,6 +170,8 @@ class AppRouter {
         role: role,
         userName: user.fullName,
         shopRepository: shops.repository,
+        onLogout: auth.logout,
+        onGenerateRoute: onGenerateRoute,
       );
     },
   );
@@ -202,7 +204,6 @@ class AppRouter {
           aiConsent: aiConsent,
           user: auth.user!,
           operations: operations,
-          onLogout: auth.logout,
         ),
       // Signed in but not permitted for this portal: say so instead of showing login.
       AppRoutes.shopProfile || AppRoutes.settings when signedIn => Builder(

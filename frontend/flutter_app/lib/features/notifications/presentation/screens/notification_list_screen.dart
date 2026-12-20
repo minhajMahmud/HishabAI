@@ -86,10 +86,6 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
                         s.supplierNotifications,
                         MerchantNotificationType.supplierOutstanding,
                       ),
-                      _filterChip(
-                        s.businessNotifications,
-                        MerchantNotificationType.businessAlert,
-                      ),
                     ],
                   ),
                   Hx.gap,
@@ -165,7 +161,6 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
     MerchantNotificationType.customerDue => Icons.people_outline,
     MerchantNotificationType.supplierOutstanding =>
       Icons.local_shipping_outlined,
-    MerchantNotificationType.businessAlert => Icons.campaign_outlined,
   };
 
   String _balance(MerchantNotification item) {
@@ -181,7 +176,6 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
             .where((supplier) => supplier.id == item.targetId)
             .firstOrNull
             ?.outstandingPaisa,
-      MerchantNotificationType.businessAlert => null,
     };
     return amount == null ? '' : formatMoney(amount);
   }
