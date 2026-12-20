@@ -110,6 +110,14 @@ def test_notifications_from_records(client, merchant):
     assert read["read_at"] is not None
 
 
+def test_sync_snapshot_stores_notifications(client, merchant):
+    c = make_customer(client, merchant, due=5000)
+    client.get(f"{API}/sync/snapshot", headers=merchant)
+    client.get(f"{API}/sync/snapshot", headers=merchant)  # no duplicates on the next sync
+    rows = client.get(f"{API}/notifications", params={"refresh": False}, headers=merchant).json()
+    assert [(n["type"], n["target_id"]) for n in rows] == [("customer_due", c["id"])]
+
+
 def test_ocr_field_extraction_rules():
     fields = tesseract.extract_fields(["মেসার্স করিম স্টোর", "চালান নং: ৪৫৬", "তারিখ: ০১-১১-২০২৬",
                                        "চিনি ১০ ৯৫ ৯৫০", "ডাল 5 120", "মোট ১৫৫০"])

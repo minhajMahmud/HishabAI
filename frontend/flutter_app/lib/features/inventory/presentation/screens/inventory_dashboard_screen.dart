@@ -89,9 +89,8 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
             (t) =>
                 t.kind == TransactionKind.sale &&
                 !t.isCancelled &&
-                t.occurredAt.year == now.year &&
-                t.occurredAt.month == now.month &&
-                t.occurredAt.day == now.day,
+                // Stored in UTC; "today" is the shop's local day.
+                DateUtils.isSameDay(t.occurredAt.toLocal(), now),
           );
           return HxPage(
             children: [

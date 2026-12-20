@@ -120,6 +120,9 @@ def upload_operations(data: SyncBatchIn, ctx: CurrentStaffShop, db: DB):
 
 @router.get("/sync/snapshot", tags=["sync"])
 def sync_snapshot(ctx: CurrentStaffShop, db: DB, days: int = Query(90, ge=1, le=365)) -> dict:
+    # The app pulls this after every sync but never lists notifications, so keep the stored reminders current here.
+    notifications.refresh(db, ctx, ctx.shop)
+    db.commit()
     # shortcut: full lists every call, history limited to `days`; add `updated_since` deltas when shops grow large.
     return snapshot.snapshot(db, ctx.shop_id, days)
 
