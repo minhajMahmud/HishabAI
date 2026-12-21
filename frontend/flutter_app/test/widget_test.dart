@@ -741,9 +741,13 @@ void main() {
       expect(imagePath, isNotNull);
       final imageFilePath = imagePath!.path;
       addTearDown(() async {
-        await tester.runAsync(
-          () => imagePath.directory.delete(recursive: true),
-        );
+        await tester.runAsync(() async {
+          try {
+            await imagePath.directory.delete(recursive: true);
+          } on FileSystemException {
+            // Windows keeps the picked image open until the test ends; the OS clears its temp folder.
+          }
+        });
       });
 
       final repository = FakeMerchantOperationsRepository(
