@@ -20,7 +20,6 @@ import '../../features/payments/presentation/screens/payment_history_screen.dart
 import '../../features/reports/presentation/screens/reports_screen.dart';
 import '../../features/suppliers/presentation/screens/supplier_list_screen.dart';
 import '../../features/suppliers/presentation/screens/supplier_ledger_screen.dart';
-import '../../features/synchronization/presentation/screens/sync_status_screen.dart';
 import '../../features/transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../features/transactions/presentation/screens/transaction_list_screen.dart';
 import '../../features/transactions/presentation/screens/transaction_confirmation_screen.dart';
@@ -250,13 +249,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
         onReports: () =>
             _push(context, ReportsScreen(operations: widget.operations)),
-        onSync: () => _push(
-          context,
-          SyncStatusScreen(
-            operations: widget.operations,
-            onSyncNow: widget.syncNow == null ? null : _syncAndReload,
-          ),
-        ),
         onWorkers: widget.shopRepository == null
             ? null
             : () => _push(
@@ -268,31 +260,22 @@ class _HomeShellState extends State<HomeShell> {
         shopName: widget.shopName,
         workerName: widget.userName,
         operations: widget.operations,
-        onTransactions: () => _selectSection(AppSection.transactions),
+        onTransactions: () => _push(
+          context,
+          TransactionListScreen(
+            operations: widget.operations,
+            ownerActions: _isOwner,
+          ),
+        ),
         onCustomers: () => _selectSection(AppSection.khata),
         onInventory: () => _selectSection(AppSection.inventory),
         onRefresh: () async {
           await _syncAndReload();
         },
         syncError: _syncError,
-        onSyncStatus: () => _push(
-          context,
-          SyncStatusScreen(
-            operations: widget.operations,
-            onSyncNow: widget.syncNow == null ? null : _syncAndReload,
-          ),
-        ),
+        onRetrySync: _syncAndReload,
         onNotifications: _can(ShopPermission.notifications)
             ? () => _openNotifications(context)
-            : null,
-        onVoice: _can(ShopPermission.voice)
-            ? () => _push(
-                context,
-                VoiceTransactionScreen(
-                  operations: widget.operations,
-                  dataSource: widget.voiceDataSource,
-                ),
-              )
             : null,
         onScanInvoice: _canScan ? () => _openInvoiceCapture(context) : null,
       ),
@@ -538,35 +521,12 @@ class _HomeShellState extends State<HomeShell> {
       title: s.notifications,
       onTap: () => _openNotifications(context),
     ),
-    MenuEntry.syncStatus => _MoreRow(
-      icon: Icons.cloud_done_outlined,
-      color: AppColors.success,
-      title: s.syncStatus,
-      onTap: () => _push(
-        context,
-        SyncStatusScreen(
-          operations: widget.operations,
-          onSyncNow: widget.syncNow == null ? null : _syncAndReload,
-        ),
-      ),
-    ),
     MenuEntry.dataAndBackup => _MoreRow(
       icon: Icons.storage_outlined,
       color: AppColors.scan,
       title: s.dataAndBackup,
-      onTap: () => _push(
-        context,
-        DataBackupScreen(
-          operations: widget.operations,
-          onOpenSyncStatus: () => _push(
-            context,
-            SyncStatusScreen(
-              operations: widget.operations,
-              onSyncNow: widget.syncNow == null ? null : _syncAndReload,
-            ),
-          ),
-        ),
-      ),
+      onTap: () =>
+          _push(context, DataBackupScreen(operations: widget.operations)),
     ),
     MenuEntry.workers => _MoreRow(
       icon: Icons.people_outline,

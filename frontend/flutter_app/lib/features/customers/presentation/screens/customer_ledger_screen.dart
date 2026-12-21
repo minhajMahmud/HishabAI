@@ -170,11 +170,6 @@ class _LedgerRow extends StatelessWidget {
       ),
       _ => (Icons.shopping_cart_outlined, AppColors.primary),
     };
-    final (syncIcon, syncColor) = switch (entry.syncStatus) {
-      'SYNCED' => (Icons.cloud_done_outlined, AppColors.success),
-      'FAILED' => (Icons.cloud_off_outlined, AppColors.due),
-      _ => (Icons.cloud_upload_outlined, AppColors.warning),
-    };
     final amount = formatMoney(entry.deltaPaisa.abs());
     return Semantics(
       label: '${gave ? s.gaveColumn : s.gotColumn} $amount',
@@ -200,13 +195,6 @@ class _LedgerRow extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              syncIcon,
-              size: 20,
-              color: syncColor,
-              semanticLabel: s.syncStatusLabel(entry.syncStatus),
             ),
             const SizedBox(width: 8),
             // + = gave on credit (due grows), − = payment received.

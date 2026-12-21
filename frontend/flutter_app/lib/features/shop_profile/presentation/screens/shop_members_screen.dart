@@ -543,7 +543,9 @@ class _MemberCard extends StatelessWidget {
     };
     final permissions = [
       for (final p in ShopPermission.all)
-        if (member.permissions.contains(p)) s.permissionLabel(p),
+        if (member.permissions.contains(p) &&
+            !ShopPermission.notToggled.contains(p))
+          s.permissionLabel(p),
     ];
     return HxCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
@@ -677,27 +679,28 @@ class _PermissionPicker extends StatelessWidget {
           runSpacing: 8,
           children: [
             for (final p in ShopPermission.all)
-              FilterChip(
-                showCheckmark: false,
-                avatar: Icon(
-                  selected.contains(p)
-                      ? Icons.check_box
-                      : Icons.check_box_outline_blank,
-                  size: 22,
-                  color: AppColors.primary,
+              if (!ShopPermission.notToggled.contains(p))
+                FilterChip(
+                  showCheckmark: false,
+                  avatar: Icon(
+                    selected.contains(p)
+                        ? Icons.check_box
+                        : Icons.check_box_outline_blank,
+                    size: 22,
+                    color: AppColors.primary,
+                  ),
+                  label: Text(s.permissionLabel(p)),
+                  backgroundColor: AppColors.surface,
+                  selectedColor: const Color(0xFFDFD0FF),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: AppColors.outline),
+                  ),
+                  selected: selected.contains(p),
+                  onSelected: (on) => onChanged(
+                    on ? {...selected, p} : ({...selected}..remove(p)),
+                  ),
                 ),
-                label: Text(s.permissionLabel(p)),
-                backgroundColor: AppColors.surface,
-                selectedColor: const Color(0xFFDFD0FF),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.outline),
-                ),
-                selected: selected.contains(p),
-                onSelected: (on) => onChanged(
-                  on ? {...selected, p} : ({...selected}..remove(p)),
-                ),
-              ),
           ],
         ),
       ],

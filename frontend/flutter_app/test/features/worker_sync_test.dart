@@ -265,7 +265,7 @@ void main() {
             ShopPermission.reports,
           };
     await operations.load('shop-1');
-    var openedSync = false;
+    var retriedSync = false;
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),
@@ -275,7 +275,7 @@ void main() {
           operations: operations,
           onTransactions: () {},
           onRefresh: () async {},
-          onSyncStatus: () => openedSync = true,
+          onRetrySync: () => retriedSync = true,
           syncError: 'ERR-SYNC-002',
         ),
       ),
@@ -300,6 +300,6 @@ void main() {
     expect(find.text('৳ 40'), findsNWidgets(2));
     expect(find.text('৳ 15'), findsOneWidget); // customer dues
     await tester.tap(find.text(en.offlineBanner(0)));
-    expect(openedSync, isTrue);
+    expect(retriedSync, isTrue);
   });
 }

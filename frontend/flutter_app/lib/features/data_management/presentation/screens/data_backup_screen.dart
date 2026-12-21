@@ -7,14 +7,9 @@ import '../../../transactions/presentation/providers/merchant_operations_control
 
 /// SCR-DATA-01 — FR-SEC-02, AMB-16. Backup status is read-only and not yet available locally.
 class DataBackupScreen extends StatefulWidget {
-  const DataBackupScreen({
-    super.key,
-    required this.operations,
-    required this.onOpenSyncStatus,
-  });
+  const DataBackupScreen({super.key, required this.operations});
 
   final MerchantOperationsController operations;
-  final VoidCallback onOpenSyncStatus;
 
   @override
   State<DataBackupScreen> createState() => _DataBackupScreenState();
@@ -51,12 +46,6 @@ class _DataBackupScreenState extends State<DataBackupScreen> {
                       ? '—'
                       : '…',
                 ),
-              ),
-              HxRow(
-                leading: _icon(Icons.sync_outlined),
-                title: s.pendingRecords,
-                trailingText: '${widget.operations.syncQueue.length}',
-                onTap: widget.onOpenSyncStatus,
               ),
             ],
           ),

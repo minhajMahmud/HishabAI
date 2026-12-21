@@ -59,7 +59,6 @@ enum MenuEntry {
   insights,
   cashFlowForecast,
   notifications,
-  syncStatus,
   dataAndBackup,
   shopProfile,
   workers,
@@ -81,10 +80,11 @@ abstract final class RoleNavigation {
       AppSection.more,
     ],
     // AR-WORK-06: daily operations first; no owner dashboard, finance or worker administration.
+    // Same bar as the owner; transactions live in More.
     AppRole.worker => const [
       AppSection.workerHome,
-      AppSection.transactions,
       AppSection.khata,
+      AppSection.voice,
       AppSection.inventory,
       AppSection.more,
     ],
@@ -119,27 +119,21 @@ abstract final class RoleNavigation {
         MenuEntry.cashFlowForecast,
         MenuEntry.notifications,
       ],
-      MenuGroup.account: [
-        MenuEntry.syncStatus,
-        MenuEntry.dataAndBackup,
-        MenuEntry.settings,
-      ],
+      MenuGroup.account: [MenuEntry.dataAndBackup, MenuEntry.settings],
     },
     // Logout (FR-AUTH-04) sits at the foot of the More page.
     AppRole.worker => {
       MenuGroup.business: [
-        if (permissions.contains(ShopPermission.invoices) &&
-            permissions.contains(ShopPermission.purchases))
-          MenuEntry.scanInvoice,
+        // Invoice scan is owner-only.
+        MenuEntry.transactions,
         MenuEntry.suppliers,
         MenuEntry.paymentHistory,
       ],
       MenuGroup.analysis: [
         if (permissions.contains(ShopPermission.reports)) MenuEntry.reports,
-        if (permissions.contains(ShopPermission.notifications))
-          MenuEntry.notifications,
+        MenuEntry.notifications,
       ],
-      MenuGroup.account: [MenuEntry.syncStatus, MenuEntry.settings],
+      MenuGroup.account: [MenuEntry.settings],
     }..removeWhere((_, entries) => entries.isEmpty),
     AppRole.customer || AppRole.admin => const {},
   };

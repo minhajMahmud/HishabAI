@@ -28,7 +28,6 @@ class DashboardScreen extends StatelessWidget {
 
     this.onWorkers,
     this.onReports,
-    this.onSync,
 
     this.onScanInvoice,
     this.onTransactions,
@@ -46,7 +45,6 @@ class DashboardScreen extends StatelessWidget {
   /// Opens worker management; null hides the setup item.
   final VoidCallback? onWorkers;
   final VoidCallback? onReports;
-  final VoidCallback? onSync;
 
   final VoidCallback? onScanInvoice;
   final VoidCallback? onTransactions;
@@ -196,7 +194,6 @@ class DashboardScreen extends StatelessWidget {
         final header = _Header(
           shopName: shopName,
           operations: operations,
-          onSync: onSync,
           onScan: onScanInvoice,
           onNotifications: onNotifications,
         );
@@ -277,61 +274,36 @@ Widget _pair(Widget left, Widget right) => Row(
   ],
 );
 
-/// Shop mark with the sync state, greeting, invoice scan and the bell.
+/// Shop mark, greeting, invoice scan and the bell.
 class _Header extends StatelessWidget {
   const _Header({
     required this.shopName,
     required this.operations,
-    required this.onSync,
     required this.onScan,
     required this.onNotifications,
   });
 
   final String shopName;
   final MerchantOperationsController operations;
-  final VoidCallback? onSync;
   final VoidCallback? onScan;
   final VoidCallback onNotifications;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final pending = operations.syncQueue.length;
     return Row(
       children: [
-        IconButton(
-          tooltip: pending == 0 ? s.syncedShort : s.pendingShort(pending),
-          onPressed: onSync,
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.primaryLight,
-            disabledBackgroundColor: AppColors.primaryLight,
-            fixedSize: const Size.square(48),
-            padding: EdgeInsets.zero,
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(16),
           ),
-          icon: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              const Icon(
-                Icons.storefront_outlined,
-                size: 28,
-                color: AppColors.primary,
-              ),
-              Positioned(
-                right: -9,
-                bottom: -9,
-                child: CircleAvatar(
-                  radius: 9,
-                  backgroundColor: pending == 0
-                      ? AppColors.success
-                      : AppColors.warning,
-                  child: Icon(
-                    pending == 0 ? Icons.check : Icons.sync,
-                    size: 13,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
+          child: const Icon(
+            Icons.storefront_outlined,
+            size: 28,
+            color: AppColors.primary,
           ),
         ),
         const SizedBox(width: 10),

@@ -65,9 +65,18 @@ void main() {
       isTrue,
     );
     final worker = RoleNavigation.sectionsFor(AppRole.worker);
-    expect(worker.first, AppSection.workerHome);
-    expect(worker, isNot(contains(AppSection.dashboard)));
-    expect(worker, isNot(contains(AppSection.voice)));
+    // Same bar as the owner, with the worker's own home.
+    expect(worker, [
+      AppSection.workerHome,
+      AppSection.khata,
+      AppSection.voice,
+      AppSection.inventory,
+      AppSection.more,
+    ]);
+    // Like the owner, every worker reaches these.
+    for (final entry in [MenuEntry.transactions, MenuEntry.notifications]) {
+      expect(RoleNavigation.canOpen(AppRole.worker, entry), isTrue);
+    }
     const everything = {...ShopPermission.all};
     // Owner-only even when a worker holds every permission.
     for (final ownerOnly in [
@@ -77,6 +86,7 @@ void main() {
       MenuEntry.shopProfile,
       MenuEntry.dataAndBackup,
       MenuEntry.workers,
+      MenuEntry.scanInvoice,
     ]) {
       expect(
         RoleNavigation.canOpen(AppRole.worker, ownerOnly, everything),
@@ -88,11 +98,6 @@ void main() {
     // Granted per worker.
     for (final (entry, needs) in [
       (MenuEntry.reports, {ShopPermission.reports}),
-      (MenuEntry.notifications, {ShopPermission.notifications}),
-      (
-        MenuEntry.scanInvoice,
-        {ShopPermission.invoices, ShopPermission.purchases},
-      ),
     ]) {
       expect(RoleNavigation.canOpen(AppRole.worker, entry), isFalse);
       expect(RoleNavigation.canOpen(AppRole.worker, entry, needs), isTrue);
@@ -150,9 +155,9 @@ void main() {
       const Size(390, 844),
       permissions: {...ShopPermission.defaults},
     );
-    // Operations home, transactions, khata, inventory, more; no owner dashboard or voice tab.
+    // Owner's bar (voice in the centre); no owner dashboard figures.
     expect(find.text(en.finance), findsNothing);
-    expect(find.text(en.voice), findsNothing);
+    expect(find.text(en.voiceEntry), findsOneWidget);
     await tester.tap(find.text(en.more).last);
     await tester.pumpAndSettle();
     expect(find.text(en.sectionShop), findsNothing);
@@ -165,8 +170,8 @@ void main() {
       en.finance,
       en.reports,
       en.insights,
-      en.scanInvoice,
       en.shopProfile,
+      en.scanInvoice,
     ]) {
       expect(find.text(hidden), findsNothing, reason: hidden);
     }
