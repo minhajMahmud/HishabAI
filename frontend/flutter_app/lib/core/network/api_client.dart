@@ -24,7 +24,8 @@ class ApiException implements Exception {
 /// a restart requires a new login until secure storage is added.
 class ApiClient {
   ApiClient(String baseUrl, {http.Client? httpClient})
-    : _base = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
+    // Uri.base: in the browser `API_BASE_URL=/` means "the server this page came from" (LAN mode).
+    : _base = Uri.base.resolve(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
       _http = httpClient ?? http.Client();
 
   final Uri _base;

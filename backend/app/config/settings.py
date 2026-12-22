@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     session_idle_minutes: int = 30
     password_reset_minutes: int = 15
     cors_origins: list[str] = []
+    # LAN mode (scripts/start-lan.sh): serve the Flutter web build from this server, so phones use one origin.
+    web_dir: Path | None = None
     # Day boundaries for reports and dashboards (Bangladesh).
     shop_timezone: str = "Asia/Dhaka"
 

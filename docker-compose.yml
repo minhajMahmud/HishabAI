@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: hishab
       POSTGRES_PASSWORD: hishabai_dev_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # host only; never reachable from LAN devices
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
     image: ollama/ollama:latest
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"  # host only: Ollama has no authentication
     volumes:
       - ollama_data:/root/.ollama
 

@@ -84,6 +84,64 @@ Pass `--dart-define=API_BASE_URL=...` to connect Flutter to the running backend:
 
 ---
 
+## Run on One PC and Access from Other Devices
+
+Full step-by-step guide: [lan_connection.md](lan_connection.md).
+
+One Ubuntu PC runs everything; phones and laptops on the same Wi-Fi open the app in their browser (no APK, no Flutter).
+The backend serves the Flutter web build and the API from one address, so there is no CORS setup and no IP baked into
+the build: if the PC's IP changes, nothing needs rebuilding.
+
+**First time on the host PC**
+
+```bash
+python3 run.py --local        # creates backend/.venv and backend/.env, runs migrations; stop with Ctrl+C
+```
+
+**Start**
+
+```bash
+./scripts/start-lan.sh            # prints e.g. http://192.168.1.28:8000
+./scripts/start-lan.sh --https    # same, over HTTPS with a self-signed certificate (needed for voice recording)
+./scripts/start-lan.sh --rebuild  # force a fresh web build (it rebuilds automatically when lib/ or web/ changed)
+PORT=9000 ./scripts/start-lan.sh  # another port
+```
+
+The script checks dependencies and the port, finds the LAN IP, builds the web app if needed
+(`flutter build web --dart-define=API_BASE_URL=/`), runs `alembic upgrade head`, and starts uvicorn on `0.0.0.0`.
+
+**Stop:** press `Ctrl+C` in that terminal.
+
+**Allow phones through the firewall (once, LAN only; do not disable ufw):**
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8000 proto tcp   # use the subnet and port the script prints
+```
+
+**On each phone:** join the same Wi-Fi, open the printed URL (e.g. `http://192.168.1.28:8000`), register or log in.
+With `--https`, the browser warns about the certificate once: tap *Advanced* > *Proceed*.
+
+**Good to know**
+
+- Each browser keeps its own local copy of its shop data (SQLite in the browser) and syncs it to the host.
+- The microphone (voice entry, invoice voice explanation) only works over HTTPS or on `localhost`; on plain
+  `http://<IP>` phones can still type, take/upload invoice photos and PDFs.
+- `/docs` (API explorer) is switched off in this mode. Secrets stay in `backend/.env` on the host; the web build contains
+  no secrets (it only knows "call the server this page came from").
+- PostgreSQL and Ollama ports in `docker-compose.yml` are bound to `127.0.0.1`, so LAN devices cannot reach them.
+- This is for a trusted private network only. For internet access use a real domain, a proper TLS certificate,
+  `APP_ENV=production`, and a production deployment.
+
+**Troubleshooting**
+
+| Problem | Fix |
+|---|---|
+| `port 8000 is already in use` | Stop the program shown, or `PORT=9000 ./scripts/start-lan.sh` |
+| Works on the PC, not on the phone | Same Wi-Fi? (guest networks often isolate devices) · run the `ufw allow` line · check the IP the script printed |
+| Phone shows an old version | `./scripts/start-lan.sh --rebuild`, then reload the page |
+| Voice button shows an error on the phone | Use `--https` |
+| `backend virtualenv missing` / `.env missing` | Run `python3 run.py --local` once |
+
 ## 3. Account Roles & Access
 
 | Role | How to Access |
