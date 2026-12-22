@@ -199,10 +199,8 @@ void main() {
       ),
     );
 
-    expect(
-      find.widgetWithText(TextFormField, en.purchasePrice),
-      findsOneWidget,
-    );
+    expect(find.text(en.purchasePrice), findsOneWidget);
+    expect(find.text(en.sellingPrice), findsNothing);
   });
 
   testWidgets('transaction confirmation disables repeat submission', (
@@ -422,9 +420,18 @@ void main() {
       expect(find.text("Today's sales ৳ 8"), findsOneWidget);
       expect(find.text('৳ 107'), findsOneWidget);
       expect(find.textContaining('৳ 6'), findsAtLeastNWidgets(1));
-      // No customers yet: the setup checklist stays, with products ticked off.
+      // Only the customer step is left of the setup checklist.
+      expect(find.text(en.stepsLeft(1)), findsOneWidget);
+      expect(find.text('Add customer'), findsNothing);
+      await tester.ensureVisible(find.text(en.gettingStarted));
+      await tester.tap(find.text(en.gettingStarted));
+      await tester.pumpAndSettle();
       expect(find.text('Add customer'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
+      expect(find.text(en.addProduct), findsNothing);
+
+      await tester.tap(find.byTooltip(en.hideBalance));
+      await tester.pumpAndSettle();
+      expect(find.text('৳ 107'), findsNothing);
       await tester.scrollUntilVisible(
         find.text(en.lowStockTitle('Rice')),
         200,
@@ -734,9 +741,13 @@ void main() {
       expect(imagePath, isNotNull);
       final imageFilePath = imagePath!.path;
       addTearDown(() async {
-        await tester.runAsync(
-          () => imagePath.directory.delete(recursive: true),
-        );
+        await tester.runAsync(() async {
+          try {
+            await imagePath.directory.delete(recursive: true);
+          } on FileSystemException {
+            // Windows keeps the picked image open until the test ends; the OS clears its temp folder.
+          }
+        });
       });
 
       final repository = FakeMerchantOperationsRepository(
@@ -962,6 +973,8 @@ void main() {
 
     await tester.tap(find.text(bn.more));
     await tester.pumpAndSettle();
+    await tester.tap(find.text(bn.sectionAccount));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(bn.settings));
     await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
@@ -979,6 +992,10 @@ void main() {
       isTrue,
     );
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text(en.settings), findsWidgets); // back on More
+    await tester.ensureVisible(find.text(en.logout));
     await tester.tap(find.text(en.logout));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(HxButton, en.logout).last);
@@ -1016,6 +1033,8 @@ void main() {
       );
       await login(tester);
       await tester.tap(find.text(bn.more));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(bn.sectionAccount));
       await tester.pumpAndSettle();
       await tester.tap(find.text(bn.settings));
       await tester.pumpAndSettle();

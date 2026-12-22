@@ -44,7 +44,7 @@ def test_invitation_sets_the_workers_own_password(client, merchant):
     r = accept(client, member["invite_code"])
     assert r.status_code == 200 and r.json()["user"]["role"] == "worker"
     shop = client.get(f"{API}/shop", headers=auth(r.json())).json()
-    assert shop["permissions"] == ["sales"]
+    assert shop["permissions"] == ["notifications", "sales", "voice"]  # every worker has these
     assert accept(client, member["invite_code"]).json()["error"]["id"] == "ERR-INVITE-001"  # one-time
     assert client.get(f"{API}/shop/members", headers=merchant).json()[0]["status"] == "active"
 
@@ -69,9 +69,14 @@ def test_permissions_are_enforced_server_side(client, merchant):
         ("post", "/transactions", {"id": uid(), "kind": "expense", "expense_category": "Rent",
                                    "expense_amount_paisa": 100}),
         ("post", "/payments", {"id": uid(), "direction": "customerReceipt", "party_id": uid(), "amount_paisa": 1}),
-        ("get", "/reports/sales", None), ("post", "/voice/parse", {"text": "sold rice"}),
-        ("get", "/notifications", None),
+        ("get", "/reports/sales", None),
     ]
+    # Voice drafts are open to every worker, like the owner; saving one still checks sales/purchases.
+    assert client.post(f"{API}/voice/parse", json={"text": "sold rice"}, headers=headers).status_code == 200
+    assert client.get(f"{API}/notifications", headers=headers).status_code == 200
+    # Invoice scan is owner-only.
+    r = client.post(f"{API}/invoices", files={"image": ("a.jpg", b"x", "image/jpeg")}, headers=headers)
+    assert r.status_code == 403, r.text
     for method, path, body in denied:
         r = getattr(client, method)(f"{API}{path}", headers=headers, **({"json": body} if body else {}))
         assert (r.status_code, r.json()["error"]["id"]) == (403, "ERR-SEC-002"), path

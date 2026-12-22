@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, File, Query, UploadFile
 
-from app.api.deps import DB, Config, CurrentStaffShop, staff_with
+from app.api.deps import DB, Config, CurrentShop, CurrentStaffShop, staff_with
 from app.core.errors import AppError
 from app.schemas.ai import (
     ForecastOut,
@@ -23,7 +23,7 @@ from app.services import insights, invoices, notifications, snapshot, sync, tran
 router = APIRouter()
 # AI drafts are only proposals; saving one still needs the sales/purchases permission (checked on confirm).
 CanVoice = staff_with("voice")
-CanInvoices = staff_with("invoices")
+CanInvoices = CurrentShop  # Invoice scan is owner-only; a stored "invoices" grant no longer opens it.
 CanNotifications = staff_with("notifications")
 CanInsights = staff_with("insights")
 CanFinance = staff_with("finance")
@@ -120,6 +120,9 @@ def upload_operations(data: SyncBatchIn, ctx: CurrentStaffShop, db: DB):
 
 @router.get("/sync/snapshot", tags=["sync"])
 def sync_snapshot(ctx: CurrentStaffShop, db: DB, days: int = Query(90, ge=1, le=365)) -> dict:
+    # The app pulls this after every sync but never lists notifications, so keep the stored reminders current here.
+    notifications.refresh(db, ctx, ctx.shop)
+    db.commit()
     # shortcut: full lists every call, history limited to `days`; add `updated_since` deltas when shops grow large.
     return snapshot.snapshot(db, ctx.shop_id, days)
 

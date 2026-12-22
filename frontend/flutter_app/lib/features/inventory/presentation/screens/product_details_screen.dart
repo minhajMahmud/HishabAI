@@ -4,6 +4,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../widgets/product_row.dart';
 import '../../../../core/widgets/state_view.dart';
@@ -41,7 +42,7 @@ class ProductDetailsScreen extends StatelessWidget {
         );
         final low = current.stock <= current.minimumStock;
         return Scaffold(
-          appBar: AppBar(title: Text(s.productDetails)),
+          appBar: HxAppBar(s.productDetails),
           body: HxPage(
             spacing: 12,
             children: [
@@ -51,11 +52,7 @@ class ProductDetailsScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      HxAvatar(
-                        current.name,
-                        size: 56,
-                        emoji: productEmoji(current.name, current.category),
-                      ),
+                      ProductThumb(current),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(

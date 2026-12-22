@@ -2,10 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../payments/presentation/screens/record_payment_screen.dart';
 import '../../../payments/presentation/screens/due_adjustment_screen.dart';
@@ -45,92 +47,100 @@ class CustomerDetailsScreen extends StatelessWidget {
         final paid = operations.paidPaisa(current.id);
         // Opening due and adjustments count too, so total − paid is always the due shown.
         final transacted = current.duePaisa + paid;
+        final about = [
+          if (current.phone.isNotEmpty) current.phone,
+          if (current.address.isNotEmpty) current.address,
+          if (!current.isActive) s.inactive,
+        ].join(' · ');
         return Scaffold(
-          appBar: AppBar(
-            title: Text(current.name),
-            actions: [
-              if (operations.can(ShopPermission.customers))
-                PopupMenuButton<_Action>(
-                  tooltip: s.moreActions,
-                  onSelected: (action) => switch (action) {
-                    _Action.edit => _push(
-                      context,
-                      AddCustomerScreen(
-                        customer: current,
-                        operations: operations,
-                      ),
-                    ),
-                    _Action.adjustDue => _push(
-                      context,
-                      DueAdjustmentScreen(
-                        customer: current,
-                        operations: operations,
-                        onReauthenticate: onReauthenticate,
-                      ),
-                    ),
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: _Action.edit,
-                      child: ListTile(
-                        leading: const Icon(Icons.edit_outlined),
-                        title: Text(s.editCustomer),
-                      ),
-                    ),
-                    if (ownerActions)
-                      PopupMenuItem(
-                        value: _Action.adjustDue,
-                        child: ListTile(
-                          leading: const Icon(Icons.tune),
-                          title: Text(s.adjustDue),
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
+          appBar: HxAppBar(s.customerAccount),
           body: HxPage(
             children: [
-              FadeSlideIn(
-                child: HxHeroCard(
-                  label: s.totalOutstanding,
-                  value: formatMoney(current.duePaisa),
-                  left: '${s.totalTransacted} ${formatMoney(transacted)}',
-                  right: '${s.totalPaid} ${formatMoney(paid)}',
-                ),
-              ),
-              if (current.phone.isNotEmpty || !current.isActive)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    [
-                      if (current.phone.isNotEmpty) current.phone,
-                      if (current.address.isNotEmpty) current.address,
-                      if (!current.isActive) s.inactive,
-                    ].join(' · '),
-                    style: Hx.subtitle,
-                  ),
-                ),
-              Hx.gap,
-              HxButton(
-                kind: HxButtonKind.filled,
-                label: s.takePayment(formatMoney(current.duePaisa)),
-                onPressed: !operations.can(ShopPermission.payments)
-                    ? null
-                    : () => _push(
-                        context,
-                        RecordPaymentScreen(
-                          operations: operations,
-                          direction: PaymentDirection.customerReceipt,
-                          initialPartyId: current.id,
+              Row(
+                children: [
+                  HxAvatar(current.name, size: 52),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          current.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Hx.section.copyWith(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
+                        if (about.isNotEmpty)
+                          Text(about, style: Hx.body.copyWith(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                  if (operations.can(ShopPermission.customers))
+                    PopupMenuButton<_Action>(
+                      tooltip: s.moreActions,
+                      onSelected: (action) => switch (action) {
+                        _Action.edit => _push(
+                          context,
+                          AddCustomerScreen(
+                            customer: current,
+                            operations: operations,
+                          ),
+                        ),
+                        _Action.adjustDue => _push(
+                          context,
+                          DueAdjustmentScreen(
+                            customer: current,
+                            operations: operations,
+                            onReauthenticate: onReauthenticate,
+                          ),
+                        ),
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: _Action.edit,
+                          child: ListTile(
+                            leading: const Icon(Icons.edit_outlined),
+                            title: Text(s.editCustomer),
+                          ),
+                        ),
+                        if (ownerActions)
+                          PopupMenuItem(
+                            value: _Action.adjustDue,
+                            child: ListTile(
+                              leading: const Icon(Icons.tune),
+                              title: Text(s.adjustDue),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
               ),
-              const SizedBox(height: 10),
+              Hx.gap,
+              FadeSlideIn(
+                child: _DueHero(
+                  duePaisa: current.duePaisa,
+                  transactedPaisa: transacted,
+                  paidPaisa: paid,
+                  onTakePayment: !operations.can(ShopPermission.payments)
+                      ? null
+                      : () => _push(
+                          context,
+                          RecordPaymentScreen(
+                            operations: operations,
+                            direction: PaymentDirection.customerReceipt,
+                            initialPartyId: current.id,
+                          ),
+                        ),
+                ),
+              ),
+              Hx.gap,
               HxPair(
                 HxButton(
                   label: s.gaveOnCredit,
-                  icon: Icons.arrow_upward,
+                  icon: Icons.arrow_forward,
                   // Inactive customers take no new sales; payments are still accepted.
                   onPressed:
                       current.isActive && operations.can(ShopPermission.sales)
@@ -140,58 +150,55 @@ class CustomerDetailsScreen extends StatelessWidget {
                             operations: operations,
                             initialKind: TransactionKind.sale,
                             initialCustomerId: current.id,
+                            saleOnly: true,
                           ),
                         )
                       : null,
                 ),
                 HxButton(
                   label: s.sendReminder,
-                  icon: Icons.notifications_active_outlined,
+                  icon: Icons.notifications_none,
                   onPressed: current.duePaisa <= 0
                       ? null
                       : () => _sendReminder(context, s, current),
                 ),
               ),
-              HxSection(
-                s.transactionHistory,
-                trailing: TextButton(
-                  onPressed: () => _push(
-                    context,
-                    CustomerLedgerScreen(
-                      customer: current,
-                      operations: operations,
-                    ),
-                  ),
-                  child: Text(s.viewAll),
-                ),
-              ),
+              Hx.gap,
               CustomerLedgerList(
                 customer: current,
                 operations: operations,
                 limit: 10,
+                onViewAll: () => _push(
+                  context,
+                  CustomerLedgerScreen(
+                    customer: current,
+                    operations: operations,
+                  ),
+                ),
               ),
               if (operations.can(ShopPermission.customers)) ...[
                 const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IntrinsicWidth(
-                    child: HxButton(
-                      height: 40,
-                      kind: current.isActive
-                          ? HxButtonKind.danger
-                          : HxButtonKind.tinted,
-                      label: current.isActive ? s.deactivate : s.activate,
-                      // A customer with a due cannot change active state (deactivation rule).
-                      onPressed: current.duePaisa > 0
-                          ? null
-                          : () => _toggleActive(context, s, current),
-                    ),
-                  ),
+                HxButton(
+                  kind: current.isActive
+                      ? HxButtonKind.danger
+                      : HxButtonKind.tinted,
+                  icon: current.isActive
+                      ? Icons.lock_outline
+                      : Icons.lock_open_outlined,
+                  label: current.isActive ? s.deactivate : s.activate,
+                  // A customer with a due cannot change active state (deactivation rule).
+                  onPressed: current.duePaisa > 0
+                      ? null
+                      : () => _toggleActive(context, s, current),
                 ),
                 if (current.isActive && current.duePaisa > 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(s.deactivateNeedsZeroDue, style: Hx.subtitle),
+                    child: Text(
+                      s.deactivateNeedsZeroDue,
+                      textAlign: TextAlign.center,
+                      style: Hx.body,
+                    ),
                   ),
               ],
             ],
@@ -249,3 +256,74 @@ class CustomerDetailsScreen extends StatelessWidget {
 }
 
 enum _Action { edit, adjustDue }
+
+/// What the customer owes, with "পেমেন্ট নিন" beside it.
+class _DueHero extends StatelessWidget {
+  const _DueHero({
+    required this.duePaisa,
+    required this.transactedPaisa,
+    required this.paidPaisa,
+    required this.onTakePayment,
+  });
+
+  final int duePaisa;
+  final int transactedPaisa;
+  final int paidPaisa;
+  final VoidCallback? onTakePayment;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    Widget amount(int paisa, double size) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        formatMoney(paisa),
+        style: hxHeroValue.copyWith(fontSize: size),
+      ),
+    );
+    Widget total(String label, int paisa) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: hxHeroLabel),
+          amount(paisa, 22),
+        ],
+      ),
+    );
+    return HxHero(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(s.totalOutstanding, style: hxHeroLabel),
+          Row(
+            children: [
+              Expanded(child: amount(duePaisa, 38)),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.primaryDeep,
+                  disabledBackgroundColor: Colors.white54,
+                  shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 46),
+                ),
+                onPressed: onTakePayment,
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: Text(s.takePayment),
+              ),
+            ],
+          ),
+          const Divider(height: 24, color: Color(0x66FFFFFF)),
+          Row(
+            children: [
+              total(s.totalTransacted, transactedPaisa),
+              const HxRule(height: 44, color: Color(0x66FFFFFF)),
+              total(s.totalPaid, paidPaisa),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -45,7 +45,7 @@ class PaymentHistoryScreen extends StatelessWidget {
                           leading: HxAvatar(payment.partyName),
                           title: payment.partyName,
                           subtitle:
-                              '${received ? s.receivePayment : s.paySupplier} · ${payment.method} · ${payment.syncStatus}',
+                              '${received ? s.receivePayment : s.paySupplier} · ${payment.method}',
                           trailingText:
                               '${received ? '+' : '−'}${formatMoney(payment.amountPaisa)}',
                           trailingColor: received

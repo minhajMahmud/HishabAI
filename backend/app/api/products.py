@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter
 
 from app.api.deps import DB, CurrentStaffShop, staff_with
-from app.schemas.business import MovementOut, PriceOut, ProductIn, ProductOut, StockAdjustIn
+from app.schemas.business import MovementOut, PriceOut, ProductImageOut, ProductIn, ProductOut, StockAdjustIn
 from app.services import inventory
 
 router = APIRouter(prefix="/products", tags=["inventory"])
@@ -45,6 +45,11 @@ def update_product(product_id: str, data: ProductIn, ctx: CanInventory, db: DB):
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(product_id: str, ctx: CurrentStaffShop, db: DB):
     return inventory.one_product(db, ctx, product_id)
+
+
+@router.get("/{product_id}/image", response_model=ProductImageOut)
+def product_image(product_id: str, ctx: CurrentStaffShop, db: DB):
+    return inventory.product_image(db, ctx, product_id)
 
 
 @router.get("/{product_id}/movements", response_model=list[MovementOut])

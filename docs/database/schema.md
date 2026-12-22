@@ -33,7 +33,7 @@
 | Shop workers | `shop_members` | FK `shop_id` (`ON DELETE CASCADE`), unique FK `user_id` (`ON DELETE CASCADE`, one shop per worker); `status` (`invited \| active \| inactive`); `permissions` (`JSON` list) |
 | Customers | `customers` | partial unique `(shop_id, phone) WHERE phone <> ''` |
 | Suppliers | `suppliers` | partial unique `(shop_id, phone) WHERE phone <> ''` |
-| Products | `products` | unique `(shop_id, name_key)`; checks: `purchase_price_paisa >= 0`, `selling_price_paisa > 0`, `minimum_stock >= 0` |
+| Products | `products` | unique `(shop_id, name_key)`; checks: `purchase_price_paisa >= 0`, `selling_price_paisa > 0`, `minimum_stock >= 0`; `supplier_id` FK (usual supplier, optional); `image` photo up to 300 KB, `image_id` changes with each new photo |
 | Prices | `price_history` | `source`: `product_update \| purchase` |
 | Transactions | `transactions` | checks: `kind IN ('sale', 'purchase', 'expense')`; `0 <= paid <= total`; `due = total - paid`; `status IN ('CONFIRMED', 'CANCELLED')`; `corrects_id`; `invoice_id`; `created_by` |
 | Items | `transaction_items` | `quantity > 0`; FK to `product` and `transaction` |

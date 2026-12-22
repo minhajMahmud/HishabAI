@@ -188,7 +188,7 @@ class SupplierLedgerScreen extends StatelessWidget {
                                 ),
                                 title: s.ledgerDescription(entry.description),
                                 subtitle:
-                                    '${formatDateTime(entry.occurredAt)} · ${s.due} ${formatMoney(entry.balancePaisa)} · ${s.syncStatusLabel(entry.syncStatus)}',
+                                    '${formatDateTime(entry.occurredAt)} · ${s.due} ${formatMoney(entry.balancePaisa)}',
                                 trailingText:
                                     '${entry.deltaPaisa > 0 ? '+' : '−'}${formatMoney(entry.deltaPaisa.abs())}',
                                 trailingColor: entry.deltaPaisa > 0

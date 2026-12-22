@@ -101,7 +101,7 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
               ),
               Text(formatDateTime(local), style: Hx.body),
               Text(
-                '${s.transactionNo(t.id.length > 8 ? t.id.substring(0, 8) : t.id)} · ${s.syncStatusLabel(t.syncStatus)}',
+                s.transactionNo(t.id.length > 8 ? t.id.substring(0, 8) : t.id),
                 style: Hx.subtitle,
               ),
             ],

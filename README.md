@@ -13,7 +13,7 @@ AI-assisted, offline-first digital bookkeeping and business management platform 
 | `docs/` | SRS (`docs/SRS.pdf`), role/RBAC analysis, UI specs, API reference, and roadmap |
 | `scripts/`, `infrastructure/` | Backup script (`scripts/backup_db.sh`) and deployment config |
 
-Start here for architecture details: [docs/architecture/project_structure.md](docs/architecture/project_structure.md).
+Start here: [system documentation](docs/architecture/system_documentation.md) (architecture, portals, recent changes) and [project structure](docs/architecture/project_structure.md).
 
 ---
 

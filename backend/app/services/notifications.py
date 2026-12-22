@@ -30,8 +30,14 @@ def refresh(db: Session, ctx: Ctx, shop: Shop) -> None:
             wanted.append(("cash_flow", shop.id, shop.shop_name, gap))
     except AppError:
         pass  # Too little history for an estimate: no cash-flow reminder.
-    unread = {(n.type, n.target_id) for n in db.scalars(select(Notification).where(
-        Notification.shop_id == ctx.shop_id, Notification.read_at.is_(None)))}
+    still = {(kind, target) for kind, target, _, _ in wanted}
+    unread = set()
+    for n in db.scalars(select(Notification).where(
+            Notification.shop_id == ctx.shop_id, Notification.read_at.is_(None))):
+        if (n.type, n.target_id) in still:
+            unread.add((n.type, n.target_id))
+        else:
+            db.delete(n)  # Resolved (restocked, paid off): an unread reminder would be wrong now.
     for kind, target, name, amount in wanted:
         if (kind, target) not in unread:
             db.add(Notification(shop_id=ctx.shop_id, type=kind, target_id=target, target_name=name[:100],

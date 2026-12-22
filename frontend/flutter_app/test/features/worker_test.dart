@@ -16,7 +16,6 @@ import 'package:hishab_ai/features/shop_profile/presentation/screens/shop_member
 import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/transaction_details_screen.dart';
 import 'package:hishab_ai/shared/models/merchant_records.dart';
-import 'package:hishab_ai/shared/widgets/transaction_list_item.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_merchant_operations_repository.dart';
@@ -167,17 +166,14 @@ void main() {
       ShopPermission.customers,
     });
     final nav = find.byType(AppBottomNav);
-    for (final label in [bn.home, bn.transactions, bn.khata, bn.inventory]) {
+    // Owner's bar: voice in the centre, transactions in More.
+    for (final label in [bn.home, bn.khata, bn.voiceEntry, bn.inventory]) {
       expect(
         find.descendant(of: nav, matching: find.text(label)),
         findsOneWidget,
         reason: label,
       );
     }
-    expect(
-      find.descendant(of: nav, matching: find.text(bn.voice)),
-      findsNothing,
-    );
 
     // Home: only granted shortcuts; no money figures without `reports`, no stock alert without `inventory`.
     expect(find.textContaining('Selim'), findsOneWidget); // worker name
@@ -196,10 +192,12 @@ void main() {
     ]) {
       expect(find.text(hidden), findsNothing, reason: hidden);
     }
-    expect(find.byTooltip(bn.notifications), findsNothing);
+    // Like the owner, the bell on every worker's header; invoice scan is owner-only.
+    expect(find.byTooltip(bn.notifications), findsWidgets);
+    expect(find.text(bn.scanInvoice), findsNothing);
 
     // Transaction details: no cancel for workers.
-    await tester.tap(find.byType(TransactionListItem).first);
+    await tester.tap(find.byIcon(Icons.chevron_right).first);
     await tester.pumpAndSettle();
     expect(find.byType(TransactionDetailsScreen), findsOneWidget);
     expect(find.text(bn.confirmCancelTransaction), findsNothing);
@@ -211,10 +209,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Karim'));
     await tester.pumpAndSettle();
-    final paymentPrefix = bn.takePayment('').split('(').first;
-    final gotPayment = tester.widget<HxButton>(
-      find.byWidgetPredicate(
-        (w) => w is HxButton && w.label.startsWith(paymentPrefix),
+    final gotPayment = tester.widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(bn.takePayment),
+        matching: find.bySubtype<ButtonStyleButton>(),
       ),
     );
     expect(gotPayment.onPressed, isNull);
@@ -279,26 +277,34 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text(en.workerList));
+      await tester.pumpAndSettle();
       expect(find.text(en.noWorkers), findsOneWidget);
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
+      await tester.pumpAndSettle();
 
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'Selim');
       await tester.enterText(fields.at(1), '01922222222');
-      await tester.tap(find.text(en.addWorker));
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
       await tester.pumpAndSettle();
       expect(find.text(en.error('ERR-MEMBER-001')), findsOneWidget);
 
-      // Least-privilege defaults, plus voice turned on.
-      await tester.tap(
+      // Least-privilege defaults, plus inventory turned on; voice and invoices are not toggles.
+      expect(
         find.widgetWithText(FilterChip, en.permissionLabel('voice')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.widgetWithText(FilterChip, en.permissionLabel('inventory')),
       );
       await tester.enterText(fields.at(1), '01811111111');
-      await tester.tap(find.text(en.addWorker));
+      await tester.tap(find.widgetWithText(HxButton, en.addWorker));
       await tester.pumpAndSettle();
       expect(find.text('12345678'), findsOneWidget);
       expect(repo.staff.single.permissions, {
         ...ShopPermission.defaults,
-        ShopPermission.voice,
+        ShopPermission.inventory,
       });
       await tester.tap(find.text(en.done));
       await tester.pumpAndSettle();

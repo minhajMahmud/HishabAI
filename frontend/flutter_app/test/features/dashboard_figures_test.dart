@@ -173,7 +173,7 @@ void main() {
         onCustomers: () => opened.add('customers'),
         onInventory: () => opened.add('inventory'),
         onRefresh: () async {},
-        onSyncStatus: () {},
+        onRetrySync: () {},
       ),
     );
     await tester.tap(find.text(en.customerDues));

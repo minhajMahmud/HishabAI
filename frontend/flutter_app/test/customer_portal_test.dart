@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/app.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/routing/role_navigation.dart';
+import 'package:hishab_ai/core/widgets/hishab_ui.dart';
 import 'package:hishab_ai/features/authentication/data/repositories/mock_auth_repository.dart';
 import 'package:hishab_ai/features/customer_portal/data/repositories/customer_portal_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,17 +29,6 @@ Future<void> registerCustomer(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> verifyPhone(WidgetTester tester) async {
-  await tester.tap(find.text(bn.sendCode));
-  await tester.pumpAndSettle();
-  await tester.enterText(
-    find.byType(TextFormField),
-    MockAuthRepository.resetCode,
-  );
-  await tester.tap(find.text(bn.verify));
-  await tester.pumpAndSettle();
-}
-
 Widget app({CustomerPortalRepository? portal}) => HishabApp(
   merchantOperationsRepository: FakeMerchantOperationsRepository(),
   customerPortalRepository: portal ?? sampleCustomerPortal(),
@@ -54,26 +44,13 @@ void main() {
   });
 
   testWidgets(
-    'customer registers, must verify phone, then sees own shop data',
+    // Phone verification gate is off until SMS delivery exists (app_router.dart shortcut).
+    'customer registers, then sees own shop data',
     (tester) async {
       await tester.pumpWidget(app());
       await registerCustomer(tester);
 
-      // Nothing is shown before the number is verified.
-      expect(find.text(bn.verifyPhoneTitle), findsOneWidget);
-      expect(find.text('Rahim Store'), findsNothing);
-      await tester.tap(find.text(bn.sendCode));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), '000000');
-      await tester.tap(find.text(bn.verify));
-      await tester.pumpAndSettle();
-      expect(find.text(bn.error('ERR-PHONE-002')), findsOneWidget);
-      await tester.enterText(
-        find.byType(TextFormField),
-        MockAuthRepository.resetCode,
-      );
-      await tester.tap(find.text(bn.verify));
-      await tester.pumpAndSettle();
+      expect(find.text(bn.verifyPhoneTitle), findsNothing);
 
       // Home: greeting, amount owed, actions, recent purchase.
       expect(find.text(bn.greeting('Karim')), findsOneWidget);
@@ -127,8 +104,7 @@ void main() {
       final portal = sampleCustomerPortal();
       await tester.pumpWidget(app(portal: portal));
       await registerCustomer(tester);
-      await verifyPhone(tester);
-
+  
       await tester.tap(find.text(bn.purchases).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Soybean oil'));
@@ -136,7 +112,7 @@ void main() {
       expect(find.text(bn.purchaseDetails), findsOneWidget);
       expect(find.text('5 litre × ৳ 180'), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
-      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text(bn.myLedger).last);
@@ -161,7 +137,7 @@ void main() {
       expect(find.text(bn.verifiedNumber), findsOneWidget);
       await tester.tap(find.text(bn.logout));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, bn.logout));
+      await tester.tap(find.widgetWithText(HxButton, bn.logout).last);
       await tester.pumpAndSettle();
       expect(find.text(bn.loginAsOwner), findsWidgets);
     },
@@ -172,7 +148,6 @@ void main() {
   ) async {
     await tester.pumpWidget(app(portal: FakeCustomerPortalRepository()));
     await registerCustomer(tester);
-    await verifyPhone(tester);
     expect(find.text(bn.noLinkedShops('01811111111')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -180,7 +155,6 @@ void main() {
       app(portal: FakeCustomerPortalRepository(failWith: 'ERR-SYNC-002')),
     );
     await registerCustomer(tester);
-    await verifyPhone(tester);
     expect(find.text(bn.error('ERR-SYNC-002')), findsOneWidget);
     expect(find.text(bn.retry), findsOneWidget);
   });

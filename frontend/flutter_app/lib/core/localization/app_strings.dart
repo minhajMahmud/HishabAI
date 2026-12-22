@@ -189,6 +189,8 @@ class AppStrings {
   String get damaged => _t('নষ্ট', 'Damaged');
   String get expired => _t('মেয়াদোত্তীর্ণ', 'Expired');
   String get lost => _t('হারানো', 'Lost');
+  String get restockReason => _t('নতুন মাল এসেছে', 'New stock arrived');
+  String get quantityToAdd => _t('কত যোগ করবেন', 'Quantity to add');
   String get countCorrection => _t('গণনা সংশোধন', 'Count correction');
   String get other => _t('অন্যান্য', 'Other');
   String get productName => _t('পণ্যের নাম', 'Product name');
@@ -377,6 +379,8 @@ class AppStrings {
     'গত ৩০ দিনের লেনদেনের গড় থেকে অনুমান। এটি নিশ্চিত নয়।',
     'Estimated from your last 30 days of recorded cash flow. This is not a guarantee.',
   );
+  String get sectionShop => _t('দোকানের প্রোফাইল', 'Shop profile');
+  String optionCount(int n) => _t('$nটি অপশন', '$n options');
   String get sectionBusiness => _t('ব্যবসা পরিচালনা', 'Run your business');
   String get sectionAnalysis => _t('হিসাব ও বিশ্লেষণ', 'Accounts & analysis');
   String get sectionAccount => _t('তথ্য ও অ্যাকাউন্ট', 'Data & account');
@@ -713,6 +717,7 @@ class AppStrings {
     'cancellation' => _t('বাতিল কেনাকাটা', 'Cancelled purchase'),
     _ => kind,
   };
+
   /// Ledger rows store fixed codes shared with the server, so they are translated only for display.
   String ledgerDescription(String stored) {
     const adjustment = 'Adjustment: ';
@@ -866,10 +871,10 @@ class AppStrings {
 
   // Notifications and data status
   String get allNotifications => _t('সব', 'All');
+  String get businessNotifications => _t('ব্যবসা', 'Business');
   String get stockNotifications => _t('স্টক', 'Stock');
   String get dueNotifications => _t('কাস্টমারের বাকি', 'Dues');
   String get supplierNotifications => _t('সাপ্লায়ার', 'Supplier');
-  String get businessNotifications => _t('ব্যবসা', 'Business');
   String get markAllRead => _t('সব পড়া হয়েছে', 'Mark all read');
   String get noNotifications => _t('কোনো নোটিফিকেশন নেই', 'No notifications');
   String notificationTitle(String type) => switch (type) {
@@ -986,16 +991,16 @@ class AppStrings {
   String get addressOptional => _t('ঠিকানা (ঐচ্ছিক)', 'Address (optional)');
   String get accountStart => _t('হিসাবের শুরু', 'Opening balance');
   String get openingDueNote => _t(
-    '"শুরুতে বাকি" শুধু পুরনো বকেয়া যোগ করতে দিন। এরপর প্রতিটি লেনদেন যোগ হলে বাকি নিজে থেকেই আপডেট হবে।',
-    'Use "opening due" only for old dues. After that every transaction updates the due automatically.',
+    'এখানে শুধু আগের বকেয়া লিখুন। নতুন লেনদেন যোগ করলে বাকি নিজে থেকেই আপডেট হবে।',
+    'Enter only the old due here. New transactions update the due automatically.',
   );
-  String get openingDueLabel => _t('শুরুতে বাকি আছে (৳)', 'Opening due (৳)');
-  String get namePlaceholder => _t('যেমনঃ রহিম মিয়া', 'e.g. Rahim Mia');
+  String get openingDueLabel => _t('শুরুর বাকি', 'Opening due');
+  String get namePlaceholder => _t('যেমন রহিম মিয়া', 'e.g. Rahim Mia');
   String get addressPlaceholder =>
-      _t('দোকান/বাসার ঠিকানা লিখুন', 'Shop or home address');
+      _t('দোকান বা বাসার ঠিকানা লিখুন', 'Shop or home address');
   String get yourItems => _t('আপনার মালের তালিকা', 'Your items');
   String buySell(String buy, String sell) =>
-      _t('কেনা $buy • বিক্রি $sell', 'Buy $buy • Sell $sell');
+      _t('কেনা $buy · বিক্রি $sell', 'Buy $buy · Sell $sell');
   String profitPer(String amount, String unit) =>
       _t('লাভ $amount প্রতি $unit', 'Profit $amount per $unit');
   String get low => _t('কম', 'Low');
@@ -1040,10 +1045,10 @@ class AppStrings {
   String get addNewProduct => _t('নতুন পণ্য যোগ করুন', 'Add new product');
   String get productNameHint => _t('যেমনঃ মিনিকেট চাল', 'e.g. Miniket rice');
   String get quantityLabel => _t('পরিমাণ', 'Quantity');
-  String get purchasePricePerUnit =>
-      _t('ক্রয় মূল্য (প্রতি একক) ৳', 'Purchase price (per unit) ৳');
-  String get sellingPricePerUnit =>
-      _t('বিক্রয় মূল্য (প্রতি একক) ৳', 'Selling price (per unit) ৳');
+  String purchasePricePer(String unit) =>
+      _t('ক্রয় মূল্য (প্রতি $unit)', 'Purchase price (per $unit)');
+  String sellingPricePer(String unit) =>
+      _t('বিক্রয় মূল্য (প্রতি $unit)', 'Selling price (per $unit)');
   List<String> get unitChoices => isBn
       ? const ['বস্তা', 'কেজি', 'লিটার', 'পিস']
       : const ['sack', 'kg', 'litre', 'piece'];
@@ -1224,8 +1229,8 @@ class AppStrings {
   String get manualEntry => _t('ম্যানুয়াল এন্ট্রি', 'Manual entry');
   String get viewTransactions => _t('লেনদেন দেখুন', 'View transactions');
   String get aiTipBody => _t(
-    'বিক্রি, বাকি ও ক্যাশের ভিত্তিতে পরামর্শ দেখুন। (অনুমান মাত্র)',
-    'See tips based on sales, dues and cash. (Estimate only)',
+    'বিক্রি, বাকি ও ক্যাশের ভিত্তিতে পরামর্শ দেখুন',
+    'See tips based on sales, dues and cash',
   );
   String get lastTransaction => _t('শেষ লেনদেন', 'Last transaction');
   String get addNewCustomer => _t('নতুন কাস্টমার যোগ করুন', 'Add new customer');
@@ -1238,13 +1243,12 @@ class AppStrings {
   String get totalOutstanding => _t('মোট বকেয়া', 'Total outstanding');
   String get totalTransacted => _t('মোট লেনদেন', 'Total transactions');
   String get totalPaid => _t('পরিশোধ', 'Paid');
-  String takePayment(String amount) =>
-      _t('পেমেন্ট নিন ($amount)', 'Take payment ($amount)');
+  String get takePayment => _t('পেমেন্ট নিন', 'Take payment');
   String get sendReminder => _t('তাগাদা পাঠান', 'Send reminder');
-  String get transactionHistory => _t('লেনদেন ইতিহাস', 'Transaction history');
+  String get transactionHistory => _t('লেনদেনের ইতিহাস', 'Transaction history');
   String get stockTitle => _t('স্টক (মজুদ মাল)', 'Stock');
   String get searchProduct =>
-      _t('পণ্যের নাম লিখে খুঁজুন', 'Search by product name');
+      _t('পণ্যের নাম দিয়ে খুঁজুন', 'Search by product name');
   String get newProduct => _t('নতুন পণ্য যোগ', 'Add product');
   String get updatePrices => _t('দাম পরিবর্তন করুন', 'Update prices');
   String get unsold => _t('অবিক্রীত', 'Unsold');
@@ -1268,31 +1272,102 @@ class AppStrings {
       _t('রিপোর্ট ও অ্যানালিটিক্স', 'Reports & analytics');
   String get example => _t('উদাহরণ', 'Example');
   String get voiceExample => _t(
-    '"রহিম ভাই ১ বস্তা মিনিকেট চাল বাকি নিল, নগদ দিল ৫০০ টাকা"',
-    '"Rahim took 1 sack of rice on credit, paid 500 taka cash"',
+    '“রহিম ভাই ২ বস্তা মিনিকেট চাল নিলেন, নগদ দিলেন ৫০০ টাকা।”',
+    '“Rahim took 2 sacks of rice and paid 500 taka cash.”',
   );
   String get pressMicSpeak =>
       _t('মাইক চেপে বাংলায় বলুন', 'Tap the mic and speak in Bangla');
   String get listeningSpeak => _t('শুনছি… বলুন', 'Listening… speak now');
   String get processingDots => _t('প্রক্রিয়া করা হচ্ছে…', 'Processing…');
-  String get voiceRules => _t('ভয়েস এন্ট্রি নিয়ম', 'Voice entry rules');
+  String get voiceRules => _t('ভয়েস এন্ট্রির নিয়ম', 'Voice entry rules');
   String get voiceRule1 => _t(
-    'যদি ভয়েস অস্পষ্ট হয়, আপনাকে আবার বলতে বলা হবে',
+    'অস্পষ্ট হলে আবার বলতে বলা হবে।',
     'If the voice is unclear, you will be asked to say it again',
   );
   String get voiceRule2 => _t(
-    'এআই যদি নিশ্চিত না হয়, লেনদেন সেভ হবে না',
+    'এআই নিশ্চিত না হলে লেনদেন সেভ হবে না।',
     'If the AI is not sure, the transaction is not saved',
   );
   String get voiceRule3 => _t(
-    'যদি পণ্য বা গ্রাহক ভুল হয়, সতর্কতা দেখানো হবে',
+    'পণ্য বা গ্রাহক ভুল হলে সতর্ক করা হবে।',
     'If the product or customer is wrong, you will be warned',
   );
+
+  // Wording of the phone designs (2026-12).
+  String get customerAccount => _t('কাস্টমারের হিসাব', 'Customer account');
+  String get newCustomer => _t('নতুন কাস্টমার', 'New customer');
+  String get customerAdded => _t('কাস্টমার যোগ হয়েছে', 'Customer added');
+  String get noCustomersYet => _t('এখনো কোনো কাস্টমার নেই', 'No customers yet');
+  String get noCustomersBody => _t(
+    'বাকির হিসাব রাখতে কাস্টমার যোগ করুন।',
+    'Add a customer to keep track of dues.',
+  );
+  String customerCount(int n) => _t('$n জন কাস্টমার', '$n customers');
+  String get viewAccount => _t('হিসাব দেখুন', 'View account');
+  String lastTransactionOn(String day) =>
+      _t('শেষ লেনদেন $day', 'Last transaction $day');
+  String get selectCustomer =>
+      _t('কাস্টমার নির্বাচন করুন', 'Select a customer');
+  String get selectSupplier =>
+      _t('সাপ্লায়ার নির্বাচন করুন', 'Select a supplier');
+  String get selectProduct => _t('পণ্য নির্বাচন করুন', 'Select a product');
+  String get noSupplier => _t('কোনো সাপ্লায়ার নয়', 'No supplier');
+  String get expenseAmount => _t('খরচের পরিমাণ', 'Expense amount');
+  String get expenseCategoryHint =>
+      _t('খরচের খাত লিখুন', 'Write the expense category');
+  String get noteHint => _t('নোট লিখুন', 'Write a note');
+  String get referenceHint => _t('রেফারেন্স লিখুন', 'Write a reference');
+  String get fullAmount => _t('পুরো টাকা', 'Full amount');
+  String get dueAfterPayment => _t('পেমেন্টের পর বাকি', 'Due after payment');
+  String get productPhoto => _t('পণ্যের ছবি', 'Product photo');
+  String get fromGallery => _t('গ্যালারি থেকে নিন', 'Choose from gallery');
+  String get removePhoto => _t('ছবি সরান', 'Remove photo');
+  String get productList => _t('পণ্যের তালিকা', 'Product list');
+  String get buyShort => _t('কেনা', 'Buy');
+  String get sellShort => _t('বিক্রি', 'Sell');
+  String get topProductToday =>
+      _t('আজকের সর্বাধিক বিক্রীত পণ্য', "Today's best seller");
+  String get noSalesToday => _t('আজ কোনো বিক্রি হয়নি।', 'No sales today.');
+  String outOfStockTitle(String name) =>
+      _t('$name: স্টক শেষ', '$name is out of stock');
+  String stockLeft(String qty) => _t('মজুত $qty', 'In stock: $qty');
+  String get chooseCategory => _t('আগের ক্যাটাগরি', 'Existing categories');
+  String get categoryHint => _t('যেমন: চাল', 'e.g. Rice');
+  String get scanProductPhotoError =>
+      _t('ছবি নেওয়া যায়নি।', 'Could not get the photo.');
+  String get addStock => _t('স্টক যোগ করুন', 'Add stock');
+  String get showBalance => _t('টাকা দেখান', 'Show amounts');
+  String get hideBalance => _t('টাকা লুকান', 'Hide amounts');
+  String stepsLeft(int n) => _t('$nটি ধাপ বাকি', '$n steps left');
+  String get noTransactionsYet =>
+      _t('এখনো কোনো লেনদেন নেই।', 'No transactions yet.');
+  String get writeHere =>
+      _t('এখানে লেনদেন লিখুন', 'Write the transaction here');
+  String get nothingSavedUntilConfirm => _t(
+    'আপনি নিশ্চিত না করা পর্যন্ত কিছু সেভ হবে না।',
+    'Nothing is saved until you confirm.',
+  );
+  String get workerRole => _t('ভূমিকা', 'Role');
+  String get workerList => _t('কর্মীর তালিকা', 'Worker list');
+  String get workerCodeHint => _t(
+    'কর্মীকে এককালীন কোড দিন। তিনি নিজের পাসওয়ার্ড দিয়ে যোগ দেবেন।',
+    'Give the worker a one-time code. They join with a password of their own.',
+  );
+  String get ownerOnlyNote => _t(
+    'বাকি সমন্বয়, দোকানের সেটিংস ও কর্মী ব্যবস্থাপনা শুধু মালিকের।',
+    'Due adjustments, shop settings and worker management stay with the owner.',
+  );
+  String get searchNameOrNumber =>
+      _t('নাম বা নম্বর দিয়ে খুঁজুন', 'Search by name or number');
 }
 
 /// SRS Error Message Mapping Matrix. English is the SRS text, except where AMB-06/07
 /// aligned it with the SRS field-table limits.
 const _errors = <String, (String, String)>{
+  'ERR-INV-017': (
+    'পণ্যের ছবি JPG, PNG বা WEBP হতে হবে এবং ৩০০ KB-র বেশি নয়।',
+    'The product photo must be a JPG, PNG or WEBP image of at most 300 KB.',
+  ),
   'ERR-MEMBER-001': (
     'এই নম্বরের অ্যাকাউন্টকে কর্মী হিসেবে যোগ করা যাবে না।',
     'This mobile number belongs to an account that cannot be added as a worker.',

@@ -47,7 +47,8 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                       for s in db.scalars(in_shop(Supplier))],
         "products": [{"id": p.id, "name": p.name, "category": p.category, "unit": p.unit,
                       "purchase_price_paisa": p.purchase_price_paisa, "selling_price_paisa": p.selling_price_paisa,
-                      "minimum_stock": float(p.minimum_stock), "active": p.active, "created_at": _iso(p.created_at)}
+                      "minimum_stock": float(p.minimum_stock), "active": p.active, "created_at": _iso(p.created_at),
+                      "supplier_id": p.supplier_id, "image_id": p.image_id}
                      for p in db.scalars(in_shop(Product))],
         "opening_balances": opening_balances,
         "opening_stock": opening_stock,

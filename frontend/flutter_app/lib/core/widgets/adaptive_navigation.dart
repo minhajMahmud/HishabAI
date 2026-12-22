@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
-import 'hover_card.dart';
 
 /// One top-level navigation destination.
 class NavDestination {
@@ -9,11 +8,15 @@ class NavDestination {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.barLabel,
   });
 
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// Longer wording for the phone bar ("ভয়েস এন্ট্রি"); defaults to [label].
+  final String? barLabel;
 }
 
 /// Responsive app shell shared by every role.
@@ -30,6 +33,7 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
     required this.body,
     this.brandIcon = Icons.menu_book_rounded,
     this.brandLabel,
+    this.onGenerateRoute,
   });
 
   final List<NavDestination> destinations;
@@ -41,13 +45,20 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
   final IconData brandIcon;
   final String? brandLabel;
 
+  /// Named pages (settings, shop profile) open inside the tab, so the bar/sidebar stays.
+  final RouteFactory? onGenerateRoute;
+
   @override
   Widget build(BuildContext context) {
     final content = AnimatedSwitcher(
       duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.medium,
       switchInCurve: AppMotion.standard,
       switchOutCurve: AppMotion.standard,
-      child: _TabNavigator(key: body.key, child: body),
+      child: _TabNavigator(
+        key: body.key,
+        onGenerateRoute: onGenerateRoute,
+        child: body,
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -64,26 +75,11 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
         return Scaffold(
           body: Row(
             children: [
-              SafeArea(
-                child: NavigationRail(
-                  selectedIndex: selectedIndex,
-                  onDestinationSelected: onSelected,
-                  extended: true,
-                  minExtendedWidth: 232,
-                  leading: _Brand(
-                    icon: brandIcon,
-                    label: brandLabel,
-                    extended: true,
-                  ),
-                  destinations: [
-                    for (final d in destinations)
-                      NavigationRailDestination(
-                        icon: Tooltip(message: d.label, child: Icon(d.icon)),
-                        selectedIcon: Icon(d.selectedIcon),
-                        label: Text(d.label),
-                      ),
-                  ],
-                ),
+              _SideBar(
+                brand: _Brand(icon: brandIcon, label: brandLabel),
+                destinations: destinations,
+                selectedIndex: selectedIndex,
+                onSelected: onSelected,
               ),
               const VerticalDivider(width: 1),
               Expanded(child: content),
@@ -96,11 +92,12 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
 }
 
 /// A tab's own Navigator: pushed pages stay inside the shell, so the nav never scrolls or disappears.
-/// System back pops this stack first; dialogs and named routes still use the root navigator.
+/// System back pops this stack first; dialogs still use the root navigator.
 class _TabNavigator extends StatefulWidget {
-  const _TabNavigator({super.key, required this.child});
+  const _TabNavigator({super.key, required this.child, this.onGenerateRoute});
 
   final Widget child;
+  final RouteFactory? onGenerateRoute;
 
   @override
   State<_TabNavigator> createState() => _TabNavigatorState();
@@ -117,11 +114,86 @@ class _TabNavigatorState extends State<_TabNavigator> {
       // Same page type and key on every build, so the root page updates in place and pushed pages stay.
       pages: [MaterialPage<void>(child: widget.child)],
       onDidRemovePage: (_) {},
+      onGenerateRoute: widget.onGenerateRoute,
     ),
   );
 }
 
-/// Fixed phone bottom navigation (design: 68 tall, raised voice/scan button).
+/// Wide-screen navigation: the whole row of the selected page is tinted.
+class _SideBar extends StatelessWidget {
+  const _SideBar({
+    required this.brand,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final Widget brand;
+  final List<NavDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.surface,
+    child: SafeArea(
+      child: SizedBox(
+        width: 240,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            brand,
+            for (final (i, d) in destinations.indexed) _item(d, i),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _item(NavDestination d, int i) {
+    final selected = i == selectedIndex;
+    final color = selected ? AppColors.primaryDark : AppColors.textMuted;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? AppColors.primaryLight : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => onSelected(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Row(
+                children: [
+                  Icon(selected ? d.selectedIcon : d.icon, color: color),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Text(
+                      d.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Phone bottom navigation: rounded white bar, tinted tile on the selected page, raised voice button.
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     super.key,
@@ -135,117 +207,74 @@ class AppBottomNav extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.outline)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 68,
-          child: Row(
-            children: [
-              for (var i = 0; i < destinations.length; i++)
-                _buildItem(context, destinations[i], i),
-            ],
-          ),
+  Widget build(BuildContext context) => Container(
+    decoration: const BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      boxShadow: [
+        BoxShadow(
+          color: Color(0x1F4A1FC3),
+          blurRadius: 16,
+          offset: Offset(0, -3),
+        ),
+      ],
+    ),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 72,
+        child: Row(
+          children: [for (final (i, d) in destinations.indexed) _item(d, i)],
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _buildItem(BuildContext context, NavDestination d, int index) {
+  Widget _item(NavDestination d, int index) {
     final selected = index == selectedIndex;
-    final isElevated =
-        d.icon == Icons.mic_none ||
-        d.icon == Icons.mic ||
-        d.icon == Icons.document_scanner_outlined ||
-        d.icon == Icons.document_scanner;
-    final color = selected ? AppColors.primary : AppColors.textMuted;
-
+    final raised = d.icon == Icons.mic_none && !selected;
+    final color = selected ? AppColors.primary : AppColors.text;
     return Expanded(
       child: Semantics(
         button: true,
         selected: selected,
-        child: HoverLift(
-          scale: isElevated ? 1.08 : 1.04,
-          child: InkWell(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: _BarTile(
+            selected: selected,
             onTap: () => onSelected(index),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisAlignment: raised
+                  ? MainAxisAlignment.end
+                  : MainAxisAlignment.center,
               children: [
-                if (isElevated)
-                  Transform.translate(
-                    offset: const Offset(0, -10),
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: selected
-                              ? const [
-                                  AppColors.accentDark,
-                                  AppColors.accentDark,
-                                ]
-                              : const [AppColors.accent, AppColors.accentDark],
-                        ),
-                        border: Border.all(color: Colors.white, width: 2.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.accent.withValues(
-                              alpha: selected ? 0.38 : 0.24,
-                            ),
-                            blurRadius: selected ? 14 : 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        selected ? d.selectedIcon : d.icon,
-                        color: Colors.white,
-                        size: 22,
-                      ),
+                if (raised)
+                  // Taller than its slot on purpose: the button stands out above the bar.
+                  const SizedBox(
+                    height: 34,
+                    child: OverflowBox(
+                      minHeight: 62,
+                      maxHeight: 62,
+                      alignment: Alignment.bottomCenter,
+                      child: _MicButton(),
                     ),
                   )
                 else
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.primaryLight
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      selected ? d.selectedIcon : d.icon,
-                      color: color,
-                      size: 22,
-                    ),
-                  ),
-                if (!isElevated) const SizedBox(height: 2),
-                Transform.translate(
-                  offset: isElevated ? const Offset(0, -6) : Offset.zero,
+                  Icon(d.icon, color: color, size: 26),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Text(
-                    d.label,
+                    d.barLabel ?? d.label,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: isElevated ? AppColors.accentDark : color,
-                      fontWeight: selected || isElevated
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      fontSize: 11,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: color,
                     ),
                   ),
                 ),
+                if (raised) const SizedBox(height: 4),
               ],
             ),
           ),
@@ -255,16 +284,56 @@ class AppBottomNav extends StatelessWidget {
   }
 }
 
-class _Brand extends StatelessWidget {
-  const _Brand({
-    required this.icon,
-    required this.label,
-    required this.extended,
+class _MicButton extends StatelessWidget {
+  const _MicButton();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 62,
+    height: 62,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: AppColors.brandGradient,
+      border: Border.all(color: AppColors.surface, width: 5),
+    ),
+    child: const Icon(Icons.mic, color: Colors.white, size: 28),
+  );
+}
+
+/// Bar tile that lets the raised mic paint outside its bounds.
+class _BarTile extends StatelessWidget {
+  const _BarTile({
+    required this.selected,
+    required this.onTap,
+    required this.child,
   });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? AppColors.primaryLight : null,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _Brand extends StatelessWidget {
+  const _Brand({required this.icon, required this.label});
 
   final IconData icon;
   final String? label;
-  final bool extended;
 
   @override
   Widget build(BuildContext context) {
@@ -276,7 +345,7 @@ class _Brand extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.l),
-      child: extended && label != null
+      child: label != null
           ? SizedBox(
               width: 200,
               child: Row(

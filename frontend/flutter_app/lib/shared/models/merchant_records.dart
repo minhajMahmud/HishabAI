@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum TransactionKind { sale, purchase, expense }
 
 enum PaymentDirection { customerReceipt, supplierPayment }
@@ -54,6 +56,9 @@ class Product {
     this.stock = 0,
     this.isActive = true,
     this.createdAt,
+    this.supplierId,
+    this.imageId,
+    this.image,
   });
 
   final String id;
@@ -66,6 +71,13 @@ class Product {
   final double stock;
   final bool isActive;
   final DateTime? createdAt;
+
+  /// Supplier this product is usually bought from.
+  final String? supplierId;
+
+  /// Changes with every new photo; [image] is null until that photo is on this device.
+  final String? imageId;
+  final Uint8List? image;
 }
 
 class ProductPriceChange {
@@ -237,7 +249,6 @@ enum MerchantNotificationType {
   lowStock,
   customerDue,
   supplierOutstanding,
-  businessAlert,
 }
 
 class MerchantNotification {

@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     text,
 )
@@ -92,6 +93,12 @@ class Product(Base):
     purchase_price_paisa: Mapped[int] = mapped_column(BigInteger)
     selling_price_paisa: Mapped[int] = mapped_column(BigInteger)
     minimum_stock: Mapped[Decimal] = mapped_column(Quantity, default=0)
+    supplier_id: Mapped[str | None] = mapped_column(
+        ForeignKey("suppliers.id", name="fk_products_supplier", ondelete="RESTRICT"))
+    # Small photo, loaded only by its own endpoint. image_id changes with every new photo, so devices know
+    # when to download it again.
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    image_id: Mapped[str | None] = mapped_column(String(36))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

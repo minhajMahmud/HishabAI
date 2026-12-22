@@ -161,11 +161,8 @@ abstract final class ReportCalculator {
     final totals = {for (final d in days) d: 0};
     for (final t in transactions) {
       if (t.isCancelled || t.kind != TransactionKind.sale) continue;
-      final day = DateTime(
-        t.occurredAt.year,
-        t.occurredAt.month,
-        t.occurredAt.day,
-      );
+      final local = t.occurredAt.toLocal();
+      final day = DateTime(local.year, local.month, local.day);
       if (totals.containsKey(day)) totals[day] = totals[day]! + t.totalPaisa;
     }
     return [for (final d in days) (d, totals[d]!)];
