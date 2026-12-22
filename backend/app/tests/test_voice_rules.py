@@ -41,6 +41,14 @@ def test_same_name_twice_is_ambiguous():
     assert r["customer"] is None and {c["id"] for c in r["customer_candidates"]} == {"a", "b"}
 
 
+def test_bangla_speech_matches_banglish_names():
+    r = p("ফাতেমা ৫ লিটার সয়াবিন তেল কিনেছে", customers=[("c", "Fatama")],
+          products=[("p1", "Soyabin Oil"), ("p2", "Mug Dal")])
+    assert r["customer"]["id"] == "c" and r["product"]["id"] == "p1"
+    # Same-script names still compare letter by letter: রহিম is not রহমান.
+    assert p("রহিমকে ৫০০ টাকা বাকি দিলাম", customers=[("x", "রহমান")])["customer"] is None
+
+
 def test_product_ambiguity():
     products = [("p1", "মিনিকেট চাল"), ("p2", "নাজির চাল")]
     r = p("২ কেজি চাল ১৫০ টাকা করে বিক্রি করলাম", products=products)
