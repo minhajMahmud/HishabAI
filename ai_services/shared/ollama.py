@@ -12,7 +12,8 @@ def is_enabled() -> bool:
 
 
 def chat_json(system_prompt: str, user_prompt: str, *, model: str | None = None,
-              base_url: str | None = None, timeout: int = 6) -> dict | None:
+              base_url: str | None = None, timeout: int = 6, images: list[str] | None = None) -> dict | None:
+    """images: base64 strings, for a local vision model (the bytes never leave this machine)."""
     if not is_enabled():
         return None
     url = (base_url or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")).rstrip("/") + "/api/chat"
@@ -24,7 +25,7 @@ def chat_json(system_prompt: str, user_prompt: str, *, model: str | None = None,
         "options": {"temperature": 0.1},
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
+            {"role": "user", "content": user_prompt, **({"images": images} if images else {})},
         ],
     }
     req = urllib.request.Request(

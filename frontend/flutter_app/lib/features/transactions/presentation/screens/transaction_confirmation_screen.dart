@@ -14,10 +14,14 @@ class TransactionConfirmationScreen extends StatefulWidget {
     super.key,
     required this.draft,
     required this.operations,
+    this.beforeSave,
   });
 
   final TransactionDraft draft;
   final MerchantOperationsController operations;
+
+  /// Runs after the merchant confirms, before the local save; throwing stops the save (e.g. invoice refused).
+  final Future<void> Function()? beforeSave;
 
   @override
   State<TransactionConfirmationScreen> createState() =>
@@ -101,6 +105,7 @@ class _TransactionConfirmationScreenState
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      await widget.beforeSave?.call();
       await widget.operations.createTransaction(widget.draft);
       if (mounted) {
         showHxToast(context, AppStrings.of(context).transactionSaved);

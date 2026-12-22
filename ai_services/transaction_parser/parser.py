@@ -5,6 +5,7 @@ are only linked to records that exist in the shop's own catalog. Output is a dra
 import re
 import unicodedata
 from datetime import date, timedelta
+from decimal import Decimal
 
 from ai_services.shared.ollama import chat_json
 from ai_services.shared.text import match_candidates, merge_numbers, name_variants, normalize, to_number, tokens
@@ -264,14 +265,25 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
             if result["kind"] is None and llm.get("kind") in valid_kinds:
                 result["kind"] = llm["kind"]
                 result["warnings"] = [w for w in result["warnings"] if w != "ambiguous_kind"]
-            if result["quantity"] is None and isinstance(llm.get("quantity"), (int, float)) and llm["quantity"] > 0:
+            # The LLM may only re-read the text: a number it returns is used only if that number was said.
+            spoken = {Decimal(w).normalize() for w in words if re.fullmatch(r"\d+(?:\.\d+)?", w)}
+
+            def said(value) -> bool:
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    return False
+                if Decimal(str(value)).normalize() in spoken:
+                    return True
+                result["warnings"].append("ai_value_not_in_text")
+                return False
+
+            if result["quantity"] is None and said(llm.get("quantity")) and llm["quantity"] > 0:
                 result["quantity"] = float(llm["quantity"])
             if result["unit"] is None and isinstance(llm.get("unit"), str) and llm["unit"].strip():
                 result["unit"] = UNITS.get(llm["unit"].strip().lower(), llm["unit"].strip().lower())
             for src_key, dst_key in (("unit_price_taka", "unit_price_paisa"), ("total_taka", "total_paisa"),
                                      ("paid_taka", "paid_paisa"), ("due_taka", "due_paisa")):
-                if result[dst_key] is None and isinstance(llm.get(src_key), (int, float)) and llm[src_key] >= 0:
-                    result[dst_key] = round(float(llm[src_key]) * 100)
+                if result[dst_key] is None and llm.get(src_key) is not None and said(llm[src_key]) and llm[src_key] >= 0:
+                    result[dst_key] = int((Decimal(str(llm[src_key])) * 100).quantize(Decimal(1)))
             # The LLM only proposes a name; the record is resolved here, with the same ambiguity rule.
             if (result["customer"] is None and not result["customer_candidates"]
                     and isinstance(llm.get("party_name"), str) and llm["party_name"].strip()):
@@ -292,6 +304,7 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         result["kind"] = None  # a promise is not a transaction; the merchant must say what actually happened
         result["warnings"].append("future_intent")
         result["missing_fields"] = _required_fields(result)
+    result["warnings"] = list(dict.fromkeys(result["warnings"]))
     if result["customer_candidates"]:
         result["warnings"].append("ambiguous_customer")
     if result["product_candidates"]:

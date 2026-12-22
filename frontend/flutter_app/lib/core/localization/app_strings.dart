@@ -375,6 +375,55 @@ class AppStrings {
       _t('গ্যালারি থেকে নিন', 'Choose from gallery');
   String get selectedInvoice => _t('চালানের ছবি', 'Invoice image');
   String get readInvoice => _t('চালান পড়ুন', 'Read invoice');
+  String get choosePdfOrFile =>
+      _t('PDF বা ফাইল থেকে নিন', 'Choose a PDF or file');
+  String get documentTypeLabel => _t('কাগজের ধরন', 'Document type');
+  String documentTypeName(String code) => switch (code) {
+    'PURCHASE_INVOICE' => _t('ক্রয়ের চালান', 'Purchase invoice'),
+    'SALES_INVOICE' => _t(
+      'বিক্রয়ের চালান (আপনার দেওয়া)',
+      'Sales invoice (yours)',
+    ),
+    'QUOTATION' => _t('কোটেশন / দরপত্র', 'Quotation'),
+    'PURCHASE_ORDER' => _t('ক্রয় আদেশ', 'Purchase order'),
+    'SALES_ORDER' => _t('বিক্রয় আদেশ', 'Sales order'),
+    'DELIVERY_CHALLAN' => _t('ডেলিভারি চালান', 'Delivery challan'),
+    'CREDIT_NOTE' => _t('ক্রেডিট নোট', 'Credit note'),
+    'DEBIT_NOTE' => _t('ডেবিট নোট', 'Debit note'),
+    'RETURN_DOCUMENT' => _t('ফেরত কাগজ', 'Return document'),
+    'BANK_STATEMENT' => _t('ব্যাংক স্টেটমেন্ট', 'Bank statement'),
+    'MOBILE_FINANCIAL_STATEMENT' => _t(
+      'বিকাশ/নগদ স্টেটমেন্ট',
+      'Mobile wallet statement',
+    ),
+    'PAYMENT_RECEIPT' => _t('টাকা জমার রসিদ', 'Payment receipt'),
+    'EXPENSE_RECEIPT' => _t('খরচের রসিদ', 'Expense receipt'),
+    _ => _t('অজানা', 'Unknown'),
+  };
+  String get showOnPage => _t('কাগজে কোথায় দেখুন', 'Show on the page');
+  String readFromLine(String text) =>
+      _t('যেখান থেকে পড়া: "$text"', 'Read from: "$text"');
+  String get explainByVoice => _t('মুখে বলে বুঝিয়ে দিন', 'Explain by voice');
+  String get explainHint => _t(
+    'যেমন: ২০ হাজার দিলাম, বাকি পরে দেব',
+    'e.g. I paid 20,000, the rest later',
+  );
+  String get explainSend => _t('মিলিয়ে দেখুন', 'Check against document');
+  String voiceConflict(String field, String document, String voice) {
+    final name = switch (field) {
+      'total_paisa' => _t('মোট', 'Total'),
+      'paid_paisa' => _t('জমা', 'Paid'),
+      'paid_exceeds_total' => _t('জমা মোটের চেয়ে বেশি', 'Paid above total'),
+      'supplier' => _t('সরবরাহকারী', 'Supplier'),
+      'document_type' => _t('কাগজের ধরন', 'Document type'),
+      _ => field,
+    };
+    return _t(
+      '$name মেলেনি — কাগজে: $document, আপনি বললেন: $voice। কোনটি ঠিক, নিজে বসান।',
+      '$name differs — document: $document, you said: $voice. Enter the right one.',
+    );
+  }
+
   String get forecastEstimateNotice => _t(
     'গত ৩০ দিনের লেনদেনের গড় থেকে অনুমান। এটি নিশ্চিত নয়।',
     'Estimated from your last 30 days of recorded cash flow. This is not a guarantee.',
@@ -1088,6 +1137,83 @@ class AppStrings {
   );
   String get chooseRightCustomer =>
       _t('সঠিক কাস্টমার বেছে নিন', 'Choose the right customer');
+
+  /// Invoice OCR findings (backend `InvoiceOut.warnings`).
+  String ocrWarning(String code) => switch (code) {
+    'lines_total_mismatch' => _t(
+      'পণ্যের দামের যোগফল চালানের মোটের সাথে মেলেনি। প্রতিটি লাইন মিলিয়ে দেখুন।',
+      'The item lines do not add up to the invoice total. Check each line.',
+    ),
+    'line_arithmetic_mismatch' => _t(
+      'কোনো লাইনে পরিমাণ × দর ≠ মোট, তাই সেটি বাদ পড়েছে। নিজে যোগ করুন।',
+      'A line where quantity × rate ≠ amount was left out. Add it yourself.',
+    ),
+    'only_subtotal_found' => _t(
+      'শুধু উপমোট পাওয়া গেছে, সর্বমোট নয়। ভ্যাট/ছাড় দেখে মোট দিন।',
+      'Only a subtotal was found, not the grand total. Check VAT/discount.',
+    ),
+    'paid_exceeds_total' => _t(
+      'জমা টাকা মোটের চেয়ে বেশি দেখা যাচ্ছে।',
+      'The paid amount is more than the total.',
+    ),
+    'due_mismatch' => _t(
+      'জমা + বাকি চালানের মোটের সমান নয়।',
+      'Paid plus due does not equal the total.',
+    ),
+    'lines_from_ai' => _t(
+      'পণ্যের লাইনগুলো এআই পড়েছে। প্রতিটি সংখ্যা চালানের সাথে মিলিয়ে নিন।',
+      'The item lines were read by AI. Check every number against the invoice.',
+    ),
+    'date_from_ai' => _t(
+      'তারিখটি এআই পড়েছে। চালানের তারিখ মিলিয়ে নিন।',
+      'The date was read by AI. Check it against the invoice.',
+    ),
+    'ai_value_not_in_document' => _t(
+      'এআই এমন কিছু মান দিয়েছে যা চালানে নেই; সেগুলো বাদ দেওয়া হয়েছে।',
+      'AI suggested values not printed on the invoice; they were left out.',
+    ),
+    'duplicate_file' => _t(
+      'এই একই ফাইল আগে আপলোড হয়েছে। দুবার হিসাব করবেন না।',
+      'This exact file was uploaded before. Do not record it twice.',
+    ),
+    'duplicate_invoice_number' => _t(
+      'এই চালান নম্বর আগেই হিসাবে আছে। আবার তুলছেন কি না নিশ্চিত হোন।',
+      'This invoice number is already recorded. Make sure this is not a repeat.',
+    ),
+    'uncertain_value' => _t(
+      'কিছু সংখ্যা পরিষ্কার পড়া যায়নি; সেগুলো খালি রাখা হয়েছে। কাগজ দেখে বসান।',
+      'Some numbers were unclear and were left empty. Enter them from the paper.',
+    ),
+    'read_by_vision_ai' => _t(
+      'লেখা হাতে লেখা/অস্পষ্ট, তাই স্থানীয় এআই পড়েছে। প্রতিটি মান মিলিয়ে নিন।',
+      'Handwritten or unclear page read by the local AI. Check every value.',
+    ),
+    'image_blurry' => _t(
+      'ছবি ঝাপসা। ভুল পড়া হতে পারে।',
+      'The photo is blurry; values may be misread.',
+    ),
+    'image_too_dark' => _t(
+      'ছবি অন্ধকার। ভুল পড়া হতে পারে।',
+      'The photo is dark; values may be misread.',
+    ),
+    'image_too_small' => _t(
+      'ছবি খুব ছোট। ভুল পড়া হতে পারে।',
+      'The photo is small; values may be misread.',
+    ),
+    'image_low_contrast' || 'image_blank' => _t(
+      'ছবির লেখা ফিকে। ভুল পড়া হতে পারে।',
+      'The text in the photo is faint; values may be misread.',
+    ),
+    'payment_promised_not_paid' => _t(
+      'আপনি টাকা দেওয়ার কথা বলেছেন, দেননি — জমা হিসেবে ধরা হয়নি।',
+      'You said you will pay later; it was not counted as paid.',
+    ),
+    'total_from_voice_only' => _t(
+      'মোট শুধু আপনার কথা থেকে, কাগজে নেই।',
+      'The total comes only from your words, not the paper.',
+    ),
+    _ => _t('চালানের তথ্য মিলিয়ে দেখুন।', 'Check the invoice details.'),
+  };
   String spokenDate(String day) => _t(
     'লেনদেনের তারিখ: $day (আপনার কথা থেকে)',
     'Transaction date: $day (from your words)',
@@ -1625,14 +1751,17 @@ const _errors = <String, (String, String)>{
     'একাধিক পেমেন্ট মাধ্যম বলা হয়েছে। প্রতিটি আলাদা লেনদেন হিসেবে লিখুন।',
     'More than one payment method was mentioned. Record each one separately.',
   ),
-  'ERR-OCR-001': ('একটি চালানের ছবি বাছুন।', 'Please select an invoice image.'),
+  'ERR-OCR-001': (
+    'একটি চালানের ছবি বা PDF বাছুন।',
+    'Please select an invoice image or PDF.',
+  ),
   'ERR-OCR-002': (
-    'JPG, JPEG, PNG বা WEBP ছবি ব্যবহার করুন।',
-    'Choose a JPG, JPEG, PNG, or WEBP image.',
+    'JPG, JPEG, PNG, WEBP ছবি বা PDF ব্যবহার করুন।',
+    'Choose a JPG, JPEG, PNG or WEBP image, or a PDF.',
   ),
   'ERR-OCR-003': (
-    'ছবির আকার ১০ MB-এর বেশি হতে পারবে না।',
-    'The image must not exceed 10 MB.',
+    'ফাইলের আকার ১০ MB-এর বেশি হতে পারবে না।',
+    'The file must not exceed 10 MB.',
   ),
   'ERR-OCR-004': (
     'চালান পড়া যায়নি। তথ্য হাতে লিখুন।',
@@ -1663,6 +1792,34 @@ const _errors = <String, (String, String)>{
   'ERR-OCR-012': (
     'চালান বাতিল হয়েছে; কোনো তথ্য সংরক্ষণ করা হয়নি।',
     'Invoice rejected; no data was saved.',
+  ),
+  'ERR-OCR-013': (
+    'এই সাপ্লায়ারের এই চালান নম্বর আগেই হিসাবে তোলা হয়েছে।',
+    'This invoice number from this supplier is already recorded.',
+  ),
+  'ERR-OCR-014': (
+    'PDF-টি পাসওয়ার্ড দিয়ে লক করা। লক খোলা কপি দিন।',
+    'The PDF is password-protected. Upload an unlocked copy.',
+  ),
+  'ERR-OCR-015': (
+    'PDF-এ পাতা অনেক বেশি। সর্বোচ্চ ১০ পাতা দিন।',
+    'The PDF has too many pages. Upload at most 10 pages.',
+  ),
+  'ERR-OCR-016': (
+    'এটি ক্রয়ের চালান মনে হচ্ছে না। ধরন "ক্রয়ের চালান" বাছলে তবেই হিসাবে উঠবে।',
+    'This does not look like a purchase invoice. Choose "Purchase invoice" to record it.',
+  ),
+  'ERR-OCR-017': (
+    'ছবি ঝাপসা, পড়া যায়নি। স্থির হাতে আবার তুলুন।',
+    'The photo is too blurry to read. Hold still and retake it.',
+  ),
+  'ERR-OCR-018': (
+    'ছবি খুব ছোট। কাছ থেকে পুরো চালানের ছবি তুলুন।',
+    'The photo is too small. Take it closer, with the whole invoice in frame.',
+  ),
+  'ERR-OCR-019': (
+    'ছবি অন্ধকার বা ফিকে। আলোতে আবার তুলুন।',
+    'The photo is too dark or faint. Retake it in good light.',
   ),
   'ERR-AI-001': (
     'অন্তর্দৃষ্টি লোড করা যায়নি।',

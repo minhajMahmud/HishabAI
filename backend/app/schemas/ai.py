@@ -70,12 +70,29 @@ class InvoiceOut(BaseModel):
     confidence: float | None
     verified: bool
     transaction_id: str | None
+    # Never 0 when unknown: null means the document did not say.
+    subtotal_paisa: int | None = None
+    paid_paisa: int | None = None
+    due_paisa: int | None = None
+    warnings: list[str] = []  # arithmetic, AI-sourced or duplicate findings the merchant must look at
+    duplicate_of: str | None = None  # an earlier invoice record with the same file or invoice number
+    document_type: str = "UNKNOWN"  # see ai_services/ocr/classify.py; only PURCHASE_INVOICE posts as a purchase
+    document_type_candidates: list[str] = []
+    reader: str | None = None  # tesseract | pdf-text | pdf+tesseract | vision/<model>
+    image_width: int | None = None  # pixel size of the uploaded photo, for drawing region boxes
+    image_height: int | None = None
+    # field -> {line, text, page, box [x, y, w, h] | null, confidence}; "lines" is a list, one per item row;
+    # "uncertain" lists unresolved readings with their options. Boxes come from the OCR engine, never invented.
+    regions: dict = {}
+    voice: dict | None = None  # the merchant's spoken explanation compared with this document (conflicts listed)
 
 
 class InvoiceConfirmIn(BaseModel):
     invoice_number: str
     invoice_date: date
     transaction: TransactionIn
+    # The merchant's own statement of what the paper is, when it differs from (or settles) the detected type.
+    document_type: str | None = None
 
 
 class InsightOut(BaseModel):

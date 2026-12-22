@@ -81,6 +81,12 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
 
 
 def draft_from_audio(db: Session, ctx: Ctx, audio: bytes, suffix: str, settings: Settings) -> VoiceDraftOut:
+    result = transcribe_audio(db, ctx, audio, suffix, settings)
+    return draft_from_text(db, ctx, result["text"], result["confidence"], result["digest"][:16])
+
+
+def transcribe_audio(db: Session, ctx: Ctx, audio: bytes, suffix: str, settings: Settings) -> dict:
+    """Local Whisper transcript ({text, confidence, digest}); unclear speech is an error, never a guess."""
     if not audio:
         raise AppError("ERR-VOICE-001")
     if len(audio) > settings.max_audio_bytes:
@@ -102,4 +108,4 @@ def draft_from_audio(db: Session, ctx: Ctx, audio: bytes, suffix: str, settings:
     if not result["text"] or result["confidence"] < MIN_TRANSCRIPT_CONFIDENCE:
         raise AppError("ERR-VOICE-002", 422, details={"transcription": result["text"],
                                                       "confidence": result["confidence"]})
-    return draft_from_text(db, ctx, result["text"], result["confidence"], digest[:16])
+    return {**result, "digest": digest}

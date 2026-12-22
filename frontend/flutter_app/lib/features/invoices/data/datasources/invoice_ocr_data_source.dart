@@ -6,12 +6,22 @@ abstract interface class InvoiceOcrDataSource {
   /// True when the extraction is sample data instead of OCR of the selected image.
   bool get isDemonstration;
 
-  /// Name kept from Part 05; the API implementation runs OCR on the image.
+  /// Name kept from Part 05; the API implementation runs OCR on the image or PDF.
   Future<InvoiceExtraction> loadDemonstration({
     required String imagePath,
     Uint8List? imageBytes,
     String? filename,
   });
+
+  /// The merchant's voice recording or typed words about the document; returns it with `voice` filled.
+  Future<InvoiceExtraction> explain(
+    InvoiceExtraction extraction, {
+    String? text,
+    String? audioPath,
+  });
+
+  /// Books the verified purchase on the server and links it to the invoice record (POST /invoices/{id}/confirm).
+  Future<void> confirm(String invoiceId, Map<String, dynamic> body);
 }
 
 class DemoInvoiceOcrDataSource implements InvoiceOcrDataSource {
@@ -34,6 +44,7 @@ class DemoInvoiceOcrDataSource implements InvoiceOcrDataSource {
       invoiceDate: DateTime(today.year, today.month, today.day),
       confidence: 0.88,
       imagePath: imagePath,
+      imageBytes: imageBytes,
       lines: const [
         InvoiceExtractionLine(
           productName: 'Rice',
@@ -43,4 +54,15 @@ class DemoInvoiceOcrDataSource implements InvoiceOcrDataSource {
       ],
     );
   }
+
+  /// The demo has no server record to explain or confirm.
+  @override
+  Future<InvoiceExtraction> explain(
+    InvoiceExtraction extraction, {
+    String? text,
+    String? audioPath,
+  }) => throw UnsupportedError('demo only');
+
+  @override
+  Future<void> confirm(String invoiceId, Map<String, dynamic> body) async {}
 }

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from app.api.deps import DB, Config, CurrentShop, CurrentStaffShop, staff_with
 from app.core.errors import AppError
@@ -51,6 +51,19 @@ def voice_from_text(data: VoiceParseIn, ctx: CanVoice, db: DB):
     draft = voice.draft_from_text(db, ctx, data.text)
     db.commit()
     return draft
+
+
+@router.post("/invoices/{invoice_id}/voice", response_model=InvoiceOut, tags=["invoices"])
+async def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
+                          audio: UploadFile | None = File(None), text: str | None = Form(None)):
+    """Voice (or typed words) about an uploaded document; returned conflicts must be settled before saving."""
+    data = await _read_limited(audio, settings.max_audio_bytes, "ERR-API-413") if audio else None
+    try:
+        record = invoices.explain(db, ctx, invoice_id, settings, text=text, audio=data,
+                                  suffix=Path(audio.filename or "").suffix.lower() if audio else "")
+    finally:
+        db.commit()  # keep the transcription's AI record even if linking fails
+    return invoices.to_out(record)
 
 
 @router.post("/invoices", response_model=InvoiceOut, status_code=201, tags=["invoices"])

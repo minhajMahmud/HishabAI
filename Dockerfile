@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # System dependencies: Bengali + English Tesseract OCR and ffmpeg for audio decoding.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
+    poppler-utils \
     tesseract-ocr-ben \
     tesseract-ocr-eng \
     ffmpeg \

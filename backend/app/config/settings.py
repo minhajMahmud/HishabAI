@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     upload_dir: Path = Path("uploads")
     max_invoice_bytes: int = 10 * 1024 * 1024
     max_audio_bytes: int = 15 * 1024 * 1024
+    max_invoice_pages: int = 10
 
     # Local AI models (ADR-009). Whisper weights download on first use.
     whisper_model: str = "small"

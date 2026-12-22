@@ -205,12 +205,15 @@ AI output is always a draft or an estimate. No AI endpoint writes a transaction 
 |---|---|---|---|---|---|
 | POST | `/voice/transcriptions` | Shop | multipart `audio` (≤ 15 MB, any format ffmpeg can decode) | `VoiceDraftOut` | VOICE-001 (empty); 422 VOICE-002 (unclear speech, low confidence), VOICE-012 (< 0.5 s), VOICE-013 (silent), VOICE-014 (> 120 s); 503 VOICE-003 (model unavailable or timed out) |
 | POST | `/voice/parse` | Shop | `{text}` | `VoiceDraftOut` | VOICE-001 |
-| POST | `/invoices` | Shop | multipart `image` (JPG/PNG/WEBP, checked by content, ≤ 10 MB) | 201 `InvoiceOut` (`verified: false`) | 415 OCR-002; 413 OCR-003; 422 OCR-004 (nothing readable); 503 OCR-005 |
+| POST | `/invoices` | Shop | multipart `image` (JPG/PNG/WEBP or PDF, checked by content, ≤ 10 MB, PDF ≤ `MAX_INVOICE_PAGES` = 10) | 201 `InvoiceOut` (`verified: false`; also `document_type`, `document_type_candidates`, `reader`, `image_width/height`, `regions` {field -> line, text, page, box [x,y,w,h]}, `subtotal/paid/due_paisa` null when not printed, `warnings`, `duplicate_of`) | 415 OCR-002; 413 OCR-003; 422 OCR-004 (nothing readable / broken PDF), OCR-014 (password PDF), OCR-015 (too many pages), OCR-017 (blurry), OCR-018 (too small), OCR-019 (too dark/faint); 503 OCR-005 |
 | GET | `/invoices/{id}` | Shop | — | `InvoiceOut` | |
-| POST | `/invoices/{id}/confirm` | Shop | `{invoice_number, invoice_date, transaction: TransactionIn}` (fields the merchant has corrected) | 201 `TransactionOut` (purchase, `source: ocr`) | OCR-006/007/011; all transaction errors |
+| POST | `/invoices/{id}/voice` | Shop | multipart `audio` **or** form field `text` | `InvoiceOut` with `voice` {transcript, paid_paisa, due_paisa, voice_total_paisa, payment_method, payment_date, supplier, supplier_candidates, conflicts [{field, document, voice}], warnings} | voice errors (VOICE-0xx) |
+| POST | `/invoices/{id}/confirm` | Shop | `{invoice_number, invoice_date, transaction: TransactionIn, document_type?}` (fields the merchant has corrected; `document_type` = merchant's choice) | 201 `TransactionOut` (purchase, `source: ocr`) | OCR-006/007/011; 422 OCR-016 (not a purchase invoice and the merchant did not say it is); 409 OCR-013 (same supplier + invoice number already confirmed and not cancelled); all transaction errors |
 | POST | `/invoices/{id}/reject` | Shop | — | `InvoiceOut` (`REJECTED`, nothing saved) | 409 if already confirmed |
 | GET | `/insights?lang=bn\|en` | Shop | — | `InsightOut[]` | 422 AI-002 (not enough data) |
 | GET | `/finance/cash-flow-forecast?days=1..90` | Shop | — | `ForecastOut` (`is_estimate: true`) | 422 FIN-004 (fewer than 7 days of history) |
+
+`InvoiceOut` extra fields: `subtotal_paisa`, `paid_paisa`, `due_paisa` (null when the document does not print them, never 0), `warnings` (`lines_total_mismatch`, `line_arithmetic_mismatch`, `only_subtotal_found`, `paid_exceeds_total`, `due_mismatch`, `lines_from_ai`, `date_from_ai`, `ai_value_not_in_document`, `duplicate_file`, `duplicate_invoice_number`), `duplicate_of` (earlier invoice id). PDF pages use their own text when it is trustworthy and are OCR'd only when scanned.
 
 `VoiceDraftOut` fields:
 - `status`: `requires_confirmation` or `requires_clarification`.
@@ -299,7 +302,7 @@ Every endpoint requires `role = admin` (others get 403 ERR-SEC-002). There is no
 | **Multi-Device Pull / Delta Sync** | Add `GET /sync/pull?since=<cursor>` (and initial bootstrap snapshot) returning shop-scoped records permitted to the caller (`owner` or active `worker`). | Closes `RISK-02`: push-only sync prevents Owner and Worker devices from sharing shop data. |
 | **Transaction & Payment Attribution** | Add `created_by` and `created_by_name` to `TransactionOut`, `PaymentOut`, and `MovementOut`. | Closes `RISK-08` so owners see which worker recorded each entry. |
 | **Transaction Query Filters** | Add `q` (search) and `product_id` filters to `GET /transactions`. | Meets `FR-TRANS-04` server-side filtering for large shops. |
-| **OCR Confirm Wiring** | Flutter `InvoiceVerificationScreen` should call `POST /invoices/{id}/confirm` directly when online (or attach `invoice_id` in sync) rather than leaving `invoice_records.status == 'EXTRACTED'`. | Closes `AMB-34`. |
+| **OCR Confirm Wiring** | Done: the confirmation screen calls `POST /invoices/{id}/confirm` (same client id) before the local save; offline falls back to local save + sync. | Closes `AMB-34`. |
 | **Shop Logo Upload** | Add `POST /shop/logo` (or multipart on `/shop`) and return `logo_url` on `ShopOut`. | Completes `FR-SHOP-01/02`. |
 | **Admin Platform Config & Monitoring** | Add `GET/PATCH /admin/config`, `GET /admin/health` (DB, Whisper, Tesseract, sync failure metrics), `GET /admin/registrations` monitoring, and `shop_member_status` on `AdminUserOut`. | Completes `AR-ADM-02`, `AR-ADM-03`, and `AR-ADM-07`. |
 | **Server Backup Status** | Add `GET /backup/status` for Owner `DataBackupScreen`. | Completes `FR-SEC-02`. |

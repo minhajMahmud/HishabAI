@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,10 +8,8 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/state_view.dart';
-import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../data/datasources/invoice_ocr_data_source.dart';
-import '../../data/models/invoice_extraction.dart';
 import 'invoice_verification_screen.dart';
 
 /// SCR-AI-03 — FR-OCR-01. Captures/picks an image; OCR extraction is a clearly labelled demo pending P06.
@@ -21,12 +20,16 @@ class InvoiceCaptureScreen extends StatefulWidget {
     required this.onConfirmDraft,
     this.dataSource = const DemoInvoiceOcrDataSource(),
     this.pickImage,
+    this.pickFile,
   });
 
   final MerchantOperationsController operations;
-  final ValueChanged<TransactionDraft> onConfirmDraft;
+  final ConfirmInvoiceDraft onConfirmDraft;
   final InvoiceOcrDataSource dataSource;
   final Future<XFile?> Function(ImageSource source)? pickImage;
+
+  /// PDF or image from the device's files; defaults to file_picker.
+  final Future<XFile?> Function()? pickFile;
 
   @override
   State<InvoiceCaptureScreen> createState() => _InvoiceCaptureScreenState();
@@ -53,6 +56,27 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
               height: _processing ? 140 : 400,
               child: _image == null || _imageBytes == null
                   ? const _Viewfinder()
+                  : _isPdf(_image!)
+                  ? ColoredBox(
+                      color: AppColors.primaryDeep,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.picture_as_pdf_outlined,
+                              size: 56,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _image!.name,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
                   : ColoredBox(
                       color: AppColors.primaryDeep,
                       child: Image.memory(
@@ -167,6 +191,13 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
               label: s.chooseFromGallery,
               onPressed: () => _pick(ImageSource.gallery),
             ),
+            Hx.gap,
+            HxButton(
+              kind: HxButtonKind.white,
+              icon: Icons.upload_file_outlined,
+              label: s.choosePdfOrFile,
+              onPressed: _pickDocument,
+            ),
           ],
         ],
       ),
@@ -178,34 +209,65 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
       final image =
           await (widget.pickImage?.call(source) ??
               ImagePicker().pickImage(source: source, imageQuality: 90));
-      if (!mounted || image == null) return;
-      final name = image.name.isNotEmpty ? image.name : image.path;
-      final extension = name.split('.').last.toLowerCase();
-      const allowed = {'jpg', 'jpeg', 'png', 'webp'};
-      const allowedMime = {'image/jpeg', 'image/png', 'image/webp'};
-      final mimeOk =
-          image.mimeType != null &&
-          allowedMime.contains(image.mimeType!.toLowerCase());
-      if (!allowed.contains(extension) && !mimeOk) {
-        setState(() => _error = 'ERR-OCR-002');
-        return;
-      }
-      final bytes = await image.readAsBytes();
-      if (bytes.length > 10 * 1024 * 1024) {
-        if (mounted) setState(() => _error = 'ERR-OCR-003');
-        return;
-      }
-      if (!mounted) return;
-      setState(() {
-        _image = image;
-        _imageBytes = bytes;
-        _error = null;
-      });
+      await _accept(image);
     } on PlatformException {
       if (mounted) setState(() => _error = 'ERR-OCR-004');
     } catch (_) {
       if (mounted) setState(() => _error = 'ERR-OCR-001');
     }
+  }
+
+  Future<void> _pickDocument() async {
+    try {
+      await _accept(
+        await (widget.pickFile?.call() ??
+            FilePicker.pickFile(
+              type: FileType.custom,
+              allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+            ).then((file) => file?.xFile)),
+      );
+    } on PlatformException {
+      if (mounted) setState(() => _error = 'ERR-OCR-004');
+    } catch (_) {
+      if (mounted) setState(() => _error = 'ERR-OCR-001');
+    }
+  }
+
+  static bool _isPdf(XFile file) =>
+      file.mimeType == 'application/pdf' ||
+      (file.name.isNotEmpty ? file.name : file.path).toLowerCase().endsWith(
+        '.pdf',
+      );
+
+  Future<void> _accept(XFile? image) async {
+    if (!mounted || image == null) return;
+    final name = image.name.isNotEmpty ? image.name : image.path;
+    final extension = name.split('.').last.toLowerCase();
+    const allowed = {'jpg', 'jpeg', 'png', 'webp', 'pdf'};
+    const allowedMime = {
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+    };
+    final mimeOk =
+        image.mimeType != null &&
+        allowedMime.contains(image.mimeType!.toLowerCase());
+    if (!allowed.contains(extension) && !mimeOk) {
+      setState(() => _error = 'ERR-OCR-002');
+      return;
+    }
+    final bytes = await image.readAsBytes();
+    if (bytes.length > 10 * 1024 * 1024) {
+      if (mounted) setState(() => _error = 'ERR-OCR-003');
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _image = image;
+      _imageBytes = bytes;
+      _error = null;
+    });
   }
 
   Future<void> _showDemonstration() async {
@@ -225,20 +287,13 @@ class _InvoiceCaptureScreenState extends State<InvoiceCaptureScreen> {
         filename: image.name.isNotEmpty ? image.name : null,
       );
       if (!mounted) return;
-      final result = InvoiceExtraction(
-        supplierName: extraction.supplierName,
-        invoiceNumber: extraction.invoiceNumber,
-        invoiceDate: extraction.invoiceDate,
-        lines: extraction.lines,
-        confidence: extraction.confidence,
-        imagePath: image.path,
-      );
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
           builder: (_) => InvoiceVerificationScreen(
             operations: widget.operations,
-            extraction: result,
+            extraction: extraction,
+            dataSource: widget.dataSource,
             onConfirmDraft: widget.onConfirmDraft,
           ),
         ),

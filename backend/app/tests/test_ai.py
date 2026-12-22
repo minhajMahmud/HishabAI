@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ai_services.ocr import tesseract
-from app.tests.conftest import API, uid
+from app.tests.conftest import API, fake_ocr, uid
 from app.tests.test_bookkeeping import make_customer, make_product, make_supplier, sale
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -45,8 +45,11 @@ def test_voice_audio_reports_unavailable_model_explicitly(client, merchant, monk
 
 
 def test_invoice_upload_validation(client, merchant):
-    r = client.post(f"{API}/invoices", files={"image": ("x.png", b"%PDF-1.4", "image/png")}, headers=merchant)
+    r = client.post(f"{API}/invoices", files={"image": ("x.png", b"GIF89a....", "image/png")}, headers=merchant)
     assert r.status_code == 415 and r.json()["error"]["id"] == "ERR-OCR-002"
+    r = client.post(f"{API}/invoices", files={"image": ("x.pdf", b"%PDF-1.4 broken", "application/pdf")},
+                    headers=merchant)
+    assert r.status_code == 422 and r.json()["error"]["id"] == "ERR-OCR-004"
     big = PNG + b"\x00" * (10 * 1024 * 1024)
     r = client.post(f"{API}/invoices", files={"image": ("x.png", big, "image/png")}, headers=merchant)
     assert r.status_code == 413 and r.json()["error"]["id"] == "ERR-OCR-003"
@@ -57,7 +60,7 @@ def test_invoice_ocr_requires_confirmation_before_purchase(client, merchant, mon
     p = make_product(client, merchant, name="Sugar", stock=0)
     lines = ["Dhaka Traders", "Invoice No: INV-778", "Date: 28/11/2026", "Sugar 10 95 950", "Total 950"]
     from app.services import invoices
-    monkeypatch.setattr(invoices, "read_lines", lambda *a, **k: (lines, 0.91))
+    monkeypatch.setattr(invoices, "ocr_image", fake_ocr(lines, 0.91))
     r = client.post(f"{API}/invoices", files={"image": ("inv.png", PNG, "image/png")}, headers=merchant)
     assert r.status_code == 201, r.text
     inv = r.json()
@@ -79,7 +82,7 @@ def test_invoice_ocr_requires_confirmation_before_purchase(client, merchant, mon
 
 def test_invoice_reject_saves_nothing(client, merchant, monkeypatch):
     from app.services import invoices
-    monkeypatch.setattr(invoices, "read_lines", lambda *a, **k: (["Shop", "Invoice 12", "Rice 1 50"], 0.5))
+    monkeypatch.setattr(invoices, "ocr_image", fake_ocr(["Shop", "Invoice 12", "Rice 1 50"], 0.5))
     inv = client.post(f"{API}/invoices", files={"image": ("i.png", PNG, "image/png")}, headers=merchant).json()
     assert client.post(f"{API}/invoices/{inv['id']}/reject", headers=merchant).json()["status"] == "REJECTED"
     assert client.get(f"{API}/transactions", headers=merchant).json() == []

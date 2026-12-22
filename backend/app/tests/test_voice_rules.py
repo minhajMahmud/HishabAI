@@ -127,3 +127,15 @@ def test_api_rejects_silent_audio(client, merchant, monkeypatch):
     r = client.post(f"{API}/voice/transcriptions", files={"audio": ("a.wav", b"RIFF0000WAVE", "audio/wav")},
                     headers=merchant)
     assert r.status_code == 422 and r.json()["error"]["id"] == "ERR-VOICE-013"
+
+
+def test_ai_numbers_must_have_been_said(monkeypatch):
+    from ai_services.shared import ollama
+    monkeypatch.setenv("OLLAMA_ENABLED", "true")
+    monkeypatch.setattr(ollama, "chat_json", lambda *_a, **_k: None)
+    from ai_services.transaction_parser import parser
+    monkeypatch.setattr(parser, "chat_json", lambda *_a, **_k: {
+        "kind": "sale", "quantity": 3, "unit_price_taka": 999, "total_taka": 500, "paid_taka": 120})
+    r = parser.parse("করিমকে চাল দিলাম 500 টাকার", [("c4", "করিম")], [], [], today=TODAY)
+    assert r["total_paisa"] == 50000 and r["quantity"] is None and r["unit_price_paisa"] is None
+    assert r["paid_paisa"] is None and "ai_value_not_in_text" in r["warnings"]

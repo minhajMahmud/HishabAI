@@ -1,21 +1,29 @@
 """FR-OCR-01..03: upload -> OCR (unverified) -> merchant correction -> explicit confirmation -> purchase."""
 import hashlib
 import os
-from datetime import date
+import re
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm, read_lines
+from ai_services.ocr.classify import POSTABLE_AS_PURCHASE, classify
+from ai_services.ocr.image import ocr_image
+from ai_services.ocr.pdf import PdfRejected, page_count, read_pdf_lines
+from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm
+from ai_services.ocr.vision import model_name as vision_model
+from ai_services.ocr.vision import transcribe_image
+from ai_services.transaction_parser.document_voice import link
 from app.config.settings import Settings
 from app.core.errors import AppError
 from app.core.time import utcnow
 from app.core.validators import sniff_image
 from app.integrations import ai
-from app.models import InvoiceRecord, Product, Supplier, Transaction
+from app.models import InvoiceRecord, Product, Shop, Supplier, Transaction
 from app.models.common import new_id
 from app.schemas.ai import InvoiceConfirmIn, InvoiceLineOut, InvoiceOut
-from app.services import transactions
+from app.services import transactions, voice
 from app.services.audit import audit
 from app.services.context import Ctx
 
@@ -29,7 +37,50 @@ def to_out(record: InvoiceRecord) -> InvoiceOut:
                       total_paisa=data.get("total_paisa"),
                       lines=[InvoiceLineOut(**line) for line in data.get("lines", [])],
                       confidence=record.confidence, verified=record.status == "CONFIRMED",
-                      transaction_id=record.transaction_id)
+                      transaction_id=record.transaction_id, subtotal_paisa=data.get("subtotal_paisa"),
+                      paid_paisa=data.get("paid_paisa"), due_paisa=data.get("due_paisa"),
+                      warnings=data.get("warnings", []), duplicate_of=data.get("duplicate_of"),
+                      document_type=data.get("document_type", "UNKNOWN"),
+                      document_type_candidates=(data.get("classification") or {}).get("candidates", []),
+                      reader=data.get("reader"), image_width=(data.get("image") or {}).get("width"),
+                      image_height=(data.get("image") or {}).get("height"), regions=data.get("regions") or {},
+                      voice=data.get("voice"))
+
+
+def _key(invoice_number: str) -> str:
+    return re.sub(r"[\s/-]", "", invoice_number).casefold()
+
+
+def _confirmed_with_number(db: Session, shop_id: str, invoice_number: str, exclude: str):
+    """Confirmed, still-valid invoices of this shop with the same invoice number, as (record, supplier_id)."""
+    if not _key(invoice_number):
+        return []
+    # shortcut: scans the shop's confirmed invoices in Python (number lives in JSON); index a column if this grows.
+    rows = db.execute(select(InvoiceRecord, Transaction.supplier_id)
+                      .join(Transaction, Transaction.id == InvoiceRecord.transaction_id)
+                      .where(InvoiceRecord.shop_id == shop_id, InvoiceRecord.status == "CONFIRMED",
+                             InvoiceRecord.id != exclude, Transaction.status != "CANCELLED"))
+    return [(r, sid) for r, sid in rows
+            if _key(((r.extraction or {}).get("verified") or {}).get("invoice_number", "")) == _key(invoice_number)]
+
+
+OTHER_FORMATS = ((b"%PDF-", ("application/pdf", ".pdf")), (b"II*\x00", ("image/tiff", ".tif")),
+                 (b"MM\x00*", ("image/tiff", ".tif")), (b"BM", ("image/bmp", ".bmp")))
+VISION_BELOW = 0.55  # Tesseract mean confidence under this (or almost no text): ask the local vision model
+QUALITY_ERRORS = {"blurry": "ERR-OCR-017", "too_small": "ERR-OCR-018", "too_dark": "ERR-OCR-019",
+                  "low_contrast": "ERR-OCR-019", "blank": "ERR-OCR-019"}
+
+
+def _regions(fields: dict, lines: list[str], boxes: list[dict | None]) -> dict:
+    """Where each value was read: line text, page and (for OCR) the pixel box. Only real reader output."""
+    def region(i: int) -> dict:
+        found = (boxes[i] if i < len(boxes) else None) or {}
+        return {"line": i, "text": lines[i], "page": found.get("page", 1), "box": found.get("box"),
+                "confidence": found.get("confidence")}
+    out = {field: region(i) for field, i in fields.get("sources", {}).items() if field != "lines"}
+    out["lines"] = [region(i) for i in fields.get("sources", {}).get("lines", [])]
+    out["uncertain"] = [{**region(u["line"]), "options": u["options"]} for u in fields.get("uncertain", [])]
+    return out
 
 
 def get(db: Session, ctx: Ctx, invoice_id: str) -> InvoiceRecord:
@@ -46,7 +97,7 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
         raise AppError("ERR-OCR-001")
     if len(data) > settings.max_invoice_bytes:
         raise AppError("ERR-OCR-003", 413)
-    kind = sniff_image(data)
+    kind = sniff_image(data) or next((k for magic, k in OTHER_FORMATS if data.startswith(magic)), None)
     if kind is None:
         raise AppError("ERR-OCR-002", 415)
     content_type, extension = kind
@@ -57,8 +108,22 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as out:
         out.write(data)
+    is_pdf = content_type == "application/pdf"
+    if is_pdf:
+        try:  # page count and password check before anything is recorded
+            if page_count(str(path)) > settings.max_invoice_pages:
+                raise PdfRejected("ERR-OCR-015")
+        except (PdfRejected, OcrUnavailable) as exc:
+            path.unlink(missing_ok=True)
+            if isinstance(exc, OcrUnavailable):
+                raise AppError("ERR-OCR-005", 503) from None
+            raise AppError(exc.error_id, 422) from None
+    sha256 = hashlib.sha256(data).hexdigest()
+    same_file = db.scalar(select(InvoiceRecord.id).where(InvoiceRecord.shop_id == ctx.shop_id,
+                                                         InvoiceRecord.sha256 == sha256,
+                                                         InvoiceRecord.status != "REJECTED").limit(1))
     record = InvoiceRecord(id=invoice_id, shop_id=ctx.shop_id, storage_path=str(path), content_type=content_type,
-                           size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), status="UPLOADED",
+                           size_bytes=len(data), sha256=sha256, status="UPLOADED",
                            created_by=ctx.user_id)
     db.add(record)
     db.flush()
@@ -68,24 +133,83 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
     suppliers = [(s.id, s.name) for s in db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop_id,
                                                                            Supplier.active.is_(True)))]
 
+    shop = db.get(Shop, ctx.shop_id)
+
     def work() -> dict:
-        lines, confidence = read_lines(str(path), settings.tesseract_cmd, settings.ai_timeout_seconds)
-        return {**extract_fields_with_llm(lines, products=products, suppliers=suppliers),
-                "confidence": confidence, "raw_lines": lines[:200]}
+        pages = image = preprocessing = None
+        reader, warnings = "tesseract", []
+        if is_pdf:
+            lines, confidence, pages, boxes = read_pdf_lines(str(path), settings.tesseract_cmd,
+                                                             settings.ai_timeout_seconds, settings.max_invoice_pages)
+            reader = "pdf-text" if all(p["source"] == "text" for p in pages) else "pdf+tesseract"
+        else:
+            read = ocr_image(str(path), settings.tesseract_cmd, settings.ai_timeout_seconds)
+            lines, confidence, boxes = read["lines"], read["confidence"], read["boxes"]
+            image, preprocessing = {"width": read["width"], "height": read["height"]}, read["preprocessing"]
+            warnings += [f"image_{issue}" for issue in preprocessing["quality"]["issues"]]
+            if confidence < VISION_BELOW or len(lines) < 3:
+                # Tesseract could not read it (handwriting, poor photo): the local vision model transcribes.
+                # Its lines carry no boxes and every value it yields must be reviewed.
+                seen = transcribe_image(str(path), timeout=max(30, settings.ai_timeout_seconds - 60))
+                if seen:
+                    lines, boxes, confidence, reader = seen, [], None, f"vision/{vision_model()}"
+                    warnings.append("read_by_vision_ai")
+        fields = extract_fields_with_llm(lines, products=products, suppliers=suppliers)
+        document = classify(lines, shop.shop_name if shop else "")
+        return {**fields, "warnings": sorted({*fields["warnings"], *warnings}), "confidence": confidence,
+                "raw_lines": lines[:200], "pages": pages, "image": image, "preprocessing": preprocessing,
+                "reader": reader, "document_type": document["type"], "classification": document,
+                "regions": _regions(fields, lines, boxes)}
 
     try:
-        result = ai.run(db, shop_id=ctx.shop_id, kind="ocr", model_name="tesseract-5/ben+eng", input_ref=record.sha256,
-                        work=work, timeout=settings.ai_timeout_seconds, unavailable_error="ERR-OCR-005",
-                        unavailable=(OcrUnavailable,))
+        result = ai.run(db, shop_id=ctx.shop_id, kind="ocr",
+                        model_name="poppler+tesseract-5/ben+eng" if is_pdf else "tesseract-5/ben+eng (+vision)",
+                        input_ref=record.sha256, work=work, timeout=settings.ai_timeout_seconds,
+                        unavailable_error="ERR-OCR-005", unavailable=(OcrUnavailable,))
     except AppError as error:
         record.status, record.error_id = "FAILED", error.error_id
         return record
+    except PdfRejected as exc:
+        record.status, record.error_id = "FAILED", exc.error_id
+        return record
+    # Flag, never block, at upload: the merchant decides whether a repeat is a duplicate.
+    warnings = set(result.get("warnings", []))
+    earlier = _confirmed_with_number(db, ctx.shop_id, result.get("invoice_number", ""), record.id)
+    if same_file:
+        warnings.add("duplicate_file")
+    if earlier:
+        warnings.add("duplicate_invoice_number")
+    result = {**result, "warnings": sorted(warnings),
+              "duplicate_of": same_file or (earlier[0][0].id if earlier else None)}
     record.extraction = result
     record.confidence = result["confidence"]
     if not result.get("raw_lines") and not result["lines"] and not result["invoice_number"]:
-        record.status, record.error_id = "FAILED", "ERR-OCR-004"
+        # Unreadable: name the photo problem when one was measured, so the merchant knows how to retake it.
+        issues = ((result.get("preprocessing") or {}).get("quality") or {}).get("issues", [])
+        record.status = "FAILED"
+        record.error_id = next((QUALITY_ERRORS[i] for i in issues if i in QUALITY_ERRORS), "ERR-OCR-004")
     else:
         record.status = "EXTRACTED"
+    return record
+
+
+def explain(db: Session, ctx: Ctx, invoice_id: str, settings: Settings, *, text: str | None = None,
+            audio: bytes | None = None, suffix: str = "") -> InvoiceRecord:
+    """The merchant's voice (or typed words) about this document, compared with it. Changes no amounts:
+    the result is stored next to the extraction and returned for review."""
+    record = get(db, ctx, invoice_id)
+    if record.status not in ("EXTRACTED", "FAILED"):
+        raise AppError("ERR-TRANS-018", 409)
+    if audio:
+        text = voice.transcribe_audio(db, ctx, audio, suffix, settings)["text"]
+    if not (text or "").strip():
+        raise AppError("ERR-VOICE-001")
+    suppliers = [(s.id, s.name) for s in db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop_id,
+                                                                           Supplier.active.is_(True)))]
+    extraction = record.extraction or {}
+    today = datetime.now(ZoneInfo(settings.shop_timezone)).date()
+    record.extraction = {**extraction, "voice": link(text.strip(), extraction, suppliers, today)}
+    audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="explain", entity_type="invoice", entity_id=record.id)
     return record
 
 
@@ -101,6 +225,14 @@ def confirm(db: Session, ctx: Ctx, invoice_id: str, data: InvoiceConfirmIn) -> T
         raise AppError("ERR-OCR-007")
     if data.transaction.kind not in (None, "purchase") or not data.transaction.items:
         raise AppError("ERR-OCR-011")
+    # A quotation, order, statement or unrecognised paper never becomes a purchase unless the merchant says so.
+    detected = (record.extraction or {}).get("document_type", "UNKNOWN")
+    if (data.document_type or detected) not in POSTABLE_AS_PURCHASE:
+        raise AppError("ERR-OCR-016", 422, details={"document_type": detected})
+    # Same supplier + same invoice number already booked: posting it again would double the purchase and stock.
+    if any(sid == data.transaction.supplier_id
+           for _, sid in _confirmed_with_number(db, ctx.shop_id, data.invoice_number, record.id)):
+        raise AppError("ERR-OCR-013", 409)
     note = f"Invoice {data.invoice_number.strip()} ({data.invoice_date.isoformat()}) {data.transaction.note}".strip()
     draft = data.transaction.model_copy(update={"kind": "purchase", "note": note})
     transaction, _ = transactions.create(db, ctx, draft, source="ocr", invoice_id=record.id)
@@ -108,7 +240,8 @@ def confirm(db: Session, ctx: Ctx, invoice_id: str, data: InvoiceConfirmIn) -> T
     record.extraction = {**(record.extraction or {}), "verified": {
         "invoice_number": data.invoice_number.strip(), "invoice_date": data.invoice_date.isoformat()}}
     audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="confirm", entity_type="invoice", entity_id=record.id,
-          transaction_id=transaction.id)
+          transaction_id=transaction.id, detected_type=detected,
+          chosen_type=data.document_type if data.document_type and data.document_type != detected else None)
     return transaction
 
 

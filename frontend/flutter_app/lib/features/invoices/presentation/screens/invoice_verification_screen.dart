@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/money_parser.dart';
 import '../../../../core/widgets/hishab_ui.dart';
@@ -11,7 +12,18 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
+import '../../../transactions/data/services/voice_recorder.dart';
+import '../../data/datasources/invoice_ocr_data_source.dart';
 import '../../data/models/invoice_extraction.dart';
+
+/// Opens the final confirmation for [draft]; [beforeSave] books it on the server invoice record first.
+typedef ConfirmInvoiceDraft = void Function(
+  TransactionDraft draft,
+  Future<void> Function()? beforeSave,
+);
+
+/// Server refusals that must stop the save; anything else (offline, unsynced product) saves locally.
+const _blockingErrors = {'ERR-OCR-013', 'ERR-OCR-016', 'ERR-TRANS-018'};
 
 /// SCR-AI-04 — FR-OCR-02, FR-OCR-03, RA-09. No inventory or purchase write occurs before confirmation.
 class InvoiceVerificationScreen extends StatefulWidget {
@@ -20,11 +32,15 @@ class InvoiceVerificationScreen extends StatefulWidget {
     required this.operations,
     required this.extraction,
     required this.onConfirmDraft,
+    this.dataSource = const DemoInvoiceOcrDataSource(),
+    this.recorder,
   });
 
   final MerchantOperationsController operations;
   final InvoiceExtraction extraction;
-  final ValueChanged<TransactionDraft> onConfirmDraft;
+  final ConfirmInvoiceDraft onConfirmDraft;
+  final InvoiceOcrDataSource dataSource;
+  final VoiceRecorder? recorder;
 
   @override
   State<InvoiceVerificationScreen> createState() =>
@@ -50,7 +66,20 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
   ];
   late String? _supplierId = _findSupplierId(widget.extraction.supplierName);
   String _paymentMethod = 'CASH';
-  final TextEditingController _paid = TextEditingController(text: '0.00');
+  late String _documentType = widget.extraction.documentType;
+  // Prefilled only from a printed amount: an unknown paid amount stays empty, never 0.
+  late final TextEditingController _paid = TextEditingController(
+    text: widget.extraction.paidPaisa == null
+        ? ''
+        : (widget.extraction.paidPaisa! / 100).toStringAsFixed(2),
+  );
+  late InvoiceExtraction _extraction = widget.extraction;
+  Map<String, dynamic>? _shownRegion;
+  final _voiceText = TextEditingController();
+  late final VoiceRecorder _mic = widget.recorder ?? RecordVoiceRecorder();
+  bool _recording = false;
+  bool _explaining = false;
+  String? _voiceError;
   // Stable per review so a retried save cannot create a second record.
   final _clientId = newClientId();
 
@@ -59,6 +88,8 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     _invoiceNumber.dispose();
     _invoiceDate.dispose();
     _paid.dispose();
+    _voiceText.dispose();
+    if (_recording) _mic.cancel();
     for (final line in _lines) {
       line.dispose();
     }
@@ -89,8 +120,28 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             icon: Icons.smart_toy_outlined,
             title: s.aiReadThis((widget.extraction.confidence * 100).round()),
           ),
-          HxNotice(tone: HxTone.info, title: s.demoExtractionNotice),
-          if (widget.extraction.imagePath != null)
+          if (widget.dataSource.isDemonstration)
+            HxNotice(tone: HxTone.info, title: s.demoExtractionNotice),
+          for (final code in widget.extraction.warnings)
+            HxNotice(tone: HxTone.warning, title: s.ocrWarning(code)),
+          for (final code in _extraction.voice?['warnings'] as List? ?? [])
+            HxNotice(tone: HxTone.warning, title: s.ocrWarning('$code')),
+          for (final c
+              in (_extraction.voice?['conflicts'] as List? ?? []).cast<Map>())
+            HxNotice(
+              tone: HxTone.danger,
+              title: s.voiceConflict(
+                '${c['field']}',
+                _show(c['document']),
+                _show(c['voice']),
+              ),
+            ),
+          if (_extraction.imageBytes != null &&
+              !_extraction.isPdf &&
+              _extraction.imageWidth != null &&
+              _extraction.imageHeight != null)
+            _pageWithRegion()
+          else if (widget.extraction.imagePath != null && !_extraction.isPdf)
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: kIsWeb
@@ -113,10 +164,36 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                       ),
                     ),
             ),
+          if (_shownRegion != null)
+            Text(
+              s.readFromLine('${_shownRegion!['text']}'),
+              style: Hx.subtitle,
+            ),
+          DropdownButtonFormField<String>(
+            initialValue: _documentType,
+            decoration: InputDecoration(labelText: s.documentTypeLabel),
+            items: [
+              for (final code in {
+                _documentType,
+                widget.extraction.documentType,
+                ...widget.extraction.documentTypeCandidates,
+                'PURCHASE_INVOICE',
+              })
+                DropdownMenuItem(
+                  value: code,
+                  child: Text(s.documentTypeName(code)),
+                ),
+            ],
+            onChanged: (value) =>
+                setState(() => _documentType = value ?? _documentType),
+          ),
           HxSection(s.invoiceInfo),
           TextFormField(
             controller: _invoiceNumber,
-            decoration: InputDecoration(labelText: s.invoiceNumber),
+            decoration: InputDecoration(
+              labelText: s.invoiceNumber,
+              suffixIcon: _sourceButton(s, 'invoice_number'),
+            ),
             onChanged: (_) => setState(() {}),
           ),
           TextFormField(
@@ -124,13 +201,16 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             decoration: InputDecoration(
               labelText: s.invoiceDate,
               hintText: s.enterInvoiceDateHint,
+              suffixIcon: _sourceButton(s, 'invoice_date'),
             ),
             onChanged: (_) => setState(() {}),
           ),
           DropdownButtonFormField<String>(
+            key: ValueKey(_supplierId),
             initialValue: _supplierId,
             decoration: InputDecoration(
               labelText: s.supplier,
+              suffixIcon: _sourceButton(s, 'supplier_name'),
               helperText:
                   _supplierId == null &&
                       widget.extraction.supplierName.isNotEmpty
@@ -187,7 +267,10 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           ),
           TextFormField(
             controller: _paid,
-            decoration: InputDecoration(labelText: s.invoicePaidAmount),
+            decoration: InputDecoration(
+              labelText: s.invoicePaidAmount,
+              suffixIcon: _sourceButton(s, 'paid_paisa'),
+            ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
           ),
@@ -204,6 +287,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               ],
             ),
           DropdownButtonFormField<String>(
+            key: ValueKey(_paymentMethod),
             initialValue: _paymentMethod,
             decoration: InputDecoration(labelText: s.paymentMethod),
             items: [
@@ -218,6 +302,8 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             onChanged: (value) =>
                 setState(() => _paymentMethod = value ?? 'CASH'),
           ),
+          if (!widget.dataSource.isDemonstration && _extraction.id != null)
+            ..._explainSection(s),
           if (errorId != null) _warning(context, s.error(errorId), errorId),
           Text(s.confirmUpdatesNote, style: Hx.subtitle),
           HxButton(
@@ -249,20 +335,29 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         spacing: 12,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.primaryLight,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              s.productNumber(index + 1),
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primary,
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryLight,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  s.productNumber(index + 1),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
               ),
-            ),
+              const Spacer(),
+              ?_sourceButton(s, 'lines', line: index),
+            ],
           ),
           DropdownButtonFormField<String>(
             initialValue: line.productId,
@@ -383,6 +478,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     if (total == null || paid == null || paid < 0 || paid > total) {
       return 'ERR-OCR-011';
     }
+    if (_documentType != 'PURCHASE_INVOICE') return 'ERR-OCR-016';
     return null;
   }
 
@@ -390,17 +486,15 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     final target = name.trim().toLowerCase();
     if (target.isEmpty) return null;
     final active = widget.operations.suppliers.where((item) => item.isActive);
-    return active
-            .where((item) => item.name.toLowerCase() == target)
-            .firstOrNull
-            ?.id ??
-        active
-            .where((item) {
-              final n = item.name.toLowerCase();
-              return target.contains(n) || n.contains(target);
-            })
-            .firstOrNull
-            ?.id;
+    final exact = active.where((item) => item.name.toLowerCase() == target);
+    // Pick only when exactly one supplier fits; a guessed party would book the due to the wrong person.
+    final matches = exact.isNotEmpty
+        ? exact.toList()
+        : active.where((item) {
+            final n = item.name.toLowerCase();
+            return target.contains(n) || n.contains(target);
+          }).toList();
+    return matches.length == 1 ? matches.single.id : null;
   }
 
   String? _findProductId(String name) {
@@ -461,9 +555,223 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
       paidPaisa: parseMoneyPaisa(_paid.text)!,
       paymentMethod: _paymentMethod,
       occurredAt: DateTime.parse(_invoiceDate.text.trim()),
-      note: 'Invoice ${_invoiceNumber.text.trim()} (demonstration extraction)',
+      note: widget.dataSource.isDemonstration
+          ? 'Invoice ${_invoiceNumber.text.trim()} (demonstration extraction)'
+          : '',
     );
-    widget.onConfirmDraft(draft);
+    final id = _extraction.id;
+    widget.onConfirmDraft(
+      draft,
+      id == null || widget.dataSource.isDemonstration
+          ? null
+          : () => _confirmOnServer(id, draft),
+    );
+  }
+
+  /// G1: book the purchase on the invoice record with the same client id, so the later sync is a replay.
+  Future<void> _confirmOnServer(String id, TransactionDraft draft) async {
+    try {
+      await widget.dataSource.confirm(id, {
+        'invoice_number': _invoiceNumber.text.trim(),
+        'invoice_date': _invoiceDate.text.trim(),
+        'document_type': _documentType,
+        'transaction': {
+          'id': draft.clientId,
+          'kind': 'purchase',
+          'supplier_id': draft.supplierId,
+          'items': [
+            for (final item in draft.items)
+              {
+                'product_id': item.productId,
+                'quantity': item.quantity,
+                'unit_price_paisa': item.unitPricePaisa,
+                'selling_price_paisa': item.sellingPricePaisa,
+              },
+          ],
+          'paid_paisa': draft.paidPaisa,
+          'payment_method': draft.paymentMethod,
+          'note': draft.note,
+        },
+      });
+    } on ApiException catch (error) {
+      if (_blockingErrors.contains(error.errorId)) rethrow;
+      // Offline or the server does not know a new product yet: the local save and sync still record it.
+    }
+  }
+
+  String _show(Object? value) => value is int
+      ? formatMoney(value)
+      : value is String
+      ? AppStrings.of(context).documentTypeName(value) ==
+                AppStrings.of(context).documentTypeName('')
+            ? value
+            : AppStrings.of(context).documentTypeName(value)
+      : '—';
+
+  Widget? _sourceButton(AppStrings s, String field, {int? line}) {
+    final found = _extraction.regions[field];
+    final region = line == null
+        ? found
+        : (found is List && line < found.length ? found[line] : null);
+    if (region is! Map) return null;
+    return IconButton(
+      tooltip: s.showOnPage,
+      icon: const Icon(Icons.my_location_outlined, size: 20),
+      onPressed: () =>
+          setState(() => _shownRegion = region.cast<String, dynamic>()),
+    );
+  }
+
+  /// The uploaded photo with the selected value's OCR box drawn over it.
+  Widget _pageWithRegion() {
+    final width = _extraction.imageWidth!.toDouble();
+    final height = _extraction.imageHeight!.toDouble();
+    final box = _shownRegion?['box'];
+    return SizedBox(
+      height: 260,
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: width / height,
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final k = size.maxWidth / width;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.memory(
+                      _extraction.imageBytes!,
+                      fit: BoxFit.fill,
+                    ),
+                  ),
+                  if (box is List && box.length == 4)
+                    Positioned(
+                      left: (box[0] as num) * k - 3,
+                      top: (box[1] as num) * k - 3,
+                      width: (box[2] as num) * k + 6,
+                      height: (box[3] as num) * k + 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.25),
+                          border: Border.all(
+                            color: AppColors.warning,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _explainSection(AppStrings s) => [
+    HxSection(s.explainByVoice),
+    TextField(
+      controller: _voiceText,
+      decoration: InputDecoration(
+        hintText: s.explainHint,
+        suffixIcon: IconButton(
+          tooltip: _recording ? s.stopRecording : s.explainByVoice,
+          icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none),
+          onPressed: _explaining ? null : _toggleRecording,
+        ),
+      ),
+      minLines: 1,
+      maxLines: 3,
+    ),
+    if (_voiceError != null)
+      HxNotice(tone: HxTone.danger, title: s.error(_voiceError!)),
+    HxButton(
+      kind: HxButtonKind.tinted,
+      icon: Icons.fact_check_outlined,
+      label: s.explainSend,
+      onPressed: _explaining || _recording ? null : () => _explain(),
+    ),
+  ];
+
+  Future<void> _toggleRecording() async {
+    try {
+      if (_recording) {
+        final path = await _mic.stop();
+        setState(() => _recording = false);
+        if (path != null) await _explain(audioPath: path);
+        return;
+      }
+      if (!await _mic.hasPermission()) {
+        setState(() => _voiceError = 'ERR-VOICE-001');
+        return;
+      }
+      await _mic.start(
+        kIsWeb
+            ? ''
+            : '${Directory.systemTemp.path}/hishab_invoice_${DateTime.now().microsecondsSinceEpoch}.m4a',
+      );
+      setState(() {
+        _recording = true;
+        _voiceError = null;
+      });
+    } on Exception {
+      if (mounted) {
+        setState(() {
+          _recording = false;
+          _voiceError = 'ERR-VOICE-001';
+        });
+      }
+    }
+  }
+
+  /// Sends the words to the server, which compares them with the document; applies only unconflicted values.
+  Future<void> _explain({String? audioPath}) async {
+    if (audioPath == null && _voiceText.text.trim().isEmpty) return;
+    setState(() {
+      _explaining = true;
+      _voiceError = null;
+    });
+    try {
+      final updated = await widget.dataSource.explain(
+        _extraction,
+        text: audioPath == null ? _voiceText.text.trim() : null,
+        audioPath: audioPath,
+      );
+      if (!mounted) return;
+      final voice = updated.voice ?? const {};
+      final conflicted = {
+        for (final c in (voice['conflicts'] as List? ?? []).cast<Map>())
+          c['field'],
+      };
+      setState(() {
+        _extraction = updated;
+        if (audioPath != null) _voiceText.text = '${voice['transcript'] ?? ''}';
+        final paid = voice['paid_paisa'];
+        if (paid is int && !conflicted.contains('paid_paisa')) {
+          _paid.text = (paid / 100).toStringAsFixed(2);
+        }
+        final method = voice['payment_method'];
+        if (method is String &&
+            const {
+              'CASH',
+              'BANK',
+              'MOBILE_BANKING',
+              'OTHER',
+            }.contains(method)) {
+          _paymentMethod = method;
+        }
+        final supplier = voice['supplier'];
+        if (supplier is Map && !conflicted.contains('supplier')) {
+          _supplierId = supplier['id'] as String? ?? _supplierId;
+        }
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _voiceError = error.errorId);
+    } on Exception {
+      if (mounted) setState(() => _voiceError = 'ERR-VOICE-001');
+    } finally {
+      if (mounted) setState(() => _explaining = false);
+    }
   }
 
   String _dateText(DateTime? date) {

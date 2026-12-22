@@ -773,7 +773,7 @@ void main() {
           locale: const Locale('en'),
           home: InvoiceCaptureScreen(
             operations: operations,
-            onConfirmDraft: (draft) {
+            onConfirmDraft: (draft, _) {
               tester
                   .state<NavigatorState>(find.byType(Navigator))
                   .push(
@@ -828,6 +828,9 @@ void main() {
       expect(repository.transactionWrites, 0);
 
       await tester.enterText(find.byType(TextFormField).at(4), '140.00');
+      // Paid is unknown on this invoice: it starts empty (never a guessed 0) and the merchant fills it.
+      expect(find.byType(TextFormField).at(5), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).at(5), '0');
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text(en.confirmToStock),
@@ -870,8 +873,8 @@ void main() {
         locale: const Locale('en'),
         home: InvoiceCaptureScreen(
           operations: operations,
-          onConfirmDraft: (_) {},
-          pickImage: (_) async => XFile('/tmp/invoice.pdf'),
+          onConfirmDraft: (_, _) {},
+          pickImage: (_) async => XFile('/tmp/invoice.gif'),
         ),
       ),
     );
@@ -1138,6 +1141,16 @@ class _FixedInvoiceOcrDataSource implements InvoiceOcrDataSource {
     Uint8List? imageBytes,
     String? filename,
   }) async => extraction;
+
+  @override
+  Future<InvoiceExtraction> explain(
+    InvoiceExtraction extraction, {
+    String? text,
+    String? audioPath,
+  }) async => extraction;
+
+  @override
+  Future<void> confirm(String invoiceId, Map<String, dynamic> body) async {}
 }
 
 class _EmptyInsightDataSource implements InsightDataSource {

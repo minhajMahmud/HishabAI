@@ -290,11 +290,12 @@ class _HomeShellState extends State<HomeShell> {
       AppSection.invoices => InvoiceCaptureScreen(
         operations: widget.operations,
         dataSource: widget.invoiceOcrDataSource,
-        onConfirmDraft: (draft) => _push(
+        onConfirmDraft: (draft, beforeSave) => _push(
           context,
           TransactionConfirmationScreen(
             draft: draft,
             operations: widget.operations,
+            beforeSave: beforeSave,
           ),
         ),
       ),
@@ -574,11 +575,12 @@ class _HomeShellState extends State<HomeShell> {
     InvoiceCaptureScreen(
       operations: widget.operations,
       dataSource: widget.invoiceOcrDataSource,
-      onConfirmDraft: (draft) => _push(
+      onConfirmDraft: (draft, beforeSave) => _push(
         context,
         TransactionConfirmationScreen(
           draft: draft,
           operations: widget.operations,
+          beforeSave: beforeSave,
         ),
       ),
     ),
