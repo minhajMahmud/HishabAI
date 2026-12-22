@@ -182,6 +182,22 @@ void main() {
     );
   });
 
+  test('a new spoken customer name reaches the review model', () {
+    final draft = voiceDraftFromJson({
+      'transcription': 'রহিমকে ৫০০ টাকা বাকি দিলাম',
+      'extraction_confidence': 0.5,
+      'extracted_data': {
+        'kind': 'sale',
+        'customer': null,
+        'product': null,
+        'spoken_customer_name': 'রহিম',
+      },
+      'validation': {'missing_fields': <String>[]},
+    });
+    expect(draft.customerName, isNull);
+    expect(draft.spokenCustomerName, 'রহিম');
+  });
+
   testWidgets(
     'typed text goes to the parser and opens the review, no fake recording',
     (tester) async {
@@ -247,6 +263,64 @@ void main() {
     expect(draft.expenseCategory, 'Electricity bill 500');
     expect((draft.totalPaisa, draft.paidPaisa), (50000, 50000));
     expect(draft.items, isEmpty);
+  });
+
+  testWidgets('spoken new customer and product are added on continue', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'বিকি ২ কেজি মিনিকেট চাল ৮০ টাকা করে কিনেছে',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            quantity: 2,
+            unit: 'kg',
+            unitPricePaisa: 8000,
+            spokenCustomerName: 'বিকি',
+            spokenProductName: 'মিনিকেট চাল',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(en.newProductWillBeAdded('মিনিকেট চাল')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('মিনিকেট চাল'), findsWidgets);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(repository.savedCustomers.single.name, 'বিকি');
+    final product = repository.savedProducts.single;
+    expect(
+      (product.name, product.unit, product.sellingPricePaisa),
+      ('মিনিকেট চাল', 'kg', 8000),
+    );
+    // Sold before it was ever entered: the sold quantity becomes its opening stock.
+    expect(repository.openingStocks[product.id], 2);
+
+    await tester.tap(find.text(en.saveTransaction));
+    await tester.pumpAndSettle();
+    final draft = repository.transactionDrafts.single;
+    expect(draft.customerId, repository.savedCustomers.single.id);
+    expect(draft.items.single.productId, product.id);
+    expect((draft.totalPaisa, draft.paidPaisa), (16000, 16000));
   });
 
   testWidgets('offline demo cannot parse text and says so', (tester) async {

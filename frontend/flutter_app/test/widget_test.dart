@@ -148,9 +148,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nadia').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+    await tester.tap(find.text(en.addProductToBill));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rice').last);
+    await tester.pump();
+    await tester.tap(find.text(en.addNProducts(1)));
     await tester.pumpAndSettle();
     await tester.tap(find.text(en.verifyAction));
     await tester.pumpAndSettle();
@@ -199,8 +201,8 @@ void main() {
       ),
     );
 
-    expect(find.text(en.purchasePrice), findsOneWidget);
-    expect(find.text(en.sellingPrice), findsNothing);
+    expect(find.text(en.pricePerUnit('kg')), findsOneWidget);
+    expect(find.text(en.unitPriceLabel), findsNothing);
   });
 
   testWidgets('transaction confirmation disables repeat submission', (

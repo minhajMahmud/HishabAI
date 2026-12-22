@@ -29,15 +29,27 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
 
   int transactionWrites = 0;
 
+  /// Records added through save*, with the opening stock each product got.
+  final List<Customer> savedCustomers = [];
+  final List<Supplier> savedSuppliers = [];
+  final List<Product> savedProducts = [];
+  final Map<String, double> openingStocks = {};
+
   @override
-  Future<List<Customer>> customers(String shopId) async => _customers;
+  Future<List<Customer>> customers(String shopId) async => [
+    ..._customers,
+    ...savedCustomers,
+  ];
 
   @override
   Future<Customer> saveCustomer(
     String shopId,
     Customer customer, {
     int openingDuePaisa = 0,
-  }) async => customer;
+  }) async {
+    savedCustomers.add(customer);
+    return customer;
+  }
 
   @override
   Future<void> setCustomerActive(
@@ -47,14 +59,22 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
   ) async {}
 
   @override
-  Future<List<Supplier>> suppliers(String shopId) async => _suppliers;
+  Future<List<Supplier>> suppliers(String shopId) async => [
+    ..._suppliers,
+    ...savedSuppliers,
+  ];
 
   @override
-  Future<Supplier> saveSupplier(String shopId, Supplier supplier) async =>
-      supplier;
+  Future<Supplier> saveSupplier(String shopId, Supplier supplier) async {
+    savedSuppliers.add(supplier);
+    return supplier;
+  }
 
   @override
-  Future<List<Product>> products(String shopId) async => _products;
+  Future<List<Product>> products(String shopId) async => [
+    ..._products,
+    ...savedProducts,
+  ];
 
   @override
   Future<List<InventoryMovement>> inventoryMovements(
@@ -73,7 +93,11 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
     String shopId,
     Product product, {
     double openingStock = 0,
-  }) async => product;
+  }) async {
+    savedProducts.add(product);
+    openingStocks[product.id] = openingStock;
+    return product;
+  }
 
   @override
   Future<void> adjustStock(
