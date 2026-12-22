@@ -8,7 +8,9 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
 import '../../../transactions/domain/usecases/transaction_calculator.dart';
+import '../../../inventory/presentation/widgets/product_row.dart';
 import '../providers/merchant_operations_controller.dart';
+import '../widgets/product_picker_sheet.dart';
 import 'manual_transaction_screen.dart';
 import 'transaction_confirmation_screen.dart';
 import '../../data/datasources/voice_transaction_data_source.dart';
@@ -58,13 +60,24 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   late double _confidence = widget.response.confidence;
   late String? _customerId = _findCustomerId(widget.response.customerName);
   late String? _supplierId = _findSupplierId(widget.response.customerName);
-  late String? _productId = _findProductId(widget.response.productName);
+  late String? _spokenCustomer =
+      widget.response.customerName ?? widget.response.spokenCustomerName;
+  late String? _spokenProduct = widget.response.spokenProductName;
+  late String? _productId =
+      _findProductId(widget.response.productName) ??
+      _soleCandidate(widget.response);
   late String _paymentMethod = widget.response.paymentMethod ?? 'CASH';
   bool _lowConfidenceReviewed = false;
   bool _reverifying = false;
   bool _savingDirect = false;
   // Stable per review so a retried save cannot create a second record.
   final _clientId = newClientId();
+
+  @override
+  void initState() {
+    super.initState();
+    _fillFromProduct();
+  }
 
   @override
   void dispose() {
@@ -124,18 +137,26 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               paid <= total);
     final lowConfidence = _confidence < 0.7;
     final needsProduct = !isPaymentCmd && !isExpense;
+    final isTrade = _rawKind == 'sale' || _rawKind == 'purchase';
+    // Said but not in the shop yet: added when the merchant continues.
+    final newProduct =
+        isTrade && _productId == null && (_spokenProduct ?? '').isNotEmpty;
+    final newParty =
+        isTrade && !hasParty && (_spokenCustomer ?? '').trim().isNotEmpty;
     final canContinue =
         validAmounts &&
         (!needsProduct ||
+            newProduct ||
             (_productId != null &&
                 products.any((item) => item.id == _productId))) &&
-        (!needsParty || hasParty) &&
+        (!needsParty || hasParty || newParty) &&
         (!lowConfidence || _lowConfidenceReviewed);
     final missing = isPaymentCmd || isStockCmd || isExpense
         ? null
         : _missingField(s, quantity, unitPrice, paid);
-    final unknownProduct = needsProduct && _productId == null;
+    final unknownProduct = needsProduct && _productId == null && !newProduct;
     final unknownCustomer =
+        !newParty &&
         !isPurchase &&
         !isStockCmd &&
         !isExpense &&
@@ -220,6 +241,21 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               title: Text(s.lowConfidenceReview, style: Hx.title),
             ),
           ],
+          if (newProduct || newParty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: HxNotice(
+                tone: HxTone.info,
+                icon: Icons.add_circle_outline,
+                title: [
+                  if (newParty)
+                    isPurchase
+                        ? s.newSupplierWillBeAdded(_spokenCustomer!.trim())
+                        : s.newCustomerWillBeAdded(_spokenCustomer!.trim()),
+                  if (newProduct) s.newProductWillBeAdded(_spokenProduct!),
+                ].join('\n'),
+              ),
+            ),
           if (unknownProduct)
             _warning(context, s.productNotFound, s.notSavedPick, danger: true),
           if (unknownCustomer)
@@ -313,13 +349,22 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               if (needsProduct) ...[
                 HxField(
                   child: DropdownButtonFormField<String>(
+                    // Rebuilt when a record is added, so the box shows it.
+                    isExpanded: true,
+                    key: ValueKey('_productId-$_productId'),
                     initialValue: _productId,
+                    hint: (_spokenProduct ?? '').trim().isEmpty
+                        ? null
+                        : Text(
+                            s.newWillBeAdded(_spokenProduct!.trim()),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                     decoration: InputDecoration(
                       labelText: s.productName,
                       helperText:
                           _productId == null &&
-                              (widget.response.productName ?? '').isNotEmpty
-                          ? 'Voice: ${widget.response.productName}'
+                              (_spokenProduct ?? '').isNotEmpty
+                          ? 'Voice: $_spokenProduct'
                           : null,
                     ),
                     items: [
@@ -329,9 +374,18 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                           child: Text(product.name),
                         ),
                     ],
-                    onChanged: (value) => setState(() => _productId = value),
+                    onChanged: (value) => setState(() {
+                      _productId = value;
+                      _fillFromProduct();
+                    }),
                   ),
                 ),
+                for (final p in products.where((p) => p.id == _productId))
+                  _VoiceProductCard(
+                    product: p,
+                    quantity: parseQuantity(_quantity.text),
+                    unitPricePaisa: parseMoneyPaisa(_unitPrice.text),
+                  ),
                 if (_productId == null)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -354,8 +408,24 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 if (isPurchase)
                   HxField(
                     child: DropdownButtonFormField<String>(
+                      // Rebuilt when a record is added, so the box shows it.
+                      isExpanded: true,
+                      key: ValueKey('_supplierId-$_supplierId'),
                       initialValue: _supplierId,
-                      decoration: InputDecoration(labelText: s.supplier),
+                      hint: (_spokenCustomer ?? '').trim().isEmpty
+                          ? null
+                          : Text(
+                              s.newWillBeAdded(_spokenCustomer!.trim()),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      decoration: InputDecoration(
+                        labelText: s.supplier,
+                        helperText:
+                            _supplierId == null &&
+                                (_spokenCustomer ?? '').isNotEmpty
+                            ? 'Voice: $_spokenCustomer'
+                            : null,
+                      ),
                       items: [
                         for (final supplier in suppliers)
                           DropdownMenuItem(
@@ -369,13 +439,22 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 else ...[
                   HxField(
                     child: DropdownButtonFormField<String>(
+                      // Rebuilt when a record is added, so the box shows it.
+                      isExpanded: true,
+                      key: ValueKey('_customerId-$_customerId'),
                       initialValue: _customerId,
+                      hint: (_spokenCustomer ?? '').trim().isEmpty
+                          ? null
+                          : Text(
+                              s.newWillBeAdded(_spokenCustomer!.trim()),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                       decoration: InputDecoration(
                         labelText: s.customer,
                         helperText:
                             _customerId == null &&
-                                (widget.response.customerName ?? '').isNotEmpty
-                            ? 'Voice: ${widget.response.customerName}'
+                                (_spokenCustomer ?? '').isNotEmpty
+                            ? 'Voice: $_spokenCustomer'
                             : null,
                       ),
                       items: [
@@ -400,13 +479,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 ],
               if (!isPaymentCmd && !isExpense)
                 HxField(
-                  child: TextFormField(
+                  child: QuantityStepper(
+                    label: s.quantity,
                     controller: _quantity,
-                    decoration: InputDecoration(labelText: s.quantity),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: () => setState(() {}),
+                    validator: (_) => null,
                   ),
                 ),
               if (!isPaymentCmd && !isStockCmd && !isExpense) ...[
@@ -602,6 +679,93 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             ?.id;
   }
 
+  /// One weak match and a one-word name ("চাল" for "Test Rice") is preselected; the card shows it.
+  /// Not when the spoken unit differs (50 কেজি into a product counted in বস্তা would corrupt stock).
+  String? _soleCandidate(VoiceTransactionResponse r) {
+    if (r.productCandidates.length != 1 ||
+        (r.spokenProductName ?? '').trim().contains(' ')) {
+      return null;
+    }
+    final id = r.productCandidates.single.id;
+    final unit = widget.operations.products
+        .where((p) => p.id == id)
+        .firstOrNull
+        ?.unit
+        .trim()
+        .toLowerCase();
+    const codes = {
+      'কেজি': 'kg',
+      'লিটার': 'litre',
+      'পিস': 'piece',
+      'টি': 'piece',
+      'বস্তা': 'sack',
+      'প্যাকেট': 'packet',
+      'ডজন': 'dozen',
+      'বক্স': 'box',
+    };
+    final sameUnit =
+        r.unit == null || unit == null || (codes[unit] ?? unit) == r.unit;
+    return sameUnit ? id : null;
+  }
+
+  /// Unspoken price comes from the product; unspoken payment means paid in full.
+  void _fillFromProduct() {
+    final product = widget.operations.products
+        .where((p) => p.id == _productId)
+        .firstOrNull;
+    if (product != null && _unitPrice.text.trim().isEmpty) {
+      final price = _rawKind == 'purchase'
+          ? product.purchasePricePaisa
+          : product.sellingPricePaisa;
+      if (price > 0) _unitPrice.text = (price / 100).toStringAsFixed(2);
+    }
+    final quantity = parseQuantity(_quantity.text);
+    final unitPrice = parseMoneyPaisa(_unitPrice.text);
+    if (_paid.text.trim().isEmpty &&
+        (_rawKind == 'sale' || _rawKind == 'purchase') &&
+        quantity != null &&
+        unitPrice != null) {
+      _paid.text = ((quantity * unitPrice).round() / 100).toStringAsFixed(2);
+    }
+  }
+
+  /// Adds what was said but is not in the shop yet. A sold new product gets the sold
+  /// quantity as opening stock (it was on the shelf, never entered); a bought one starts at 0
+  /// and the purchase adds the stock.
+  Future<void> _addSpokenRecords() async {
+    final ops = widget.operations;
+    final party = (_spokenCustomer ?? '').trim();
+    if (_rawKind == 'sale' && _customerId == null && party.isNotEmpty) {
+      _customerId = (await ops.saveCustomer(
+        Customer(id: newClientId(), name: party),
+      )).id;
+    }
+    if (_rawKind == 'purchase' && _supplierId == null && party.isNotEmpty) {
+      _supplierId = (await ops.saveSupplier(
+        Supplier(id: newClientId(), name: party),
+      )).id;
+    }
+    final name = (_spokenProduct ?? '').trim();
+    if ((_rawKind == 'sale' || _rawKind == 'purchase') &&
+        _productId == null &&
+        name.isNotEmpty) {
+      final quantity = parseQuantity(_quantity.text)!;
+      final price = parseMoneyPaisa(_unitPrice.text)!;
+      _productId = (await ops.saveProduct(
+        Product(
+          id: newClientId(),
+          name: name,
+          category: 'General',
+          unit: widget.response.unit ?? 'piece',
+          purchasePricePaisa: price,
+          sellingPricePaisa: price,
+          minimumStock: 0,
+        ),
+        openingStock: _rawKind == 'sale' ? quantity : 0,
+      )).id;
+    }
+  }
+
   Future<void> _quickAddProductDialog() async {
     final s = AppStrings.of(context);
     final nameCtrl = TextEditingController(
@@ -642,14 +806,17 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         minimumStock: 0,
       ),
     );
-    if (mounted) setState(() => _productId = stored.id);
+    if (mounted) {
+      setState(() {
+        _productId = stored.id;
+        _fillFromProduct();
+      });
+    }
   }
 
   Future<void> _quickAddCustomerDialog() async {
     final s = AppStrings.of(context);
-    final nameCtrl = TextEditingController(
-      text: widget.response.customerName ?? '',
-    );
+    final nameCtrl = TextEditingController(text: _spokenCustomer ?? '');
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -693,7 +860,10 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         _lowConfidenceReviewed = false;
         _customerId = _findCustomerId(parsed.customerName);
         _supplierId = _findSupplierId(parsed.customerName);
-        _productId = _findProductId(parsed.productName);
+        _spokenCustomer = parsed.customerName ?? parsed.spokenCustomerName;
+        _spokenProduct = parsed.spokenProductName;
+        _productId =
+            _findProductId(parsed.productName) ?? _soleCandidate(parsed);
         _quantity.text = parsed.quantity?.toString() ?? '';
         _expenseCategory.text = text;
         _unitPrice.text = parsed.unitPricePaisa == null
@@ -702,6 +872,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         _paid.text = parsed.paidPaisa == null
             ? ''
             : (parsed.paidPaisa! / 100).toStringAsFixed(2);
+        _fillFromProduct();
       });
     } finally {
       if (mounted) setState(() => _reverifying = false);
@@ -754,7 +925,14 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     }
   }
 
-  void _continueToConfirmation() {
+  Future<void> _continueToConfirmation() async {
+    setState(() => _savingDirect = true);
+    try {
+      await _addSpokenRecords();
+    } finally {
+      if (mounted) setState(() => _savingDirect = false);
+    }
+    if (!mounted) return;
     final isExpense = _rawKind == 'expense';
     final paid = parseMoneyPaisa(_paid.text)!;
     final draft = TransactionDraft(
@@ -791,6 +969,66 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
           draft: draft,
           operations: widget.operations,
         ),
+      ),
+    );
+  }
+}
+
+/// The matched product as it will be billed: picture, "চাল › মিনিকেট", stock and line total.
+class _VoiceProductCard extends StatelessWidget {
+  const _VoiceProductCard({
+    required this.product,
+    required this.quantity,
+    required this.unitPricePaisa,
+  });
+
+  final Product product;
+  final double? quantity;
+  final int? unitPricePaisa;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final p = product;
+    final total = quantity == null || unitPricePaisa == null
+        ? null
+        : (quantity! * unitPricePaisa!).round();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.primaryLight,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          ProductThumb(p, size: 40),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: p.baseName.isEmpty
+                    ? p.name
+                    : '${p.baseName} › ${p.variant}',
+                style: Hx.section.copyWith(fontSize: 16),
+                children: [
+                  TextSpan(
+                    text:
+                        '  ${s.inStockNow('${formatQuantity(p.stock)} ${p.unit}')}',
+                    style: Hx.body.copyWith(fontSize: 13),
+                  ),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (total != null)
+            Text(
+              formatMoney(total),
+              style: Hx.amount.copyWith(fontSize: 18, color: AppColors.primary),
+            ),
+        ],
       ),
     );
   }

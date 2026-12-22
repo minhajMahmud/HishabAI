@@ -9,9 +9,10 @@ import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
+import '../widgets/product_group_card.dart';
 import '../widgets/product_row.dart';
 
-/// Figma "Update Prices – List": every active product with a "দাম বদলান" button.
+/// Price list grouped by base product; the pencil opens a sheet for one variant only.
 /// Prices are saved through the existing product update (FR-INV-01, price history FR-INV-06).
 class UpdatePricesScreen extends StatefulWidget {
   const UpdatePricesScreen({super.key, required this.operations});
@@ -35,36 +36,38 @@ class _UpdatePricesScreenState extends State<UpdatePricesScreen> {
         builder: (context, _) {
           final query = _query.toLowerCase();
           final products = widget.operations.products
-              .where((p) => p.isActive && p.name.toLowerCase().contains(query))
+              .where(
+                (p) =>
+                    p.isActive &&
+                    [
+                      p.name,
+                      p.baseName,
+                      p.variant,
+                      p.brand,
+                    ].any((text) => text.toLowerCase().contains(query)),
+              )
               .toList();
           return HxPage(
             children: [
-              HxNotice(
-                tone: HxTone.info,
-                icon: Icons.touch_app_outlined,
-                title: s.priceChangeHint,
-              ),
-              Hx.gap,
               AppSearchField(
-                label: s.searchProduct,
+                label: s.searchProductOrVariant,
                 onChanged: (value) => setState(() => _query = value),
               ),
               Hx.gap,
               Text(s.productList, style: Hx.section.copyWith(fontSize: 19)),
-              Text(s.productCount(products.length), style: Hx.body),
+              Text(s.allProductsAndVariants, style: Hx.body),
               Hx.gap,
-              for (final product in products) ...[
-                _PriceCard(
-                  product: product,
-                  onChange: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => UpdatePriceScreen(
-                        product: product,
-                        operations: widget.operations,
-                      ),
-                    ),
-                  ),
+              for (final (i, (name, items)) in groupProducts(
+                products,
+              ).indexed) ...[
+                ProductGroupCard(
+                  key: ValueKey('price-$name'),
+                  name: name,
+                  products: items,
+                  showTotal: false,
+                  initiallyExpanded: i == 0 || query.isNotEmpty,
+                  variantBuilder: (p) =>
+                      _PriceRow(product: p, onEdit: () => _edit(p)),
                 ),
                 Hx.gap,
               ],
@@ -74,112 +77,99 @@ class _UpdatePricesScreenState extends State<UpdatePricesScreen> {
       ),
     );
   }
+
+  Future<void> _edit(Product product) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: AppColors.surface,
+    builder: (_) =>
+        _PriceSheet(product: product, operations: widget.operations),
+  );
 }
 
-/// One product: picture, name, "দাম বদলান", then buying and selling price.
-class _PriceCard extends StatelessWidget {
-  const _PriceCard({required this.product, required this.onChange});
+/// Variant row: picture, name, "কেনা ৳60 · বিক্রি ৳72", pencil.
+class _PriceRow extends StatelessWidget {
+  const _PriceRow({required this.product, required this.onEdit});
 
   final Product product;
-  final VoidCallback onChange;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    Widget price(String label, int paisa, Color color) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Hx.body),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              formatMoney(paisa),
-              style: Hx.amount.copyWith(fontSize: 19, color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-    return HxCard(
-      padding: const EdgeInsets.all(12),
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return InkWell(
+      onTap: onEdit,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
           children: [
-            ProductThumb(product, size: 66),
+            ProductThumb(product, size: 56),
+            const HxRule(height: 44),
             Expanded(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const HxRule(height: 40),
-                      Expanded(
-                        child: Text(
-                          product.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Hx.section.copyWith(fontSize: 17),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 128,
-                        child: HxButton(
-                          height: 42,
-                          icon: Icons.edit_outlined,
-                          label: s.changePrice,
-                          onPressed: onChange,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    product.variantLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Hx.section.copyWith(fontSize: 17),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(12, 12, 0, 10),
-                    child: Divider(height: 1),
-                  ),
-                  Row(
-                    children: [
-                      const SizedBox(width: 12),
-                      price(
-                        s.buyShort,
-                        product.purchasePricePaisa,
-                        AppColors.text,
-                      ),
-                      const HxRule(),
-                      price(
-                        s.sellShort,
-                        product.sellingPricePaisa,
-                        AppColors.success,
-                      ),
-                    ],
+                  Text.rich(
+                    TextSpan(
+                      style: Hx.body.copyWith(fontSize: 14),
+                      children: [
+                        TextSpan(text: '${s.buyShort} '),
+                        TextSpan(
+                          text: formatMoney(product.purchasePricePaisa),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                        TextSpan(text: '  ·  ${s.sellShort} '),
+                        TextSpan(
+                          text: formatMoney(product.sellingPricePaisa),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.success,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+            IconButton.filledTonal(
+              tooltip: s.changePrice,
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.primaryLight,
+                foregroundColor: AppColors.primary,
+              ),
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined),
+            ),
           ],
         ),
-      ],
+      ),
     );
   }
 }
 
-/// Figma "Update Price – (product)": current prices, new prices, live profit preview.
-class UpdatePriceScreen extends StatefulWidget {
-  const UpdatePriceScreen({
-    super.key,
-    required this.product,
-    required this.operations,
-  });
+/// Bottom sheet: current selling price, new buy and sell price, live profit, save or cancel.
+class _PriceSheet extends StatefulWidget {
+  const _PriceSheet({required this.product, required this.operations});
 
   final Product product;
   final MerchantOperationsController operations;
 
   @override
-  State<UpdatePriceScreen> createState() => _UpdatePriceScreenState();
+  State<_PriceSheet> createState() => _PriceSheetState();
 }
 
-class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
+class _PriceSheetState extends State<_PriceSheet> {
   final _formKey = GlobalKey<FormState>();
   late final _buy = TextEditingController(
     text: moneyInput(widget.product.purchasePricePaisa),
@@ -200,130 +190,103 @@ class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final p = widget.product;
-    return Scaffold(
-      appBar: HxAppBar(s.changePrice),
-      body: Form(
+    final title = p.baseName.isEmpty ? p.name : '${p.baseName} › ${p.variant}';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Form(
         key: _formKey,
-        child: HxPage(
-          children: [
-            HxCard(
-              divided: false,
-              padding: const EdgeInsets.all(16),
-              children: [
-                Row(
-                  children: [
-                    ProductThumb(p),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.name,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text,
-                            ),
-                          ),
-                          Text(
-                            s.inStockNow(
-                              '${formatQuantity(p.stock)} ${p.unit}',
-                            ),
-                            style: Hx.body,
-                          ),
-                        ],
-                      ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 14,
+            children: [
+              Text(title, style: Hx.section.copyWith(fontSize: 22)),
+              Row(
+                children: [
+                  ProductThumb(p, size: 96),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: HxStatTile(
+                      label: s.currentSellPrice,
+                      value: formatMoney(p.sellingPricePaisa),
+                      color: AppColors.text,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(s.currentPricePer(p.unit), style: Hx.subtitle),
-                const SizedBox(height: 8),
-                HxPair(
-                  HxStatTile(
-                    label: s.buyPrice,
-                    value: formatMoney(p.purchasePricePaisa),
                   ),
-                  HxStatTile(
-                    label: s.sellPrice,
-                    value: formatMoney(p.sellingPricePaisa),
-                    color: AppColors.primary,
-                  ),
+                ],
+              ),
+              HxPair(
+                HxLabeled(
+                  s.buyPriceSlash(p.unit),
+                  child: _priceField(_buy, s.buyPriceSlash(p.unit)),
                 ),
-              ],
-            ),
-            HxSection(s.enterNewPrice),
-            HxField(child: _priceField(_buy, s.newBuyPricePer(p.unit))),
-            HxField(child: _priceField(_sell, s.newSellPricePer(p.unit))),
-            ListenableBuilder(
-              listenable: Listenable.merge([_buy, _sell]),
-              builder: (context, _) {
-                final buy = parseMoneyPaisa(_buy.text);
-                final sell = parseMoneyPaisa(_sell.text);
-                if (buy == null || sell == null) return const SizedBox();
-                final profit = sell - buy;
-                return HxNotice(
-                  tone: profit > 0 ? HxTone.success : HxTone.danger,
-                  icon: profit > 0 ? Icons.trending_up : Icons.trending_down,
-                  title: profit > 0
-                      ? s.profitPreview(p.unit, formatMoney(profit))
-                      : s.lossWarning,
-                );
-              },
-            ),
-            HxFormActions(
-              saveLabel: s.save,
-              busy: _busy,
-              onSave: _save,
-              cancelLabel: s.cancelAction,
-            ),
-          ],
+                HxLabeled(
+                  s.newSellPriceSlash(p.unit),
+                  child: _priceField(_sell, s.newSellPriceSlash(p.unit)),
+                ),
+              ),
+              ListenableBuilder(
+                listenable: Listenable.merge([_buy, _sell]),
+                builder: (context, _) {
+                  final buy = parseMoneyPaisa(_buy.text);
+                  final sell = parseMoneyPaisa(_sell.text);
+                  if (buy == null || sell == null) return const SizedBox();
+                  final profit = sell - buy;
+                  return HxNotice(
+                    tone: profit > 0 ? HxTone.success : HxTone.danger,
+                    icon: profit > 0 ? Icons.trending_up : Icons.trending_down,
+                    title: profit > 0
+                        ? s.profitEach(formatMoney(profit), p.unit)
+                        : s.lossWarning,
+                  );
+                },
+              ),
+              HxNotice(
+                tone: HxTone.info,
+                icon: Icons.info_outline,
+                title: s.onlyThisChanges(p.variantLabel),
+              ),
+              HxFormActions(
+                saveLabel: s.save,
+                busy: _busy,
+                onSave: _save,
+                cancelLabel: s.cancelAction,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _priceField(TextEditingController controller, String label) =>
-      TextFormField(
-        controller: controller,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixText: '৳ ',
-          suffixIcon: const Icon(Icons.edit_outlined, size: 18),
-        ),
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        validator: (value) =>
-            parseMoneyPaisa(value ?? '') == null ? label : null,
-      );
+  Widget _priceField(TextEditingController controller, String label) => HxField(
+    child: TextFormField(
+      controller: controller,
+      decoration: hxInput(hint: '0.00', money: true),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      validator: (value) => parseMoneyPaisa(value ?? '') == null ? label : null,
+    ),
+  );
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    final s = AppStrings.of(context);
     setState(() => _busy = true);
-    final p = widget.product;
     try {
       await widget.operations.saveProduct(
-        Product(
-          id: p.id,
-          name: p.name,
-          category: p.category,
-          unit: p.unit,
-          purchasePricePaisa: parseMoneyPaisa(_buy.text)!,
-          sellingPricePaisa: parseMoneyPaisa(_sell.text)!,
-          minimumStock: p.minimumStock,
-          stock: p.stock,
-          isActive: p.isActive,
-          createdAt: p.createdAt,
-          supplierId: p.supplierId,
-          imageId: p.imageId,
-          image: p.image,
+        widget.product.withPrices(
+          parseMoneyPaisa(_buy.text)!,
+          parseMoneyPaisa(_sell.text)!,
         ),
       );
       if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute<void>(builder: (_) => const _PriceUpdatedScreen()),
-      );
+      showHxToast(context, s.priceUpdated);
+      Navigator.pop(context);
     } on ArgumentError catch (error) {
       _error(error.message.toString());
     } on StateError catch (error) {
@@ -336,63 +299,4 @@ class _UpdatePriceScreenState extends State<UpdatePriceScreen> {
   }
 
   void _error(String message) => showHxToast(context, message, error: true);
-}
-
-/// Figma "Update Prices – Success".
-class _PriceUpdatedScreen extends StatelessWidget {
-  const _PriceUpdatedScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(s.priceUpdatedTitle)),
-      body: HxPage(
-        children: [
-          const SizedBox(height: 48),
-          Center(
-            child: Container(
-              width: 88,
-              height: 88,
-              decoration: const BoxDecoration(
-                color: Hx.successTint,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_rounded,
-                size: 44,
-                color: AppColors.success,
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            s.priceUpdated,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(s.priceUpdatedBody, textAlign: TextAlign.center, style: Hx.body),
-          const SizedBox(height: 32),
-          HxButton(
-            kind: HxButtonKind.filled,
-            label: s.changeMorePrices,
-            onPressed: () => Navigator.pop(context),
-          ),
-          const SizedBox(height: 12),
-          HxButton(
-            label: s.backToStock,
-            // List screen sits under this page; pop both back to stock.
-            onPressed: () => Navigator.of(context)
-              ..pop()
-              ..pop(),
-          ),
-        ],
-      ),
-    );
-  }
 }

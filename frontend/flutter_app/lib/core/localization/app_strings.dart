@@ -1098,6 +1098,14 @@ class AppStrings {
       _t('ক্রয় মূল্য (প্রতি $unit)', 'Purchase price (per $unit)');
   String sellingPricePer(String unit) =>
       _t('বিক্রয় মূল্য (প্রতি $unit)', 'Selling price (per $unit)');
+  String newCustomerWillBeAdded(String name) =>
+      _t('নতুন গ্রাহক যোগ হবে: $name', 'New customer will be added: $name');
+  String newSupplierWillBeAdded(String name) =>
+      _t('নতুন সাপ্লায়ার যোগ হবে: $name', 'New supplier will be added: $name');
+  String newWillBeAdded(String name) =>
+      _t('নতুন: $name (যোগ হবে)', 'New: $name (will be added)');
+  String newProductWillBeAdded(String name) =>
+      _t('নতুন পণ্য যোগ হবে: $name', 'New product will be added: $name');
   List<String> get unitChoices => isBn
       ? const ['বস্তা', 'কেজি', 'লিটার', 'পিস']
       : const ['sack', 'kg', 'litre', 'piece'];
@@ -1485,6 +1493,72 @@ class AppStrings {
   );
   String get searchNameOrNumber =>
       _t('নাম বা নম্বর দিয়ে খুঁজুন', 'Search by name or number');
+
+  // Product variants, packs and the multi-item bill.
+  String get baseProduct => _t('মূল পণ্য', 'Base product');
+  String get newBaseProduct => _t('নতুন মূল পণ্য', 'New base product');
+  String get baseProductHint => _t('যেমন: চাল', 'e.g. Rice');
+  String get variantField => _t('ধরন / উপপণ্য', 'Variant');
+  String get variantHint => _t('যেমন: মিনিকেট', 'e.g. Miniket');
+  String get newVariant => _t('নতুন ধরন', 'New variant');
+  String get newVariantName => _t('নতুন ধরনের নাম', 'New variant name');
+  String get brandOptional => _t('ব্র্যান্ড (ঐচ্ছিক)', 'Brand (optional)');
+  String get brandHint => _t('ব্র্যান্ডের নাম লিখুন', 'Brand name');
+  String get packSizeOptional =>
+      _t('প্যাকের সাইজ (ঐচ্ছিক)', 'Pack size (optional)');
+  String packHowMany(String unit) => _t('কত $unit', 'How many $unit');
+  String get noPack => _t('প্যাক নেই', 'No pack');
+  List<String> get packUnitChoices => isBn
+      ? const ['বস্তা', 'কার্টন', 'প্যাকেট', 'বক্স', 'ডজন']
+      : const ['sack', 'carton', 'packet', 'box', 'dozen'];
+  String packSummary(String pack, String qty, String unit) =>
+      _t('১ $pack = $qty $unit', '1 $pack = $qty $unit');
+  String packConversion(String pack, String qty, String unit, String total) =>
+      _t(
+        '১ $pack = $qty $unit · যোগ হবে $total $unit',
+        '1 $pack = $qty $unit · adds $total $unit',
+      );
+  String get addAnotherVariant =>
+      _t('আরও একটি ধরন যোগ করব', 'Add another variant after this');
+  String get saveProductAction => _t('পণ্য সংরক্ষণ করুন', 'Save product');
+  String buyPriceSlash(String unit) =>
+      _t('ক্রয়মূল্য / $unit', 'Buy price / $unit');
+  String sellPriceSlash(String unit) =>
+      _t('বিক্রয়মূল্য / $unit', 'Sell price / $unit');
+  String variantCount(int n) => _t('$n ধরন', '$n variants');
+  String totalStockOf(String qty) => _t('মোট স্টক: $qty', 'Total stock: $qty');
+  String get addVariantToGroup => _t('নতুন ধরন যোগ করুন', 'Add a variant');
+  String get allProductsAndVariants =>
+      _t('সবগুলো পণ্য ও ধরন', 'Every product and variant');
+  String get searchProductOrVariant =>
+      _t('পণ্য বা ধরন খুঁজুন', 'Search product or variant');
+  String get currentSellPrice =>
+      _t('বর্তমান বিক্রয়মূল্য', 'Current selling price');
+  String newSellPriceSlash(String unit) =>
+      _t('নতুন বিক্রয়মূল্য / $unit', 'New sell price / $unit');
+  String profitEach(String amount, String unit) =>
+      _t('লাভ $amount প্রতি $unit', 'Profit $amount per $unit');
+  String onlyThisChanges(String name) =>
+      _t('শুধু $name-এর দাম বদলাবে।', 'Only $name changes price.');
+  String get addMoreProducts => _t('আরও পণ্য যোগ করুন', 'Add more products');
+  String addNProducts(int n) => _t('$nটি পণ্য যোগ করুন', 'Add $n products');
+  String get addProductToBill => _t('পণ্য যোগ করুন', 'Add product');
+  String get pickProductsTitle => _t('পণ্য নির্বাচন করুন', 'Select products');
+  String get inListTab => _t('তালিকায় আছে', 'In list');
+  String get newProductTab => _t('নতুন পণ্য', 'New product');
+  String get stockUnit => _t('স্টকের একক', 'Stock unit');
+  String get buyUnit => _t('কেনার একক', 'Buying unit');
+  String get addToBill => _t('বিলে যোগ করুন', 'Add to bill');
+  String get variantIsNew =>
+      _t('এই ধরনটি আগে যোগ করা হয়নি।', 'This variant is new.');
+  String get variantExists =>
+      _t('এই ধরনটি আগে থেকেই আছে।', 'This variant already exists.');
+  String get addedBefore => _t('আগে যোগ করা', 'Existing');
+  String pricePerUnit(String unit) => _t('প্রতি $unit', 'Per $unit');
+  String get unitPriceLabel => _t('একক মূল্য', 'Unit price');
+  String get noItemsYet =>
+      _t('বিলে এখনো কোনো পণ্য নেই', 'No products on the bill yet');
+  String get removeItem => _t('পণ্য মুছুন', 'Remove product');
 }
 
 /// SRS Error Message Mapping Matrix. English is the SRS text, except where AMB-06/07

@@ -85,10 +85,13 @@ String formatQuantity(double value) =>
 
 /// Stock row: picture, name, buy · sell, green profit per unit, stock on the right.
 class ProductRow extends StatelessWidget {
-  const ProductRow({super.key, required this.product, this.onTap});
+  const ProductRow({super.key, required this.product, this.onTap, this.title});
 
   final Product product;
   final VoidCallback? onTap;
+
+  /// Shown instead of the full name, e.g. only the variant inside its group card.
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +112,7 @@ class ProductRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    product.name,
+                    title ?? product.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

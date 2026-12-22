@@ -59,6 +59,11 @@ class Product {
     this.supplierId,
     this.imageId,
     this.image,
+    this.baseName = '',
+    this.variant = '',
+    this.brand = '',
+    this.packUnit = '',
+    this.packQuantity = 0,
   });
 
   final String id;
@@ -78,6 +83,45 @@ class Product {
   /// Changes with every new photo; [image] is null until that photo is on this device.
   final String? imageId;
   final Uint8List? image;
+
+  /// "চাল" for the variant "মিনিকেট"; empty for a stand-alone product.
+  final String baseName;
+  final String variant;
+  final String brand;
+
+  /// Bought in packs: 1 [packUnit] (বস্তা) = [packQuantity] [unit] (25 কেজি). Empty = no pack.
+  final String packUnit;
+  final double packQuantity;
+
+  bool get hasPack => packUnit.isNotEmpty && packQuantity > 0;
+
+  /// Group shown on stock and price screens: the base product, or the product itself.
+  String get group => baseName.isEmpty ? name : baseName;
+
+  /// Name inside its group: the variant, or the full name for a stand-alone product.
+  String get variantLabel => variant.isEmpty ? name : variant;
+
+  /// Same product with new prices; every other field, photo and variant data included, is kept.
+  Product withPrices(int purchasePaisa, int sellingPaisa) => Product(
+    id: id,
+    name: name,
+    category: category,
+    unit: unit,
+    purchasePricePaisa: purchasePaisa,
+    sellingPricePaisa: sellingPaisa,
+    minimumStock: minimumStock,
+    stock: stock,
+    isActive: isActive,
+    createdAt: createdAt,
+    supplierId: supplierId,
+    imageId: imageId,
+    image: image,
+    baseName: baseName,
+    variant: variant,
+    brand: brand,
+    packUnit: packUnit,
+    packQuantity: packQuantity,
+  );
 }
 
 class ProductPriceChange {
@@ -245,11 +289,7 @@ class PendingSyncItem {
   final String status;
 }
 
-enum MerchantNotificationType {
-  lowStock,
-  customerDue,
-  supplierOutstanding,
-}
+enum MerchantNotificationType { lowStock, customerDue, supplierOutstanding }
 
 class MerchantNotification {
   const MerchantNotification({

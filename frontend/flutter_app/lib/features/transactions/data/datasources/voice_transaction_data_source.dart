@@ -86,25 +86,21 @@ class ApiVoiceTransactionDataSource implements VoiceTransactionDataSource {
       }
       return voiceDraftFromJson(
         ((await _client.uploadBytes(
-                  '/voice/transcriptions',
-                  'audio',
-                  resp.bodyBytes,
-                  'voice.webm',
-                  'audio/webm',
-                ))
-                as Map)
-            .cast<String, dynamic>(),
+          '/voice/transcriptions',
+          'audio',
+          resp.bodyBytes,
+          'voice.webm',
+          'audio/webm',
+        )) as Map).cast<String, dynamic>(),
       );
     }
     return voiceDraftFromJson(
       ((await _client.upload(
-                '/voice/transcriptions',
-                'audio',
-                File(audioPath),
-                'audio/mp4',
-              ))
-              as Map)
-          .cast<String, dynamic>(),
+        '/voice/transcriptions',
+        'audio',
+        File(audioPath),
+        'audio/mp4',
+      )) as Map).cast<String, dynamic>(),
     );
   }
 }
@@ -140,6 +136,13 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
     customerCandidates: [
       for (final c in (data['customer_candidates'] as List? ?? const []))
         (c as Map)['name'] as String,
+    ],
+    spokenCustomerName: data['spoken_customer_name'] as String?,
+    spokenProductName: data['spoken_product_name'] as String?,
+    unit: data['unit'] as String?,
+    productCandidates: [
+      for (final c in (data['product_candidates'] as List? ?? const []))
+        (id: (c as Map)['id'] as String, name: c['name'] as String),
     ],
     missingFields: (validation['missing_fields'] as List).cast<String>(),
   );
