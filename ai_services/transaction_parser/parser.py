@@ -33,7 +33,7 @@ UNITS = {
     "pcs": "piece", "টা": "piece", "টি": "piece", "প্যাকেট": "packet", "packet": "packet", "ডজন": "dozen",
     "dozen": "dozen", "বস্তা": "sack", "bosta": "sack", "box": "box", "বক্স": "box",
 }
-MONEY = ("টাকা", "taka", "tk", "৳", "টাকার", "takar")
+MONEY = _nfc_tuple(("টাকা", "taka", "tk", "৳", "টাকার", "takar", "টাকায়", "takay"))
 PER = _nfc_tuple(("করে", "kore", "প্রতি", "each", "per", "dore", "দরে", "ধরে", "dhore"))
 PAID = _nfc_tuple(("দিসে", "দিছে", "দিয়েছে", "দিয়েছে", "দিল", "দিলো", "জমা", "পরিশোধ", "পেলাম", "পাইছি", "paid", "dise",
         "dice", "diyeche", "joma", "nogod", "নগদ", "cash", "দিয়ে", "দিয়ে", "diye"))
@@ -70,6 +70,57 @@ def _resolve(words: list[str], candidates: list[tuple[str, str]], threshold: flo
     if found and found[0][2] >= threshold and (len(found) == 1 or found[1][2] < found[0][2] - AMBIGUITY_GAP):
         return as_dict[0], []
     return None, as_dict
+
+
+_NOT_NAMES = _nfc_tuple(("আমা", "তোমা", "আপনা", "তা", "তাদে", "ওনা", "উনা", "এদে", "ওদে"))
+
+
+def _addressed_name(words: list[str]) -> str | None:
+    """Rules-only fallback for a new customer's name: the person a sale is addressed to ("রহিমকে")."""
+    for word in words:
+        stem = word[:-2] if word.endswith("কে") else ""
+        if len(stem) >= 3 and stem not in _NOT_NAMES and to_number(stem) is None and re.fullmatch(r"[\u0980-\u09ff]+", stem):
+            return stem
+    return None
+
+
+_PRONOUNS = _nfc_tuple(("আমি", "আমরা", "তুমি", "সে", "উনি", "তিনি", "ami", "amra", "i", "we"))
+_FROM = _nfc_tuple(("থেকে", "theke", "from"))
+_STOP = {*PER, *PAID, *GAVE, *DUE, *TOTAL, *FUTURE, *MONEY, *UNITS, *_PRONOUNS, *_FROM, *DAYS, *DAYS_TWO_WAY,
+         *WEEKDAYS, *LAST, *(w for keys in KIND_WORDS.values() for w in keys), *(w for ws in METHODS.values() for w in ws)}
+
+
+def _plain(word: str) -> bool:
+    """A word that can be part of a name: not a number, unit, amount or command word."""
+    return len(word) >= 2 and word not in _STOP and to_number(word) is None and bool(re.fullmatch(r"[\u0980-\u09ffa-z]+", word))
+
+
+def _spoken_product(words: list[str]) -> str | None:
+    """Rules-only: the words after "<qty> <unit>" name the product ("২ কেজি মিনিকেট চাল ১৫০ টাকায়")."""
+    for i in range(len(words) - 1):
+        if to_number(words[i]) is not None and words[i + 1] in UNITS:
+            name = []
+            for word in words[i + 2 : i + 4]:
+                if not _plain(word):
+                    break
+                name.append(word)
+            if name:
+                return " ".join(name)
+    return None
+
+
+def _subject_name(words: list[str], kind: str | None) -> str | None:
+    """Rules-only: "করিম থেকে ... কিনলাম" (the supplier) or "বিকি ১ কেজি চাল কিনেছে" (the customer who bought)."""
+    for i, word in enumerate(words):
+        if word in _FROM:
+            j = i - 1
+            while j > 0 and words[j] in ("কাছ", "কাছে", "এর", "kach", "er"):
+                j -= 1
+            if j >= 0 and _plain(words[j]):
+                return words[j]
+    if kind == "sale" and len(words) > 1 and _plain(words[0]) and to_number(words[1]) is not None:
+        return words[0]
+    return None
 
 
 def _payment_method(joined: str, words: list[str]) -> tuple[str | None, bool]:
@@ -177,7 +228,7 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     result: dict = {"kind": None, "customer": None, "product": None, "quantity": None, "unit": None,
                     "unit_price_paisa": None, "total_paisa": None, "paid_paisa": None, "due_paisa": None,
                     "payment_method": None, "occurred_on": None, "customer_candidates": [],
-                    "product_candidates": [], "missing_fields": [], "warnings": []}
+                    "product_candidates": [], "spoken_party_name": None, "spoken_product_name": None, "missing_fields": [], "warnings": []}
     joined = " ".join(words)
     future = any(w in FUTURE for w in words) or bool(re.search(r"(^|\s)(i|we) will(\s|$)", joined))
     result["payment_method"], split = _payment_method(joined, words)
@@ -214,7 +265,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         before = words[i - 1] if i > 0 else ""
         paisa = round(value * 100)
         # The word right after "<n> টাকা" decides first; the word before only for "প্রতি <n>" / "মোট <n>".
-        if after in PER or before in PER:
+        # "<n> টাকা কেজি (দরে)" is a price per unit, like "<n> টাকা করে".
+        if after in PER or before in PER or after in UNITS:
             result["unit_price_paisa"] = paisa
         elif after in PAID:
             result["paid_paisa"] = paisa
@@ -285,13 +337,22 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
                 if result[dst_key] is None and llm.get(src_key) is not None and said(llm[src_key]) and llm[src_key] >= 0:
                     result[dst_key] = int((Decimal(str(llm[src_key])) * 100).quantize(Decimal(1)))
             # The LLM only proposes a name; the record is resolved here, with the same ambiguity rule.
-            if (result["customer"] is None and not result["customer_candidates"]
-                    and isinstance(llm.get("party_name"), str) and llm["party_name"].strip()):
+            # Like numbers, a name is used only if it was said: the LLM otherwise picks any name from the list.
+            def named(value) -> bool:
+                if not isinstance(value, str) or not value.strip():
+                    return False
+                if match_candidates(words, [("", value)], 0.75):
+                    return True
+                result["warnings"].append("ai_value_not_in_text")
+                return False
+
+            if (result["customer"] is None and not result["customer_candidates"] and named(llm.get("party_name"))):
+                result["spoken_party_name"] = llm["party_name"].strip()
                 target_parties = suppliers if result["kind"] in ("purchase", "supplier_payment") and suppliers else customers
                 result["customer"], result["customer_candidates"] = _resolve(
                     tokens(normalize(llm["party_name"])), target_parties, threshold=0.75)
-            if (result["product"] is None and not result["product_candidates"]
-                    and isinstance(llm.get("product_name"), str) and llm["product_name"].strip()):
+            if result["product"] is None and not result["product_candidates"] and named(llm.get("product_name")):
+                result["spoken_product_name"] = llm["product_name"].strip()
                 result["product"], result["product_candidates"] = _resolve(
                     tokens(normalize(llm["product_name"])), products, threshold=0.75)
             if result["total_paisa"] is None and result["unit_price_paisa"] is None and result["paid_paisa"] is not None and result["due_paisa"] is None:
@@ -300,6 +361,19 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
             _finalize_amounts(result)
             result["missing_fields"] = _required_fields(result)
 
+    # A name was said but no record has it: offered so the merchant can add that customer (never auto-created).
+    if result["customer"] is None and not result["customer_candidates"]:
+        result["spoken_party_name"] = (result["spoken_party_name"]
+                                       or (_addressed_name(words) if result["kind"] != "purchase" else None)
+                                       or _subject_name(words, result["kind"]))
+    else:
+        result["spoken_party_name"] = None
+    # Same for a product: the app adds it on confirmation when nothing in stock fits. Kept beside weak
+    # candidates too, so "মিনিকেট চাল" is not forced into the shop's only rice.
+    if result["product"] is None:
+        result["spoken_product_name"] = result["spoken_product_name"] or _spoken_product(words)
+    else:
+        result["spoken_product_name"] = None
     if future:
         result["kind"] = None  # a promise is not a transaction; the merchant must say what actually happened
         result["warnings"].append("future_intent")

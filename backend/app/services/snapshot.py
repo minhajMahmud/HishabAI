@@ -9,7 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.time import as_utc, utcnow
-from app.models import Customer, InventoryMovement, LedgerEntry, Payment, Product, Supplier, Transaction
+from app.models import Customer, InventoryMovement, LedgerEntry, Payment, PriceHistory, Product, Supplier, Transaction
+from app.services import inventory
 
 
 def _iso(value) -> str:
@@ -48,8 +49,12 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
         "products": [{"id": p.id, "name": p.name, "category": p.category, "unit": p.unit,
                       "purchase_price_paisa": p.purchase_price_paisa, "selling_price_paisa": p.selling_price_paisa,
                       "minimum_stock": float(p.minimum_stock), "active": p.active, "created_at": _iso(p.created_at),
-                      "supplier_id": p.supplier_id, "image_id": p.image_id}
+                      "supplier_id": p.supplier_id, "image_id": p.image_id, **inventory.variant_fields(p)}
                      for p in db.scalars(in_shop(Product))],
+        # Whole history (one row per price change, small): the product page lists every change.
+        "price_history": [{"id": h.id, "product_id": h.product_id, "purchase_price_paisa": h.purchase_price_paisa,
+                           "selling_price_paisa": h.selling_price_paisa, "effective_at": _iso(h.effective_at)}
+                          for h in db.scalars(in_shop(PriceHistory))],
         "opening_balances": opening_balances,
         "opening_stock": opening_stock,
         "ledger_entries": [{"id": e.id, "party_type": "customer" if e.customer_id else "supplier",

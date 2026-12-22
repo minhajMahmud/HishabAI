@@ -62,6 +62,12 @@ class ProductIn(BaseModel):
     supplier_id: str | None = None
     image: str | None = None  # base64 JPEG/PNG/WEBP
     image_id: str | None = ClientId
+    # Left out = unchanged (older clients send none of these).
+    base_name: str = Field(default="", max_length=100)
+    variant: str = Field(default="", max_length=100)
+    brand: str = Field(default="", max_length=60)
+    pack_unit: str = Field(default="", max_length=20)
+    pack_quantity: Decimal = Decimal("0")
 
 
 class ProductOut(BaseModel):
@@ -79,6 +85,11 @@ class ProductOut(BaseModel):
     created_at: datetime
     supplier_id: str | None = None
     image_id: str | None = None
+    base_name: str = ""
+    variant: str = ""
+    brand: str = ""
+    pack_unit: str = ""
+    pack_quantity: float = 0
 
 
 class ProductImageOut(BaseModel):
