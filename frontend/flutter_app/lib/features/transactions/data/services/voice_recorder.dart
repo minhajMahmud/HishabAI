@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:record/record.dart';
 
 /// Microphone capture for voice transactions; an interface so widget tests can use a fake.
@@ -24,9 +25,15 @@ class RecordVoiceRecorder implements VoiceRecorder {
   Future<bool> hasPermission() => _recorder.hasPermission();
 
   // Mono 16 kHz AAC: the transcriber resamples to 16 kHz mono anyway; ~0.5 MB a minute vs the 15 MB server limit.
+  // Web: Chromium's MediaRecorder cannot encode AAC, so use Opus/WebM (the upload is sent as voice.webm).
   @override
   Future<void> start(String path) => _recorder.start(
-    const RecordConfig(sampleRate: 16000, numChannels: 1, bitRate: 64000),
+    RecordConfig(
+      encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
+      sampleRate: 16000,
+      numChannels: 1,
+      bitRate: 64000,
+    ),
     path: path,
   );
 

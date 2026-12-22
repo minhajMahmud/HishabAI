@@ -4,9 +4,10 @@ Deterministic: it never invents values. Anything not stated is reported in missi
 are only linked to records that exist in the shop's own catalog. Output is a draft for merchant review."""
 import re
 import unicodedata
+from datetime import date, timedelta
 
 from ai_services.shared.ollama import chat_json
-from ai_services.shared.text import best_match, normalize, to_number, tokens
+from ai_services.shared.text import match_candidates, merge_numbers, name_variants, normalize, to_number, tokens
 
 
 def _nfc_tuple(items: tuple[str, ...]) -> tuple[str, ...]:
@@ -39,6 +40,63 @@ PAID = _nfc_tuple(("দিসে", "দিছে", "দিয়েছে", "দ
 GAVE = _nfc_tuple(("দিলাম", "দিছি", "দিয়েছি", "দিয়েছি", "dilam", "dichi", "diyechi"))
 DUE = _nfc_tuple(("বাকি", "baki", "due", "credit"))
 TOTAL = _nfc_tuple(("মোট", "total", "sob", "সব"))
+# First-person future: a promise ("দেবো", "পাবো", "korbo"), not a completed transaction. Third person
+# ("দিবে" = the customer will pay later) is normal on credit sales and is not listed.
+FUTURE = _nfc_tuple(("দেবো", "দিবো", "দেব", "দিব", "পাবো", "পাব", "করবো", "করব", "কিনবো", "কিনব", "বেচবো",
+                     "নেবো", "নিবো", "আনবো", "debo", "dibo", "pabo", "korbo", "kinbo", "nibo", "anbo"))
+# Payment-method stems; Bangla "নগদ" is cash, Latin "nagad" is the mobile wallet.
+METHODS = {
+    "CASH": _nfc_tuple(("নগদ", "ক্যাশ", "cash", "nogod", "hate hate")),
+    "MOBILE_BANKING": _nfc_tuple(("বিকাশ", "রকেট", "bkash", "bikash", "rocket", "nagad", "upay")),
+    "BANK": _nfc_tuple(("ব্যাংক", "ব্যাঙ্ক", "bank", "চেক", "cheque")),
+}
+DAYS = {unicodedata.normalize("NFC", k): v for k, v in {
+    "আজ": 0, "আজকে": 0, "aj": 0, "ajke": 0, "today": 0, "গতকাল": -1, "gotokal": -1, "yesterday": -1}.items()}
+# Also mean "tomorrow" / "day after tomorrow"; read as past only when nothing suggests the future.
+DAYS_TWO_WAY = {unicodedata.normalize("NFC", k): v for k, v in {"কাল": -1, "kal": -1, "পরশু": -2, "porshu": -2}.items()}
+FUTURE_HINTS = _nfc_tuple(("আগামীকাল", "আগামী", "agamikal", "tomorrow", "দিবে", "দেবে", "দিবেন", "দেবেন", "dibe", "debe"))
+WEEKDAYS = {unicodedata.normalize("NFC", k): v for k, v in {
+    "সোমবার": 0, "মঙ্গলবার": 1, "বুধবার": 2, "বৃহস্পতিবার": 3, "শুক্রবার": 4, "শনিবার": 5, "রবিবার": 6, "রোববার": 6,
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}.items()}
+LAST = _nfc_tuple(("গত", "last", "goto"))
+AMBIGUITY_GAP = 0.1  # a runner-up this close to the best match means "ask", not "pick"
+
+
+def _resolve(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
+    """(match, []) when one record clearly fits; (None, candidates) when several could; (None, []) when none."""
+    found = match_candidates(words, candidates, threshold)
+    as_dict = [{"id": cid, "name": name, "score": score} for cid, name, score in found[:5]]
+    if found and found[0][2] >= threshold and (len(found) == 1 or found[1][2] < found[0][2] - AMBIGUITY_GAP):
+        return as_dict[0], []
+    return None, as_dict
+
+
+def _payment_method(joined: str, words: list[str]) -> tuple[str | None, bool]:
+    """(method, split): split=True when two different methods are named (engine records one per transaction)."""
+    hits = {m for m, stems in METHODS.items()
+            if any(w.startswith(stem) for w in words for stem in stems if " " not in stem)
+            or any(stem in joined for stem in stems if " " in stem)}
+    return (hits.pop() if len(hits) == 1 else None), len(hits) > 1
+
+
+def _occurred_on(words: list[str], today: date) -> tuple[date | None, bool]:
+    """(date, ambiguous). Only past dates; anything pointing at the future or naming two days is ambiguous."""
+    found, two_way = set(), False
+    for i, word in enumerate(words):
+        last = i > 0 and words[i - 1] in LAST
+        for variant in name_variants(word) | {word[:-1] if word.endswith("ে") else word}:
+            if variant in DAYS:
+                found.add(today + timedelta(days=DAYS[variant]))
+            elif variant in DAYS_TWO_WAY:
+                found.add(today + timedelta(days=DAYS_TWO_WAY[variant]))
+                two_way = two_way or not last
+            elif variant in WEEKDAYS:
+                back = (today.weekday() - WEEKDAYS[variant]) % 7
+                found.add(today - timedelta(days=back or (7 if last else 0)))
+    future = any(w in FUTURE_HINTS for w in words)
+    if len(found) > 1 or (found and future and two_way) or (not found and "আগামীকাল" in words):
+        return None, True
+    return (found.pop() if found else None), False
 
 
 def _money_mentions(words: list[str]) -> list[tuple[int, float]]:
@@ -113,12 +171,21 @@ def _finalize_amounts(result: dict) -> None:
 
 
 def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str, str]],
-          suppliers: list[tuple[str, str]] | None = None) -> dict:
-    words = tokens(normalize(text))
+          suppliers: list[tuple[str, str]] | None = None, today: date | None = None) -> dict:
+    words = merge_numbers(tokens(normalize(text)))
     result: dict = {"kind": None, "customer": None, "product": None, "quantity": None, "unit": None,
                     "unit_price_paisa": None, "total_paisa": None, "paid_paisa": None, "due_paisa": None,
-                    "missing_fields": [], "warnings": []}
+                    "payment_method": None, "occurred_on": None, "customer_candidates": [],
+                    "product_candidates": [], "missing_fields": [], "warnings": []}
     joined = " ".join(words)
+    future = any(w in FUTURE for w in words) or bool(re.search(r"(^|\s)(i|we) will(\s|$)", joined))
+    result["payment_method"], split = _payment_method(joined, words)
+    if split:
+        result["warnings"].append("split_payment")
+    occurred, ambiguous_date = _occurred_on(words, today or date.today())
+    result["occurred_on"] = occurred.isoformat() if occurred else None  # JSON-safe: stored in ai_processing_records
+    if ambiguous_date:
+        result["warnings"].append("ambiguous_date")
     kinds = [k for k, keys in KIND_WORDS.items() if any(re.search(rf"(^|\s){re.escape(w)}", joined) for w in keys)]
     if not kinds and any(w in GAVE for w in words):
         kinds = ["sale"]
@@ -164,15 +231,17 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     if result["total_paisa"] is None and result["unit_price_paisa"] is None and result["paid_paisa"] is not None and result["due_paisa"] is None:
         if not any(w in DUE for w in words):
             result["total_paisa"] = result["paid_paisa"]
+    # "বাকি দিলাম / বাকিতে কিনলাম" with no payment mentioned: nothing was paid, the whole amount is due.
+    if (result["kind"] in ("sale", "purchase") and result["paid_paisa"] is None and result["due_paisa"] is None
+            and any(w in DUE or w.startswith(DUE[0]) for w in words)):
+        result["paid_paisa"] = 0
     _finalize_amounts(result)
 
     parties = suppliers if result["kind"] in ("purchase", "supplier_payment") and suppliers else customers
-    customer = best_match(words, parties)
-    if customer is None and suppliers and result["kind"] is None:
-        customer = best_match(words, suppliers)
-    result["customer"] = ({"id": customer[0], "name": customer[1], "score": customer[2]} if customer else None)
-    product = best_match(words, products)
-    result["product"] = ({"id": product[0], "name": product[1], "score": product[2]} if product else None)
+    result["customer"], result["customer_candidates"] = _resolve(words, parties)
+    if result["customer"] is None and not result["customer_candidates"] and suppliers and result["kind"] is None:
+        result["customer"], result["customer_candidates"] = _resolve(words, suppliers)
+    result["product"], result["product_candidates"] = _resolve(words, products)
 
     result["missing_fields"] = _required_fields(result)
 
@@ -183,7 +252,9 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     )
     need_llm_party = ("customer" in result["missing_fields"] and bool(parties))
     need_llm_prod = ("product" in result["missing_fields"] and bool(products))
-    if need_llm_core or need_llm_party or need_llm_prod or result["warnings"]:
+    need_llm_party = need_llm_party and not result["customer_candidates"]
+    need_llm_prod = need_llm_prod and not result["product_candidates"]
+    if not future and (need_llm_core or need_llm_party or need_llm_prod or result["warnings"]):
         party_names = [name for _, name in (parties or [])[:40]]
         product_names = [name for _, name in products[:40]]
         prompt = f"Text: {text}\nKnown parties: {party_names}\nKnown products: {product_names}"
@@ -201,23 +272,30 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
                                      ("paid_taka", "paid_paisa"), ("due_taka", "due_paisa")):
                 if result[dst_key] is None and isinstance(llm.get(src_key), (int, float)) and llm[src_key] >= 0:
                     result[dst_key] = round(float(llm[src_key]) * 100)
-            if result["customer"] is None and isinstance(llm.get("party_name"), str) and llm["party_name"].strip():
-                p_tokens = tokens(normalize(llm["party_name"]))
+            # The LLM only proposes a name; the record is resolved here, with the same ambiguity rule.
+            if (result["customer"] is None and not result["customer_candidates"]
+                    and isinstance(llm.get("party_name"), str) and llm["party_name"].strip()):
                 target_parties = suppliers if result["kind"] in ("purchase", "supplier_payment") and suppliers else customers
-                matched_party = best_match(p_tokens, target_parties, threshold=0.75)
-                if matched_party:
-                    result["customer"] = {"id": matched_party[0], "name": matched_party[1], "score": matched_party[2]}
-            if result["product"] is None and isinstance(llm.get("product_name"), str) and llm["product_name"].strip():
-                prod_tokens = tokens(normalize(llm["product_name"]))
-                matched_prod = best_match(prod_tokens, products, threshold=0.75)
-                if matched_prod:
-                    result["product"] = {"id": matched_prod[0], "name": matched_prod[1], "score": matched_prod[2]}
+                result["customer"], result["customer_candidates"] = _resolve(
+                    tokens(normalize(llm["party_name"])), target_parties, threshold=0.75)
+            if (result["product"] is None and not result["product_candidates"]
+                    and isinstance(llm.get("product_name"), str) and llm["product_name"].strip()):
+                result["product"], result["product_candidates"] = _resolve(
+                    tokens(normalize(llm["product_name"])), products, threshold=0.75)
             if result["total_paisa"] is None and result["unit_price_paisa"] is None and result["paid_paisa"] is not None and result["due_paisa"] is None:
                 if not any(w in DUE for w in words):
                     result["total_paisa"] = result["paid_paisa"]
             _finalize_amounts(result)
             result["missing_fields"] = _required_fields(result)
 
+    if future:
+        result["kind"] = None  # a promise is not a transaction; the merchant must say what actually happened
+        result["warnings"].append("future_intent")
+        result["missing_fields"] = _required_fields(result)
+    if result["customer_candidates"]:
+        result["warnings"].append("ambiguous_customer")
+    if result["product_candidates"]:
+        result["warnings"].append("ambiguous_product")
     if any(w for w in words if len(w) > 2) and result["product"] is None and result["kind"] in ("sale", "purchase", "stock_adjust"):
         result["warnings"].append("product_not_matched")
     required_count = max(len(_required_fields({"kind": result["kind"]})), 1)

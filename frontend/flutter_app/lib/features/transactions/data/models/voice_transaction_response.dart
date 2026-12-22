@@ -13,6 +13,8 @@ class VoiceTransactionResponse {
     this.unitPricePaisa,
     this.paidPaisa,
     this.occurredAt,
+    this.paymentMethod,
+    this.customerCandidates = const [],
     this.missingFields = const [],
   });
 
@@ -27,5 +29,11 @@ class VoiceTransactionResponse {
   final int? unitPricePaisa;
   final int? paidPaisa;
   final DateTime? occurredAt;
+
+  /// CASH | BANK | MOBILE_BANKING, only when the merchant said it.
+  final String? paymentMethod;
+
+  /// Names of every customer the speech could mean; the merchant must pick one.
+  final List<String> customerCandidates;
   final List<String> missingFields;
 }

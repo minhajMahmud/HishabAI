@@ -137,6 +137,49 @@ void main() {
     expect(draft.paidPaisa, 0);
     expect(draft.confidence, 0.55);
     expect(draft.missingFields, ['product', 'unit_price']);
+    expect(draft.paymentMethod, isNull);
+    expect(draft.customerCandidates, isEmpty);
+    expect(draft.occurredAt, isNull);
+  });
+
+  test('spoken method, past day and candidates reach the review model', () {
+    final draft = voiceDraftFromJson({
+      'processing_id': 'p2',
+      'transcription': 'গতকাল রহিম বিকাশে ৫০০ টাকা দিয়েছে',
+      'transcription_confidence': 0.9,
+      'extraction_confidence': 0.5,
+      'extracted_data': {
+        'kind': 'customer_payment',
+        'customer': null,
+        'product': null,
+        'quantity': null,
+        'unit': null,
+        'unit_price_paisa': null,
+        'total_paisa': 50000,
+        'paid_paisa': 50000,
+        'due_paisa': 0,
+        'payment_method': 'MOBILE_BANKING',
+        'occurred_on': '2020-01-05',
+        'customer_candidates': [
+          {'id': 'c1', 'name': 'আব্দুর রহিম', 'matched': false},
+          {'id': 'c2', 'name': 'রহিম উদ্দিন', 'matched': false},
+        ],
+        'product_candidates': [],
+      },
+      'validation': {
+        'is_valid': false,
+        'requires_clarification': true,
+        'missing_fields': ['customer'],
+        'warnings': ['ambiguous_customer'],
+        'error_ids': ['ERR-VOICE-011'],
+      },
+    });
+    expect(draft.paymentMethod, 'MOBILE_BANKING');
+    expect(draft.customerCandidates, ['আব্দুর রহিম', 'রহিম উদ্দিন']);
+    expect(
+      (draft.occurredAt!.year, draft.occurredAt!.month, draft.occurredAt!.day),
+      (2020, 1, 5),
+    );
   });
 
   testWidgets(

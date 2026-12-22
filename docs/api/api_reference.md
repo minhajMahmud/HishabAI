@@ -203,7 +203,7 @@ AI output is always a draft or an estimate. No AI endpoint writes a transaction 
 
 | Method | Path | Auth | Request | Response | Main errors |
 |---|---|---|---|---|---|
-| POST | `/voice/transcriptions` | Shop | multipart `audio` (≤ 15 MB, any format ffmpeg can decode) | `VoiceDraftOut` | VOICE-001 (empty); 422 VOICE-002 (unclear speech, low confidence); 503 VOICE-003 (model unavailable or timed out) |
+| POST | `/voice/transcriptions` | Shop | multipart `audio` (≤ 15 MB, any format ffmpeg can decode) | `VoiceDraftOut` | VOICE-001 (empty); 422 VOICE-002 (unclear speech, low confidence), VOICE-012 (< 0.5 s), VOICE-013 (silent), VOICE-014 (> 120 s); 503 VOICE-003 (model unavailable or timed out) |
 | POST | `/voice/parse` | Shop | `{text}` | `VoiceDraftOut` | VOICE-001 |
 | POST | `/invoices` | Shop | multipart `image` (JPG/PNG/WEBP, checked by content, ≤ 10 MB) | 201 `InvoiceOut` (`verified: false`) | 415 OCR-002; 413 OCR-003; 422 OCR-004 (nothing readable); 503 OCR-005 |
 | GET | `/invoices/{id}` | Shop | — | `InvoiceOut` | |
@@ -215,12 +215,12 @@ AI output is always a draft or an estimate. No AI endpoint writes a transaction 
 `VoiceDraftOut` fields:
 - `status`: `requires_confirmation` or `requires_clarification`.
 - `processing_id`, `transcription`, `transcription_confidence`, `extraction_confidence`.
-- `extracted_data`: `{kind, customer {id, name, matched}, product {…}, quantity, unit, unit_price_paisa, total_paisa, paid_paisa, due_paisa}`.
+- `extracted_data`: `{kind, customer {id, name, matched}, product {…}, quantity, unit, unit_price_paisa, total_paisa, paid_paisa, due_paisa, payment_method, occurred_on, customer_candidates [MatchOut], product_candidates [MatchOut]}`. `payment_method` (`CASH`/`BANK`/`MOBILE_BANKING`) and `occurred_on` (Asia/Dhaka date) are set only when spoken.
 - `validation`: `{is_valid, requires_clarification, missing_fields, warnings, error_ids}`.
 
 How the voice draft is built:
-- Customer and product IDs are filled in only when the name matches a record in the caller's own shop.
-- `error_ids` can contain VOICE-005 (missing field), VOICE-006 (low confidence or a warning), VOICE-007 (product not matched), VOICE-008 (customer not matched) and VOICE-009 (paid amount more than the total).
+- Customer and product IDs are filled in only when the name matches a record in the caller's own shop and no other record matches nearly as well. Otherwise `customer`/`product` is null and the candidates are listed (`matched: false`) for the merchant to pick.
+- `error_ids` can contain VOICE-005 (missing field), VOICE-006 (low confidence or a warning), VOICE-007 (product not matched), VOICE-008 (customer not matched) VOICE-009 (paid amount more than the total), VOICE-010 (first-person future, e.g. "দেবো": a promise, not a transaction), VOICE-011 (several matching customers/products), VOICE-015 (unclear or future date) and VOICE-016 (more than one payment method).
 - To save the reviewed draft, the client calls `POST /transactions`.
 
 `InsightOut`: `{id, category sales|inventory|dues|cashFlow|alerts, title, description, period, recommendation, explanation, priority, generated_at, supporting_metric, is_estimate}`.

@@ -1083,6 +1083,10 @@ class AppStrings {
   );
   String get chooseRightCustomer =>
       _t('সঠিক কাস্টমার বেছে নিন', 'Choose the right customer');
+  String spokenDate(String day) => _t(
+    'লেনদেনের তারিখ: $day (আপনার কথা থেকে)',
+    'Transaction date: $day (from your words)',
+  );
   String sameNameCustomers(int n) => _t(
     'একই নামে $n জন কাস্টমার আছেন। আইডি ও মোবাইল নম্বর মিলিয়ে একজন বেছে নিন।',
     '$n customers share this name. Match the ID and mobile to pick one.',
@@ -1517,6 +1521,34 @@ const _errors = <String, (String, String)>{
   'ERR-VOICE-009': (
     'লেনদেনের তথ্য সঠিকভাবে পূরণ করুন।',
     'Enter valid transaction details.',
+  ),
+  'ERR-VOICE-010': (
+    'এটি ভবিষ্যতের কথা মনে হচ্ছে, সম্পন্ন লেনদেন নয়। যা হয়েছে তা বলুন।',
+    'This sounds like a future promise, not a completed transaction. Say what actually happened.',
+  ),
+  'ERR-VOICE-011': (
+    'একাধিক মিল পাওয়া গেছে। সঠিকটি বেছে নিন।',
+    'Several records match. Choose the right one.',
+  ),
+  'ERR-VOICE-012': (
+    'রেকর্ডিং খুব ছোট। আবার বলুন।',
+    'The recording is too short. Please say it again.',
+  ),
+  'ERR-VOICE-013': (
+    'কোনো কথা শোনা যায়নি। মাইকের কাছে আবার বলুন।',
+    'No speech was heard. Please speak closer to the microphone.',
+  ),
+  'ERR-VOICE-014': (
+    'রেকর্ডিং খুব লম্বা। একবারে একটি লেনদেন বলুন।',
+    'The recording is too long. Please say one transaction at a time.',
+  ),
+  'ERR-VOICE-015': (
+    'তারিখ পরিষ্কার নয়। লেনদেনের দিনটি নিশ্চিত করুন।',
+    'The date is unclear. Please confirm the day of the transaction.',
+  ),
+  'ERR-VOICE-016': (
+    'একাধিক পেমেন্ট মাধ্যম বলা হয়েছে। প্রতিটি আলাদা লেনদেন হিসেবে লিখুন।',
+    'More than one payment method was mentioned. Record each one separately.',
   ),
   'ERR-OCR-001': ('একটি চালানের ছবি বাছুন।', 'Please select an invoice image.'),
   'ERR-OCR-002': (

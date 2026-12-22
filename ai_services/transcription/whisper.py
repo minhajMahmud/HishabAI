@@ -86,40 +86,34 @@ def _devanagari_to_bengali(text: str) -> str:
     return "".join(out)
 
 
-def _transcribe_google_bn(samples) -> dict | None:
-    """Fast Bangladeshi Bangla STT via Google Speech API (<1s, high accuracy) when online."""
-    try:
-        import numpy as np
-        import speech_recognition as sr
-    except ImportError:
-        return None
-    if len(samples) == 0:
-        return None
-    peak = float(np.max(np.abs(samples)))
-    boosted = (samples / peak * 0.9) if peak > 1e-4 else samples
-    pcm = (np.clip(boosted, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-    audio = sr.AudioData(pcm, 16000, 2)
-    recognizer = sr.Recognizer()
-    try:
-        result = recognizer.recognize_google(audio, language="bn-BD", show_all=True)
-        if not isinstance(result, dict) or not result.get("alternative"):
-            return None
-        best = result["alternative"][0]
-        text = str(best.get("transcript") or "").strip()
-        if not text:
-            return None
-        conf = float(best.get("confidence") or 0.9)
-        return {"text": text, "confidence": round(conf, 3), "language": "bn",
-                "duration_s": round(len(samples) / 16000, 2), "model": "google-stt/bn-BD"}
-    except Exception:
-        return None
+class AudioRejected(Exception):
+    """The audio itself is unusable (too short, silent, too long); carries the user-facing error id."""
+
+    def __init__(self, error_id: str):
+        super().__init__(error_id)
+        self.error_id = error_id
+
+
+MIN_SECONDS, MAX_SECONDS = 0.5, 120  # one spoken transaction; longer clips are conversations, not commands
+SILENCE_PEAK = 0.01  # about -40 dBFS: nothing above this is room noise, not speech
+
+
+def check_audio(samples) -> None:
+    import numpy as np
+
+    seconds = len(samples) / 16000
+    if seconds < MIN_SECONDS:
+        raise AudioRejected("ERR-VOICE-012")
+    if seconds > MAX_SECONDS:
+        raise AudioRejected("ERR-VOICE-014")
+    if float(np.max(np.abs(samples))) < SILENCE_PEAK:
+        raise AudioRejected("ERR-VOICE-013")
 
 
 def transcribe(path: str, model_name: str = "small", device: str = "auto") -> dict:
+    # Local only: shop audio never leaves this server (no cloud STT).
     samples = decode_audio(path)
-    google = _transcribe_google_bn(samples)
-    if google is not None:
-        return google
+    check_audio(samples)  # reject before Whisper can hallucinate text from silence
     model = _load(model_name, device)
     try:
         segments, info = model.transcribe(

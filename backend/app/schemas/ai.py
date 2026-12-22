@@ -25,6 +25,11 @@ class VoiceExtraction(BaseModel):
     total_paisa: int | None
     paid_paisa: int | None
     due_paisa: int | None
+    payment_method: str | None = None  # CASH | BANK | MOBILE_BANKING, only when spoken
+    occurred_on: date | None = None  # only when a day was spoken (Asia/Dhaka)
+    # Several records fit the spoken name: the merchant must pick one (nothing is chosen for them).
+    customer_candidates: list[MatchOut] = []
+    product_candidates: list[MatchOut] = []
 
 
 class VoiceValidation(BaseModel):

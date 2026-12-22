@@ -59,7 +59,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   late String? _customerId = _findCustomerId(widget.response.customerName);
   late String? _supplierId = _findSupplierId(widget.response.customerName);
   late String? _productId = _findProductId(widget.response.productName);
-  String _paymentMethod = 'CASH';
+  late String _paymentMethod = widget.response.paymentMethod ?? 'CASH';
   bool _lowConfidenceReviewed = false;
   bool _reverifying = false;
   bool _savingDirect = false;
@@ -144,13 +144,18 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 isPaymentCmd ||
                 (due != null && due > 0)));
 
-    // Several active customers with exactly the spoken name: the shopkeeper must pick one.
+    // Several active customers fit what was said: the shopkeeper must pick one.
     final spoken = widget.response.customerName?.trim().toLowerCase() ?? '';
-    final sameName = isPurchase || spoken.isEmpty
+    final candidates = {
+      for (final n in widget.response.customerCandidates)
+        n.trim().toLowerCase(),
+    };
+    final sameName = isPurchase || (spoken.isEmpty && candidates.isEmpty)
         ? const <Customer>[]
-        : customers
-              .where((c) => c.name.trim().toLowerCase() == spoken)
-              .toList();
+        : customers.where((c) {
+            final n = c.name.trim().toLowerCase();
+            return n == spoken || candidates.contains(n);
+          }).toList();
     return Scaffold(
       appBar: AppBar(title: Text(s.voiceReview)),
       body: HxPage(
@@ -194,6 +199,16 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             ],
           ),
           Hx.gap,
+          if (widget.response.occurredAt case final day?) ...[
+            HxNotice(
+              tone: HxTone.info,
+              title: s.spokenDate(
+                '${day.day.toString().padLeft(2, '0')}/'
+                '${day.month.toString().padLeft(2, '0')}/${day.year}',
+              ),
+            ),
+            Hx.gap,
+          ],
           if (lowConfidence) ...[
             _warning(context, s.aiNotSure, s.aiNotSureBody),
             CheckboxListTile(
@@ -215,9 +230,15 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               '${s.clarifyMissing} $missing',
               s.error('ERR-VOICE-005'),
             ),
-          if (sameName.length > 1) ...[
+          if (sameName.length > 1 ||
+              (candidates.isNotEmpty && sameName.isNotEmpty)) ...[
             HxSection(s.chooseRightCustomer),
-            Text(s.sameNameCustomers(sameName.length), style: Hx.body),
+            Text(
+              candidates.isEmpty
+                  ? s.sameNameCustomers(sameName.length)
+                  : s.error('ERR-VOICE-011'),
+              style: Hx.body,
+            ),
             const SizedBox(height: 8),
             HxCard(
               children: [
