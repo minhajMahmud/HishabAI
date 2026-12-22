@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     max_invoice_pages: int = 10
 
     # Local AI models (ADR-009). Whisper weights download on first use.
-    whisper_model: str = "small"
+    # Bangla fine-tune of Whisper medium (Apache-2.0, ~775 MB); stock "small" cannot read Bangla speech.
+    whisper_model: str = "SayedShaun/bengali-whisper-medium-ct2"
     whisper_device: str = "auto"
     tesseract_cmd: str = "tesseract"
     ollama_base_url: str = "http://localhost:11434"

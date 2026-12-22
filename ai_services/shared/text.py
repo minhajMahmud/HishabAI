@@ -167,6 +167,55 @@ def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: f
     return best
 
 
+# Cross-script matching: products and customers are often saved in Banglish ("Soyabin Oil", "Fatama") while
+# speech arrives in Bangla script. Both sides reduce to a consonant skeleton ("সায়াবিন" and "soyabin" -> "sybn").
+_BN_SKELETON = {**dict.fromkeys("কখ", "k"), **dict.fromkeys("গঘ", "g"), **dict.fromkeys("চছ", "c"),
+                **dict.fromkeys("জঝয", "j"), **dict.fromkeys("টঠতথৎ", "t"), **dict.fromkeys("ডঢদধ", "d"),
+                **dict.fromkeys("ঙঞণনং", "n"), "প": "p", "ফ": "f", **dict.fromkeys("বভ", "b"), "ম": "m",
+                "র": "r", "ল": "l", **dict.fromkeys("শষস", "s"), "হ": "h"}
+_NUKTA = {"য": "y", "ড": "r", "ঢ": "r"}  # য়, ড়, ঢ় are a base letter plus nukta after NFC
+_LATIN_DIGRAPHS = (("ch", "c"), ("sh", "s"), ("kh", "k"), ("gh", "g"), ("th", "t"), ("dh", "d"), ("ph", "f"),
+                   ("bh", "b"), ("jh", "j"), ("ck", "k"), ("q", "k"), ("c", "k"), ("v", "b"), ("w", ""), ("z", "j"),
+                   ("x", "ks"))
+# Common goods spoken in Bangla but saved in English.
+_BN_TO_EN = {"তেল": "oil", "চাল": "rice", "চিনি": "sugar", "লবণ": "salt", "লবন": "salt", "আটা": "flour",
+             "ময়দা": "flour", "আলু": "potato", "পেঁয়াজ": "onion", "রসুন": "garlic", "ডিম": "egg", "দুধ": "milk",
+             "সাবান": "soap", "বিস্কুট": "biscuit", "খাবার": "food"}
+_BN_TO_EN = {unicodedata.normalize("NFC", k): v for k, v in _BN_TO_EN.items()}
+
+
+def _is_bangla(text: str) -> bool:
+    return any("\u0980" <= ch <= "\u09ff" for ch in text)
+
+
+def skeleton(word: str) -> str:
+    """Consonant outline of one word in either script; vowels and vowel signs are dropped."""
+    word = _BN_TO_EN.get(word, word)
+    if _is_bangla(word):
+        out = []
+        for i, ch in enumerate(word):
+            after = word[i + 1] if i + 1 < len(word) else ""
+            if ch == "য" and i and word[i - 1] == "\u09cd":
+                continue  # য-ফলা (ক্যাট) is a vowel sound, not a consonant
+            out.append(_NUKTA[ch] if after == "\u09bc" and ch in _NUKTA else _BN_SKELETON.get(ch, ""))
+        return "".join(out)
+    word = word.lower()
+    for latin, key in _LATIN_DIGRAPHS:
+        word = word.replace(latin, key)
+    return re.sub(r"[^bcdfghjklmnprsty]", "", word)
+
+
+def _cross_script_score(window: str, target: list[str]) -> float:
+    """Skeleton similarity, only between Bangla speech and a Latin name (same-script names already compare
+    directly; skeletons there would merge রহিম and রহমান). Scaled by 0.9 so a near-miss stays below auto-pick."""
+    if _is_bangla(window) == _is_bangla(" ".join(target)):
+        return 0.0
+    spoken, saved = " ".join(map(skeleton, window.split())), " ".join(map(skeleton, target))
+    if len(spoken.replace(" ", "")) < 3:
+        return 0.0
+    return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio()
+
+
 def match_candidates(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
     """Every (id, name, score) the words could refer to, best first. A full-name match scores its similarity;
     a spoken word equal to one word of a longer name ('রহিম' -> 'আব্দুর রহিম') scores 0.7, below every auto-pick
@@ -183,6 +232,7 @@ def match_candidates(words: list[str], candidates: list[tuple[str, str]], thresh
             for first in expanded[i]:
                 window = " ".join([first, *words[i + 1 : i + size]])
                 score = max(score, difflib.SequenceMatcher(None, window, " ".join(target)).ratio())
+                score = max(score, _cross_script_score(window, target))
         if score >= threshold:
             found.append((cid, name, round(score, 3)))
         elif size > 1 and spoken & set(target):
