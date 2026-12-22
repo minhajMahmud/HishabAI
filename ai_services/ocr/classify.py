@@ -26,6 +26,10 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
 ]
 # Paper that can be confirmed as a purchase through the invoice flow.
 POSTABLE_AS_PURCHASE = {"PURCHASE_INVOICE"}
+# The shop's own memo to a customer, confirmed as a sale.
+POSTABLE_AS_SALE = {"SALES_INVOICE"}
+_BUYER = re.compile(r"(?:ক্রেতার?\s*(?:নাম)?|customer(?:\s*name)?|buyer|sold\s*to|bill\s*to|জনাব)\s*[:.-]\s*(.+)",
+                    re.IGNORECASE)
 ALL_TYPES = [name for name, _ in RULES if name != "INVOICE"] + ["PURCHASE_INVOICE", "SALES_INVOICE", "UNKNOWN"]
 _COMPILED = [(name, [re.compile(unicodedata.normalize("NFC", p), re.IGNORECASE) for p in patterns])
              for name, patterns in RULES]
@@ -43,6 +47,10 @@ def classify(lines: list[str], shop_name: str = "") -> dict:
     # Money-wallet words also appear on ordinary invoices ("Pay by bKash"): only a TrxID makes it a wallet slip.
     if "MOBILE_FINANCIAL_STATEMENT" in hits and not re.search(r"trx\s*id|transaction\s*id|ট্রানজেকশন", text, re.I):
         hits.pop("MOBILE_FINANCIAL_STATEMENT")
+    # A memo with its own number that was paid by wallet ("Invoice No 12 ... bKash TrxID ...") is still a memo.
+    if "MOBILE_FINANCIAL_STATEMENT" in hits and re.search(
+            r"(?:invoice|memo|bill|চালান|মেমো|বিল)\s*(?:no|নং|number|#)", text, re.I):
+        hits.pop("MOBILE_FINANCIAL_STATEMENT")
     # An invoice word next to a more specific kind ("Quotation / Bill No") is the specific kind.
     specific = [name for name in hits if name != "INVOICE"]
     if not hits:
@@ -54,9 +62,19 @@ def classify(lines: list[str], shop_name: str = "") -> dict:
         kind = specific[0]
     else:
         # The shop's own name in the header means it issued this paper: its sales invoice, not a purchase.
+        # Its name on the buyer line means it bought. A buyer who is neither is two-way: the merchant decides.
+        name = unicodedata.normalize("NFC", shop_name.strip()).casefold()
         header = unicodedata.normalize("NFC", " ".join(lines[:4])).casefold()
-        own = shop_name.strip() and unicodedata.normalize("NFC", shop_name.strip()).casefold() in header
-        kind = "SALES_INVOICE" if own else "PURCHASE_INVOICE"
+        buyer = next((m.group(1) for line in lines if (m := _BUYER.search(unicodedata.normalize("NFC", line)))), None)
+        if name and buyer is not None and name in buyer.casefold():
+            kind = "PURCHASE_INVOICE"
+        elif name and name in header:
+            kind = "SALES_INVOICE"
+        elif buyer is not None:
+            return {"type": "UNKNOWN", "confidence": 0.0, "candidates": ["PURCHASE_INVOICE", "SALES_INVOICE"],
+                    "evidence": hits.get("INVOICE", [])}
+        else:
+            kind = "PURCHASE_INVOICE"
     evidence = hits.get(kind if kind in hits else "INVOICE", [])
     return {"type": kind, "confidence": round(min(1.0, 0.6 + 0.2 * len(evidence)), 2), "candidates": [kind],
             "evidence": evidence}

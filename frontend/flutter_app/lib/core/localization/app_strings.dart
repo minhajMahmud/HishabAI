@@ -156,6 +156,18 @@ class AppStrings {
   String get sale => _t('বিক্রি', 'Sale');
   String get purchase => _t('কেনা', 'Purchase');
   String get expense => _t('খরচ', 'Expense');
+  String get saleReturn => _t('বিক্রি ফেরত', 'Sale return');
+  String get purchaseReturn => _t('কেনা ফেরত', 'Purchase return');
+  String get returnItems => _t('মাল ফেরত', 'Return items');
+  String get returnReason => _t('ফেরতের কারণ', 'Reason for return');
+  String get refundNow => _t('এখন টাকা ফেরত', 'Refund now');
+  String get returnValue => _t('ফেরতের মূল্য', 'Return value');
+  String get returnRestOffDue =>
+      _t('বাকি অংশ হিসাবের বাকি থেকে কমবে', 'The rest comes off the account due');
+  String get walkInRefundFull =>
+      _t('সাধারণ বিক্রিতে পুরো টাকা ফেরত দিতে হবে', 'A walk-in return must be refunded in full');
+  String returnLeft(String qty) => _t('সর্বোচ্চ $qty', 'Up to $qty');
+  String get returnOf => _t('যে লেনদেনের ফেরত', 'Return of');
   String get customerDue => _t('বাকি', 'Customer due');
   String get inventory => _t('স্টক', 'Inventory');
   String get suppliers => _t('সাপ্লায়ার', 'Suppliers');
@@ -401,6 +413,22 @@ class AppStrings {
     _ => _t('অজানা', 'Unknown'),
   };
   String get showOnPage => _t('কাগজে কোথায় দেখুন', 'Show on the page');
+  String get itemsTotal => _t('পণ্যের মোট', 'Items total');
+  String get discount => _t('ছাড়', 'Discount');
+  String get vatTax => _t('ভ্যাট / ট্যাক্স', 'VAT / tax');
+  String get otherCharges => _t(
+    'অন্যান্য চার্জ (ডেলিভারি, লেবার)',
+    'Other charges (delivery, labour)',
+  );
+  String get memoGrandTotal => _t('চালানের সর্বমোট', 'Memo grand total');
+  String memoTotalDiffers(String memo) => _t(
+    'আপনার হিসাবের মোট চালানের সর্বমোট ($memo) থেকে আলাদা। ছাড়/ভ্যাট/চার্জ মিলিয়ে নিন।',
+    'Your total differs from the memo grand total ($memo). Check discount/VAT/charges.',
+  );
+  String get checkThisValue => _t(
+    'অস্পষ্ট পড়া — কাগজে মিলিয়ে নিন',
+    'Unclear read — check on the page',
+  );
   String readFromLine(String text) =>
       _t('যেখান থেকে পড়া: "$text"', 'Read from: "$text"');
   String get explainByVoice => _t('মুখে বলে বুঝিয়ে দিন', 'Explain by voice');
@@ -862,6 +890,7 @@ class AppStrings {
   String get reopenCamera => _t('আবার ছবি তুলুন', 'Retake photo');
   String get enterInvoiceDateHint => _t('YYYY-MM-DD', 'YYYY-MM-DD');
   String get totalDueForInvoice => _t('সাপ্লায়ারের বাকি', 'Supplier due');
+  String get customerDueForMemo => _t('কাস্টমারের বাকি', 'Customer due');
   String get selectExistingEntity =>
       _t('বিদ্যমান তালিকা থেকে মিলিয়ে নিন', 'Match an existing record');
   String get reviewBeforeSave => _t(
@@ -1204,6 +1233,42 @@ class AppStrings {
       'ছবির লেখা ফিকে। ভুল পড়া হতে পারে।',
       'The text in the photo is faint; values may be misread.',
     ),
+    'grand_total_mismatch' => _t(
+      'উপমোট − ছাড় + ভ্যাট + চার্জ চালানের সর্বমোটের সমান নয়।',
+      'Subtotal − discount + VAT + charges does not equal the grand total.',
+    ),
+    'rate_not_amount' => _t(
+      'ছাড়/ভ্যাট শতাংশে লেখা, টাকার অঙ্ক নেই। নিজে হিসাব করে বসান।',
+      'Discount/VAT is a percentage with no amount. Work it out yourself.',
+    ),
+    'previous_balance_on_memo' => _t(
+      'চালানে আগের বাকি লেখা আছে। এটি এই কেনার অংশ নয়।',
+      'The memo shows an earlier balance. It is not part of this purchase.',
+    ),
+    'due_includes_previous_balance' => _t(
+      'লেখা বাকির মধ্যে আগের বাকিও ধরা আছে।',
+      'The printed due includes the earlier balance.',
+    ),
+    'mixed_payment_methods' => _t(
+      'একাধিক পেমেন্ট মাধ্যম লেখা। প্রতিটি আলাদা করে লিখুন।',
+      'Several payment methods are printed. Record each one separately.',
+    ),
+    'foreign_currency' => _t(
+      'অন্য দেশের মুদ্রা লেখা। টাকায় রূপান্তর না করে হিসাবে তুলবেন না।',
+      'A foreign currency is printed. Convert to taka before recording.',
+    ),
+    'multiple_documents' => _t(
+      'ছবিতে একাধিক চালান মনে হচ্ছে। প্রতিটির আলাদা ছবি দিন।',
+      'This image seems to hold several memos. Upload each one separately.',
+    ),
+    'duplicate_payment_reference' => _t(
+      'এই লেনদেন নম্বর (TrxID/রেফারেন্স) আগের এক চালানে আছে।',
+      'This payment reference (TrxID) appears on an earlier memo.',
+    ),
+    'low_confidence_field' => _t(
+      'কিছু ঘর অস্পষ্ট পড়া হয়েছে (⚠ চিহ্ন)। কাগজে মিলিয়ে নিন।',
+      'Some fields were read unclearly (⚠ mark). Check them on the page.',
+    ),
     'payment_promised_not_paid' => _t(
       'আপনি টাকা দেওয়ার কথা বলেছেন, দেননি — জমা হিসেবে ধরা হয়নি।',
       'You said you will pay later; it was not counted as paid.',
@@ -1344,6 +1409,26 @@ class AppStrings {
   String get addItem => _t('+ আইটেম যোগ করুন', '+ Add item');
   String get confirmToStock =>
       _t('নিশ্চিত করে স্টকে যোগ করুন', 'Confirm and add to stock');
+  // Customer memo (sale) mode of the scan review.
+  String get confirmSale =>
+      _t('বিক্রি নিশ্চিত করুন (স্টক থেকে বাদ)', 'Confirm sale (take from stock)');
+  String get confirmSaleNote => _t(
+    'নিশ্চিত করলে স্টক কমবে ও কাস্টমারের বাকি খাতায় যোগ হবে',
+    'Confirming takes the items from stock and adds any due to the customer\'s khata',
+  );
+  String get chooseCustomer =>
+      _t('কাস্টমার বাছুন, অথবা পুরো টাকা পেলে সাধারণ বিক্রি', 'Choose a customer, or walk-in if fully paid');
+  String get unitPrice => _t('দর (মেমোর দাম)', 'Price (as on the memo)');
+  String addCustomerNamed(String name) =>
+      _t('+ "$name" কাস্টমার যোগ করুন', '+ Add customer "$name"');
+  String notEnoughStock(String qty) =>
+      _t('স্টকে মাত্র $qty আছে, বিক্রি হবে না', 'Only $qty in stock: the sale will be refused');
+  String memoOldBalance(String memo, String khata) => _t(
+    'মেমোতে আগের বাকি $memo, খাতায় বাকি $khata। আগের বাকি আবার যোগ হবে না।',
+    'Memo shows an old balance of $memo; the khata says $khata. The old balance is not added again.',
+  );
+  String get customerFromPhone =>
+      _t('মোবাইল নম্বর মিলেছে, নাম মিলিয়ে দেখুন', 'Matched by mobile number: check the name');
   String get confirmUpdatesNote => _t(
     'নিশ্চিত করলে স্টক ও সাপ্লায়ারের পাওনা আপডেট হবে',
     'Confirming updates stock and the supplier balance',

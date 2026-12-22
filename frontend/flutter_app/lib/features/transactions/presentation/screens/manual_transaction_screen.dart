@@ -66,6 +66,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
         : moneyInput(widget.initialPaidPaisa!),
   );
   final _expenseAmount = TextEditingController();
+  final _discount = TextEditingController(); // empty = no discount
   final _category = TextEditingController();
   final _note = TextEditingController();
   late TransactionKind _kind =
@@ -83,6 +84,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     _quantity.dispose();
     _unitPrice.dispose();
     _paid.dispose();
+    _discount.dispose();
     _expenseAmount.dispose();
     _category.dispose();
     _note.dispose();
@@ -113,11 +115,12 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     final Product? selectedProduct = selectedProducts.isEmpty
         ? null
         : selectedProducts.first;
+    final itemsTotal = ((parseQuantity(_quantity.text) ?? 0) *
+            (parseMoneyPaisa(_unitPrice.text) ?? 0))
+        .round();
     final total = _kind == TransactionKind.expense
         ? parseMoneyPaisa(_expenseAmount.text) ?? 0
-        : ((parseQuantity(_quantity.text) ?? 0) *
-                  (parseMoneyPaisa(_unitPrice.text) ?? 0))
-              .round();
+        : itemsTotal - (parseMoneyPaisa(_discount.text) ?? 0);
 
     final price = _kind == TransactionKind.purchase
         ? s.purchasePrice
@@ -301,6 +304,19 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                     ),
                   ),
                 ],
+                if (_kind != TransactionKind.expense) ...[
+                  const SizedBox(height: 14),
+                  HxLabeled(
+                    s.discount,
+                    child: _money(_discount, (value) {
+                      if (value.trim().isEmpty) return null;
+                      final discount = parseMoneyPaisa(value);
+                      return discount == null || discount >= itemsTotal
+                          ? s.discount
+                          : null;
+                    }),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 HxPair(
                   HxLabeled(
@@ -416,6 +432,9 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
               ),
             ],
       paidPaisa: parseMoneyPaisa(_paid.text) ?? 0,
+      discountPaisa: _kind == TransactionKind.expense
+          ? 0
+          : parseMoneyPaisa(_discount.text) ?? 0,
       paymentMethod: _paymentMethod,
       clientId: _clientId,
       customerId: _kind == TransactionKind.sale ? _partyId : null,

@@ -8,6 +8,7 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../providers/merchant_operations_controller.dart';
+import 'return_screen.dart';
 
 /// SCR-TRANS-04 — FR-TRANS-04..05. Cancellation is audited and reverses local stock and ledger entries.
 class TransactionDetailsScreen extends StatefulWidget {
@@ -47,6 +48,8 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
       TransactionKind.sale => s.sale,
       TransactionKind.purchase => s.purchase,
       TransactionKind.expense => s.expense,
+      TransactionKind.saleReturn => s.saleReturn,
+      TransactionKind.purchaseReturn => s.purchaseReturn,
     };
     final (badge, badgeBg, badgeFg) = t.duePaisa <= 0
         ? (s.fullyPaid, Hx.successTint, AppColors.success)
@@ -113,7 +116,7 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
                 HxRow(
                   leading: HxAvatar(t.partyName!),
                   title: t.partyName!,
-                  subtitle: t.kind == TransactionKind.purchase
+                  subtitle: t.kind.base == TransactionKind.purchase
                       ? s.supplier
                       : s.customerAccountTxn,
                 ),
@@ -208,6 +211,43 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
             label: s.backToHistory,
             onPressed: () => Navigator.maybePop(context),
           ),
+          if (t.returnsId != null) ...[
+            Hx.gap,
+            HxKeyValue(
+              s.returnOf,
+              s.transactionNo(
+                t.returnsId!.length > 8
+                    ? t.returnsId!.substring(0, 8)
+                    : t.returnsId!,
+              ),
+            ),
+          ],
+          if (!t.isCancelled &&
+              widget.ownerActions &&
+              (t.kind == TransactionKind.sale ||
+                  t.kind == TransactionKind.purchase) &&
+              widget.operations
+                  .returnable(t)
+                  .values
+                  .any((q) => q > 1e-9)) ...[
+            Hx.gap,
+            HxButton(
+              kind: HxButtonKind.tinted,
+              label: s.returnItems,
+              onPressed: () async {
+                final done = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ReturnScreen(
+                      original: t,
+                      operations: widget.operations,
+                    ),
+                  ),
+                );
+                if (done == true && context.mounted) Navigator.pop(context);
+              },
+            ),
+          ],
           if (!t.isCancelled && widget.ownerActions) ...[
             HxSection(s.confirmCancelTransaction),
             HxField(

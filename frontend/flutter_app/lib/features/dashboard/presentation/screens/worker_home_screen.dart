@@ -412,6 +412,16 @@ class _RecentRow extends StatelessWidget {
         Icons.shopping_cart_outlined,
         AppColors.success,
       ),
+      TransactionKind.saleReturn => (
+        s.saleReturn,
+        Icons.assignment_return_outlined,
+        AppColors.due,
+      ),
+      TransactionKind.purchaseReturn => (
+        s.purchaseReturn,
+        Icons.assignment_return_outlined,
+        AppColors.primary,
+      ),
     };
     final local = t.occurredAt.toLocal();
     final time =

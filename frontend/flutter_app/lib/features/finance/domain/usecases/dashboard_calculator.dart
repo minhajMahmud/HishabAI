@@ -81,6 +81,15 @@ abstract final class DashboardCalculator {
               record.occurredAt.isBefore(end)) {
             todayExpenses += record.totalPaisa;
           }
+        // A sale refund is cash out and lowers today's sales; a supplier refund is cash in.
+        case TransactionKind.saleReturn:
+          if (record.paymentMethod == 'CASH') cashBalance -= record.paidPaisa;
+          if (!record.occurredAt.isBefore(start) &&
+              record.occurredAt.isBefore(end)) {
+            todaySales -= record.totalPaisa;
+          }
+        case TransactionKind.purchaseReturn:
+          if (record.paymentMethod == 'CASH') cashBalance += record.paidPaisa;
       }
     }
 

@@ -55,8 +55,9 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     text: _dateText(widget.extraction.invoiceDate),
   );
   late final List<_InvoiceLineFields> _lines = [
-    for (final line in widget.extraction.lines)
+    for (final (i, line) in widget.extraction.lines.indexed)
       _InvoiceLineFields(
+        ocrIndex: i,
         ocrName: line.productName,
         quantity: line.quantity.toString(),
         purchasePrice: (line.purchasePricePaisa / 100).toStringAsFixed(2),
@@ -65,7 +66,24 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
       ),
   ];
   late String? _supplierId = _findSupplierId(widget.extraction.supplierName);
-  String _paymentMethod = 'CASH';
+  // Sale mode (the shop's own memo to a customer): null = not chosen yet, '' = walk-in.
+  late String? _customerId = _findCustomerId(
+    widget.extraction.customerName,
+    widget.extraction.customerPhone,
+  );
+  late final bool _customerByPhone =
+      _customerId != null &&
+      _customerId!.isNotEmpty &&
+      _phoneOf(widget.extraction.customerPhone).isNotEmpty &&
+      _findCustomerId('', widget.extraction.customerPhone) == _customerId &&
+      _findCustomerId(widget.extraction.customerName, '') != _customerId;
+  static const _walkIn = '';
+  bool get _isSale => _documentType == 'SALES_INVOICE';
+  late String _paymentMethod = switch (widget.extraction.paymentMethod) {
+    'BANK' || 'MOBILE_BANKING' => widget.extraction.paymentMethod!,
+    'CARD' => 'OTHER',
+    _ => 'CASH',
+  };
   late String _documentType = widget.extraction.documentType;
   // Prefilled only from a printed amount: an unknown paid amount stays empty, never 0.
   late final TextEditingController _paid = TextEditingController(
@@ -74,6 +92,17 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         : (widget.extraction.paidPaisa! / 100).toStringAsFixed(2),
   );
   late InvoiceExtraction _extraction = widget.extraction;
+  late final _discount = _moneyField(widget.extraction.discountPaisa);
+  late final _tax = _moneyField(widget.extraction.taxPaisa);
+  late final _charges = _moneyField(widget.extraction.chargesPaisa);
+
+  static TextEditingController _moneyField(int? paisa) => TextEditingController(
+    text: paisa == null ? '' : (paisa / 100).toStringAsFixed(2),
+  );
+
+  /// Empty means none printed; anything else must be a valid amount.
+  int? _adjustment(TextEditingController c) =>
+      c.text.trim().isEmpty ? 0 : parseMoneyPaisa(c.text);
   Map<String, dynamic>? _shownRegion;
   final _voiceText = TextEditingController();
   late final VoiceRecorder _mic = widget.recorder ?? RecordVoiceRecorder();
@@ -89,6 +118,9 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     _invoiceDate.dispose();
     _paid.dispose();
     _voiceText.dispose();
+    _discount.dispose();
+    _tax.dispose();
+    _charges.dispose();
     if (_recording) _mic.cancel();
     for (final line in _lines) {
       line.dispose();
@@ -108,7 +140,10 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     final total = _totalPaisa();
     final paid = parseMoneyPaisa(_paid.text);
     final due = total == null || paid == null ? null : total - paid;
-    final errorId = _validate(products, suppliers, total, paid);
+    final customers = widget.operations.customers
+        .where((item) => item.isActive)
+        .toList();
+    final errorId = _validate(products, suppliers, customers, total, paid);
 
     return Scaffold(
       appBar: AppBar(title: Text(s.invoiceReview)),
@@ -170,6 +205,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               style: Hx.subtitle,
             ),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _documentType,
             decoration: InputDecoration(labelText: s.documentTypeLabel),
             items: [
@@ -178,10 +214,14 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 widget.extraction.documentType,
                 ...widget.extraction.documentTypeCandidates,
                 'PURCHASE_INVOICE',
+                'SALES_INVOICE',
               })
                 DropdownMenuItem(
                   value: code,
-                  child: Text(s.documentTypeName(code)),
+                  child: Text(
+                    s.documentTypeName(code),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: (value) =>
@@ -205,43 +245,48 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          DropdownButtonFormField<String>(
-            key: ValueKey(_supplierId),
-            initialValue: _supplierId,
-            decoration: InputDecoration(
-              labelText: s.supplier,
-              suffixIcon: _sourceButton(s, 'supplier_name'),
-              helperText:
-                  _supplierId == null &&
-                      widget.extraction.supplierName.isNotEmpty
-                  ? 'OCR: ${widget.extraction.supplierName}'
-                  : null,
+          if (_isSale)
+            ..._customerSection(s, customers)
+          else ...[
+            DropdownButtonFormField<String>(
+              key: ValueKey(_supplierId),
+              initialValue: _supplierId,
+              decoration: InputDecoration(
+                labelText: s.supplier,
+                suffixIcon: _sourceButton(s, 'supplier_name'),
+                helperText:
+                    _supplierId == null &&
+                        widget.extraction.supplierName.isNotEmpty
+                    ? 'OCR: ${widget.extraction.supplierName}'
+                    : null,
+              ),
+              items: [
+                for (final supplier in suppliers)
+                  DropdownMenuItem(
+                    value: supplier.id,
+                    child: Text(supplier.name),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _supplierId = value),
             ),
-            items: [
-              for (final supplier in suppliers)
-                DropdownMenuItem(
-                  value: supplier.id,
-                  child: Text(supplier.name),
-                ),
-            ],
-            onChanged: (value) => setState(() => _supplierId = value),
-          ),
-          if (_supplierId == null) ...[
-            _warning(context, s.chooseSupplier, 'ERR-OCR-011'),
-            if (widget.extraction.supplierName.trim().isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      _quickAddSupplier(widget.extraction.supplierName.trim()),
-                  icon: const Icon(Icons.person_add_outlined, size: 18),
-                  label: Text(
-                    s.isBn
-                        ? '+ "${widget.extraction.supplierName.trim()}" সরবরাহকারী যোগ করুন'
-                        : '+ Add "${widget.extraction.supplierName.trim()}"',
+            if (_supplierId == null) ...[
+              _warning(context, s.chooseSupplier, 'ERR-OCR-011'),
+              if (widget.extraction.supplierName.trim().isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _quickAddSupplier(
+                      widget.extraction.supplierName.trim(),
+                    ),
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: Text(
+                      s.isBn
+                          ? '+ "${widget.extraction.supplierName.trim()}" সরবরাহকারী যোগ করুন'
+                          : '+ Add "${widget.extraction.supplierName.trim()}"',
+                    ),
                   ),
                 ),
-              ),
+            ],
           ],
           HxSection(s.invoiceLines),
           for (var i = 0; i < _lines.length; i++)
@@ -265,6 +310,22 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               label: Text(s.addItem),
             ),
           ),
+          for (final (controller, label, field) in [
+            (_discount, s.discount, 'discount_paisa'),
+            (_tax, s.vatTax, 'tax_paisa'),
+            (_charges, s.otherCharges, 'charges_paisa'),
+          ])
+            TextFormField(
+              controller: controller,
+              decoration: InputDecoration(
+                labelText: label,
+                suffixIcon: _sourceButton(s, field),
+              ),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
           TextFormField(
             controller: _paid,
             decoration: InputDecoration(
@@ -277,10 +338,17 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           if (total != null)
             HxCard(
               children: [
+                if (total != _itemsPaisa())
+                  HxKeyValue(s.itemsTotal, formatMoney(_itemsPaisa() ?? 0)),
                 HxKeyValue(s.total, formatMoney(total)),
+                if (widget.extraction.totalPaisa != null)
+                  HxKeyValue(
+                    s.memoGrandTotal,
+                    formatMoney(widget.extraction.totalPaisa!),
+                  ),
                 if (due != null && due >= 0)
                   HxKeyValue(
-                    s.totalDueForInvoice,
+                    _isSale ? s.customerDueForMemo : s.totalDueForInvoice,
                     formatMoney(due),
                     valueColor: due > 0 ? AppColors.due : AppColors.success,
                   ),
@@ -304,11 +372,40 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           ),
           if (!widget.dataSource.isDemonstration && _extraction.id != null)
             ..._explainSection(s),
+          if (total != null &&
+              widget.extraction.totalPaisa != null &&
+              total != widget.extraction.totalPaisa)
+            HxNotice(
+              tone: HxTone.warning,
+              title: s.memoTotalDiffers(
+                formatMoney(widget.extraction.totalPaisa!),
+              ),
+            ),
+          if (_isSale &&
+              widget.extraction.previousDuePaisa != null &&
+              _customerId != null &&
+              _customerId!.isNotEmpty)
+            HxNotice(
+              tone: HxTone.info,
+              title: s.memoOldBalance(
+                formatMoney(widget.extraction.previousDuePaisa!),
+                formatMoney(
+                  customers
+                          .where((c) => c.id == _customerId)
+                          .firstOrNull
+                          ?.duePaisa ??
+                      0,
+                ),
+              ),
+            ),
           if (errorId != null) _warning(context, s.error(errorId), errorId),
-          Text(s.confirmUpdatesNote, style: Hx.subtitle),
+          Text(
+            _isSale ? s.confirmSaleNote : s.confirmUpdatesNote,
+            style: Hx.subtitle,
+          ),
           HxButton(
             kind: HxButtonKind.filled,
-            label: s.confirmToStock,
+            label: _isSale ? s.confirmSale : s.confirmToStock,
             onPressed: errorId == null ? _confirm : null,
           ),
           HxButton(
@@ -328,6 +425,8 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     int index,
     _InvoiceLineFields line,
   ) => HxCard(
+    // Keyed so a removed row does not leave its dropdown state on the next one.
+    key: ObjectKey(line),
     divided: false,
     padding: const EdgeInsets.all(14),
     children: [
@@ -356,7 +455,20 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 ),
               ),
               const Spacer(),
-              ?_sourceButton(s, 'lines', line: index),
+              if (line.ocrIndex != null)
+                ?_sourceButton(s, 'lines', line: line.ocrIndex),
+              IconButton(
+                tooltip: s.remove,
+                icon: const Icon(Icons.delete_outline, size: 20),
+                color: AppColors.due,
+                onPressed: () {
+                  setState(() => _lines.remove(line));
+                  // Dispose after the frame: the removed fields still hold these controllers until then.
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => line.dispose(),
+                  );
+                },
+              ),
             ],
           ),
           DropdownButtonFormField<String>(
@@ -396,18 +508,25 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           ),
           TextFormField(
             controller: line.purchasePrice,
-            decoration: InputDecoration(labelText: s.purchasePrice),
+            decoration: InputDecoration(
+              labelText: _isSale ? s.unitPrice : s.purchasePrice,
+            ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
           ),
-          TextFormField(
-            controller: line.sellingPrice,
-            decoration: InputDecoration(labelText: s.sellingPrice),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-          ),
+          // A sale books the memo's price; the product's selling price is left as it is.
+          if (!_isSale)
+            TextFormField(
+              controller: line.sellingPrice,
+              decoration: InputDecoration(labelText: s.sellingPrice),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          if (_isSale) ?_stockNotice(s, products, line),
           HxKeyValue(
-            '${s.total} · ${s.purchasePrice}',
+            _isSale ? s.total : '${s.total} · ${s.purchasePrice}',
             formatMoney(_lineTotal(line) ?? 0),
           ),
           Text(s.selectExistingEntity, style: Hx.subtitle),
@@ -433,7 +552,20 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     return (quantity * price).round();
   }
 
+  /// Items - discount + VAT + charges; null while any amount is incomplete or the result is not positive.
   int? _totalPaisa() {
+    final items = _itemsPaisa();
+    final discount = _adjustment(_discount);
+    final tax = _adjustment(_tax);
+    final charges = _adjustment(_charges);
+    if (items == null || discount == null || tax == null || charges == null) {
+      return null;
+    }
+    final total = items - discount + tax + charges;
+    return total > 0 ? total : null;
+  }
+
+  int? _itemsPaisa() {
     if (_lines.isEmpty) return null;
     var total = 0;
     for (final line in _lines) {
@@ -447,6 +579,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
   String? _validate(
     List<Product> products,
     List<Supplier> suppliers,
+    List<Customer> customers,
     int? total,
     int? paid,
   ) {
@@ -454,7 +587,13 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     if (DateTime.tryParse(_invoiceDate.text.trim()) == null) {
       return 'ERR-OCR-007';
     }
-    if (_supplierId == null ||
+    if (_isSale) {
+      if (_customerId == null ||
+          (_customerId != _walkIn &&
+              !customers.any((item) => item.id == _customerId))) {
+        return 'ERR-OCR-011';
+      }
+    } else if (_supplierId == null ||
         !suppliers.any((item) => item.id == _supplierId)) {
       return 'ERR-OCR-011';
     }
@@ -470,15 +609,18 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
       final selling = parseMoneyPaisa(line.sellingPrice.text);
       if (purchase == null ||
           purchase <= 0 ||
-          selling == null ||
-          selling <= 0) {
+          (!_isSale && (selling == null || selling <= 0))) {
         return 'ERR-OCR-010';
       }
     }
     if (total == null || paid == null || paid < 0 || paid > total) {
       return 'ERR-OCR-011';
     }
-    if (_documentType != 'PURCHASE_INVOICE') return 'ERR-OCR-016';
+    // A walk-in sale has nobody to owe the rest.
+    if (_isSale && _customerId == _walkIn && paid < total) {
+      return 'ERR-TRANS-004';
+    }
+    if (_documentType != 'PURCHASE_INVOICE' && !_isSale) return 'ERR-OCR-016';
     return null;
   }
 
@@ -495,6 +637,113 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             return target.contains(n) || n.contains(target);
           }).toList();
     return matches.length == 1 ? matches.single.id : null;
+  }
+
+  static String _phoneOf(String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    return digits.length >= 11 ? digits.substring(digits.length - 11) : '';
+  }
+
+  /// One exact mobile number match, else exactly one name match; never a guess between two people.
+  String? _findCustomerId(String name, String phone) {
+    final active = widget.operations.customers.where((item) => item.isActive);
+    final number = _phoneOf(phone);
+    if (number.isNotEmpty) {
+      final byPhone = active
+          .where((item) => _phoneOf(item.phone) == number)
+          .toList();
+      if (byPhone.length == 1) return byPhone.single.id;
+    }
+    final target = name.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    final exact = active.where((item) => item.name.toLowerCase() == target);
+    final matches = exact.isNotEmpty
+        ? exact.toList()
+        : active.where((item) {
+            final n = item.name.toLowerCase();
+            return target.contains(n) || n.contains(target);
+          }).toList();
+    return matches.length == 1 ? matches.single.id : null;
+  }
+
+  List<Widget> _customerSection(AppStrings s, List<Customer> customers) {
+    final name = widget.extraction.customerName.trim();
+    final ocr = [
+      name,
+      widget.extraction.customerPhone,
+    ].where((v) => v.isNotEmpty).join(' · ');
+    return [
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        key: ValueKey('customer-$_customerId'),
+        initialValue: _customerId,
+        decoration: InputDecoration(
+          labelText: s.customer,
+          suffixIcon: _sourceButton(s, 'customer_name'),
+          helperText: ocr.isEmpty ? null : 'OCR: $ocr',
+        ),
+        items: [
+          DropdownMenuItem(value: _walkIn, child: Text(s.walkInSale)),
+          for (final customer in customers)
+            DropdownMenuItem(
+              value: customer.id,
+              child: Text(
+                customer.phone.isEmpty
+                    ? customer.name
+                    : '${customer.name} · ${customer.phone}',
+              ),
+            ),
+        ],
+        onChanged: (value) => setState(() => _customerId = value),
+      ),
+      if (_customerByPhone)
+        HxNotice(tone: HxTone.warning, title: s.customerFromPhone),
+      if (_customerId == null) ...[
+        _warning(context, s.chooseCustomer, 'ERR-OCR-011'),
+        if (name.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _quickAddCustomer(name),
+              icon: const Icon(Icons.person_add_outlined, size: 18),
+              label: Text(s.addCustomerNamed(name)),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  Widget? _stockNotice(
+    AppStrings s,
+    List<Product> products,
+    _InvoiceLineFields line,
+  ) {
+    final product = products.where((p) => p.id == line.productId).firstOrNull;
+    if (product == null) return null;
+    // All lines of the same product draw on one stock.
+    final asked = _lines
+        .where((l) => l.productId == product.id)
+        .fold<double>(
+          0,
+          (sum, l) => sum + (parseQuantity(l.quantity.text) ?? 0),
+        );
+    final left = product.stock == product.stock.roundToDouble()
+        ? product.stock.toInt().toString()
+        : product.stock.toString();
+    return asked > product.stock + 1e-9
+        ? HxNotice(tone: HxTone.danger, title: s.notEnoughStock(left))
+        : Text(s.stockLeft(left), style: Hx.subtitle);
+  }
+
+  Future<void> _quickAddCustomer(String name) async {
+    final stored = await widget.operations.saveCustomer(
+      Customer(
+        id: newClientId(),
+        name: name,
+        phone: _phoneOf(widget.extraction.customerPhone),
+      ),
+    );
+    if (mounted) setState(() => _customerId = stored.id);
   }
 
   String? _findProductId(String name) {
@@ -544,15 +793,21 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
           productId: line.productId!,
           quantity: parseQuantity(line.quantity.text)!,
           unitPricePaisa: parseMoneyPaisa(line.purchasePrice.text)!,
-          sellingPricePaisa: parseMoneyPaisa(line.sellingPrice.text)!,
+          sellingPricePaisa: _isSale
+              ? null
+              : parseMoneyPaisa(line.sellingPrice.text)!,
         ),
     ];
     final draft = TransactionDraft(
       clientId: _clientId,
-      kind: TransactionKind.purchase,
+      kind: _isSale ? TransactionKind.sale : TransactionKind.purchase,
       items: items,
-      supplierId: _supplierId,
+      supplierId: _isSale ? null : _supplierId,
+      customerId: _isSale && _customerId != _walkIn ? _customerId : null,
       paidPaisa: parseMoneyPaisa(_paid.text)!,
+      discountPaisa: _adjustment(_discount)!,
+      taxPaisa: _adjustment(_tax)!,
+      chargesPaisa: _adjustment(_charges)!,
       paymentMethod: _paymentMethod,
       occurredAt: DateTime.parse(_invoiceDate.text.trim()),
       note: widget.dataSource.isDemonstration
@@ -568,7 +823,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     );
   }
 
-  /// G1: book the purchase on the invoice record with the same client id, so the later sync is a replay.
+  /// G1: book the purchase (or the sale) on the invoice record with the same client id, so the later sync is a replay.
   Future<void> _confirmOnServer(String id, TransactionDraft draft) async {
     try {
       await widget.dataSource.confirm(id, {
@@ -577,8 +832,9 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         'document_type': _documentType,
         'transaction': {
           'id': draft.clientId,
-          'kind': 'purchase',
+          'kind': draft.kind.name,
           'supplier_id': draft.supplierId,
+          'customer_id': draft.customerId,
           'items': [
             for (final item in draft.items)
               {
@@ -589,6 +845,9 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               },
           ],
           'paid_paisa': draft.paidPaisa,
+          'discount_paisa': draft.discountPaisa,
+          'tax_paisa': draft.taxPaisa,
+          'charges_paisa': draft.chargesPaisa,
           'payment_method': draft.paymentMethod,
           'note': draft.note,
         },
@@ -614,9 +873,16 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         ? found
         : (found is List && line < found.length ? found[line] : null);
     if (region is! Map) return null;
+    final unsure = _extraction.reviewFields.contains(
+      line == null ? field : 'lines.$line',
+    );
     return IconButton(
-      tooltip: s.showOnPage,
-      icon: const Icon(Icons.my_location_outlined, size: 20),
+      tooltip: unsure ? s.checkThisValue : s.showOnPage,
+      icon: Icon(
+        unsure ? Icons.warning_amber_rounded : Icons.my_location_outlined,
+        size: 20,
+        color: unsure ? AppColors.warning : null,
+      ),
       onPressed: () =>
           setState(() => _shownRegion = region.cast<String, dynamic>()),
     );
@@ -784,6 +1050,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
 
 class _InvoiceLineFields {
   _InvoiceLineFields({
+    this.ocrIndex,
     this.ocrName = '',
     required String quantity,
     required String purchasePrice,
@@ -793,6 +1060,8 @@ class _InvoiceLineFields {
        purchasePrice = TextEditingController(text: purchasePrice),
        sellingPrice = TextEditingController(text: sellingPrice);
 
+  /// Row in the OCR result (for its box on the photo); null for a row the user added.
+  final int? ocrIndex;
   final String ocrName;
   final TextEditingController quantity;
   final TextEditingController purchasePrice;

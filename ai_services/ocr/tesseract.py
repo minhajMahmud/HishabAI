@@ -16,6 +16,11 @@ class OcrUnavailable(RuntimeError):
     pass
 
 
+# Tesseract language packs to read with. Arabic/Hindi/Chinese need their packs installed first
+# (apt: tesseract-ocr-ara / -hin / -chi-sim), then e.g. OCR_LANGUAGES=ben+eng+ara+hin+chi_sim (slower).
+LANGUAGES = os.environ.get("OCR_LANGUAGES", "ben+eng")
+
+
 def read_layout(path: str, cmd: str = "tesseract", timeout: int = 120) -> tuple[list[str], float, list[dict]]:
     """(lines, mean confidence, boxes). boxes[i] = {"box": [left, top, width, height], "confidence"} of lines[i],
     in pixels of the image Tesseract read; both come straight from Tesseract's TSV output."""
@@ -23,7 +28,7 @@ def read_layout(path: str, cmd: str = "tesseract", timeout: int = 120) -> tuple[
     if resolved is None:
         raise OcrUnavailable(f"{cmd} not found")
     try:
-        done = subprocess.run([resolved, path, "stdout", "-l", "ben+eng", "--psm", "6", "tsv"], capture_output=True,
+        done = subprocess.run([resolved, path, "stdout", "-l", LANGUAGES, "--psm", "6", "tsv"], capture_output=True,
                               timeout=timeout, check=True)
     except (subprocess.SubprocessError, OSError) as exc:
         raise OcrUnavailable(str(exc)) from exc
@@ -67,21 +72,57 @@ _DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b|\b(\d{4})-(\d{2})
 _AMOUNT = r"\s*[:=]?\s*(?:৳|tk\.?|bdt|টাকা)?\s*(" + _NUMBER + ")"
 # Most specific first: a grand total beats a plain total, and a subtotal is never the payable amount.
 _TOTALS = (
-    ("subtotal", re.compile(r"(?:sub\s*-?\s*total|উপমোট)" + _AMOUNT, re.IGNORECASE)),
+    ("subtotal", re.compile(r"(?:sub\s*-?\s*total|উপমোট|সাব\s*-?\s*টোটাল)" + _AMOUNT, re.IGNORECASE)),
     ("grand", re.compile(r"(?:grand\s*total|net\s*(?:total|payable|amount)|total\s*payable|সর্বমোট|মোট\s*প্রদেয়)"
                          + _AMOUNT, re.IGNORECASE)),
     ("total", re.compile(r"(?:total|মোট)" + _AMOUNT, re.IGNORECASE)),
 )
-_PAID = re.compile(r"(?:paid|received|advance|জমা|পরিশোধিত|নগদ\s*প্রদান)" + _AMOUNT, re.IGNORECASE)
+# "জমা (নগদ) 1500": a short note in brackets may sit between the label and the amount.
+_PAID = re.compile(r"(?:paid|received|advance|জমা|পরিশোধিত|নগদ\s*প্রদান)(?:\s*\([^)\d]{1,15}\))?" + _AMOUNT,
+                   re.IGNORECASE)
 _DUE = re.compile(r"(?:due|balance\s*due|বাকি|বকেয়া)" + _AMOUNT, re.IGNORECASE)
+# An older balance carried onto this memo: never this memo's due or total.
+_PREVIOUS = re.compile(r"(?:previous|prev\.?|old|last|opening|পূর্বের|আগের|সাবেক)\s*(?:due|balance|বাকি|বকেয়া|জের)"
+                       + _AMOUNT, re.IGNORECASE)
+# Adjustments between the item sum and the grand total. A trailing % is a rate, not an amount.
+_ADJUSTMENTS = (
+    ("discount_paisa", re.compile(r"(?:discount|\bless\b|rebate|ছাড়|কমিশন|ডিসকাউন্ট)" + _AMOUNT + r"(?![\d.]|\s*%)", re.IGNORECASE)),
+    ("tax_paisa", re.compile(r"(?:\bvat\b|\btax\b|\bgst\b|ভ্যাট|ট্যাক্স)" + _AMOUNT + r"(?![\d.]|\s*%)", re.IGNORECASE)),
+    ("charges_paisa", re.compile(r"(?:delivery|shipping|transport|carrying|labou?r|service\s*charge|ভাড়া|ডেলিভারি|"
+                                 r"পরিবহন|লেবার|কুলি)" + _AMOUNT + r"(?![\d.]|\s*%)", re.IGNORECASE)),
+)
+_RATE = re.compile(r"(?:discount|\bvat\b|\btax\b|\bgst\b|ছাড়|ভ্যাট|ট্যাক্স)\D{0,12}\d+(?:\.\d+)?\s*%", re.IGNORECASE)
+_METHODS = (("MOBILE_BANKING", re.compile(r"bkash|বিকাশ|nagad|rocket|রকেট|upay", re.IGNORECASE)),
+            ("BANK", re.compile(r"\bbank\b|ব্যাংক|cheque|check\s*no|চেক|transfer", re.IGNORECASE)),
+            ("CARD", re.compile(r"\bcard\b|visa|master\s*card|কার্ড", re.IGNORECASE)),
+            # "Cash Memo" is the paper's name, not how it was paid.
+            ("CASH", re.compile(r"\bcash\b(?!\s*memo)|নগদ", re.IGNORECASE)))
+_REFERENCE = re.compile(r"(?:trx\s*id|txn\s*id|transaction\s*id|ref(?:erence)?\s*(?:no)?|cheque\s*no|চেক\s*নং)"
+                        r"\s*[:.#-]?\s*([A-Za-z0-9-]*\d[A-Za-z0-9-]*)", re.IGNORECASE)
+_TIME = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\s*(am|pm)?\b", re.IGNORECASE)
+_NOTE = re.compile(r"(?:note|remarks?|মন্তব্য|বিঃ\s*দ্রঃ)\s*[:.-]\s*(.+)", re.IGNORECASE)
+# Amounts in another currency are never booked as taka.
+_CURRENCY = (("USD", re.compile(r"\$|\busd\b", re.IGNORECASE)), ("INR", re.compile(r"₹|\binr\b|\brs\.?\s*\d", re.IGNORECASE)),
+             ("EUR", re.compile(r"€|\beur\b", re.IGNORECASE)), ("CNY", re.compile(r"¥|\brmb\b|\bcny\b|元", re.IGNORECASE)),
+             ("AED", re.compile(r"\baed\b|\bsar\b|د\.إ|ر\.س", re.IGNORECASE)))
 # Quantity and price need a separator ("10 70", "10 kg 70", "10x70"): "Paid 200" is not qty 20 at price 0.
 _ITEM = re.compile(r"^(?:\d+[.)]\s*)?(?P<name>[^\d]{2,}?)\s+(?P<qty>" + _NUMBER + r")"
-                   r"(?:\s*[^\d\s.]{1,8}\s+|\s*[x×]\s*|\s+)(?P<price>" + _NUMBER + r")(?:\s+(?P<total>" + _NUMBER + r"))?\s*$",
+                   r"(?:\s*[^\d\s.]{1,8}\s+|\s*[x×]\s*|\s+)(?P<price>" + _NUMBER + r")(?:(?:\s*=\s*|\s+)(?P<total>"
+                   + _NUMBER + r"))?\s*$",
                    re.IGNORECASE)
 _SKIP = re.compile(r"total|মোট|subtotal|vat|tax|discount|ছাড়|invoice|চালান|date|তারিখ|qty|পরিমাণ|paid|due|balance|"
                    r"change|received|advance|phone|mobile|tel|cell|fax|e-?mail|address|bin|tin|reg|জমা|বাকি|বকেয়া|"
                    r"পরিশোধ|ফোন|মোবাইল|ঠিকানা", re.IGNORECASE)
 _MOBILE = re.compile(r"(?:\+?88)?01\d{3}[\s-]?\d{6}")  # Bangladeshi mobile number, never an item row
+# The buyer on a memo the shop wrote for its customer. Never the header: that is whoever issued the paper.
+_BUYER = re.compile(r"(?:ক্রেতার?\s*(?:নাম)?|customer(?:\s*name)?|buyer|sold\s*to|bill\s*to|জনাব|^\s*(?:name|নাম))"
+                    r"\s*[:.-]\s*(?P<name>.+)", re.IGNORECASE)
+# Where a buyer name ends when OCR joins it with the next column ("ক্রেতা: করিম   সময়: 11:30").
+# No \b: after a Bangla nukta (য়) there is no word boundary in Python's re.
+_BUYER_END = re.compile(r"\s+(?:সম(?:\u09df|\u09af\u09bc)|তারিখ|date|time|মোবাইল|mobile|phone|ফোন|cell|ঠিকানা|"
+                        r"address|মেমো|memo|invoice|bill\s*no)(?=\s*[:.-]|\s|$).*$|\s*(?:\+?88)?01\d{3}[\s-]?\d{6}.*$", re.IGNORECASE)
+_PHONE_ONLY = re.compile(r"^\s*(?:mobile|phone|cell|মোবাইল|ফোন)?\s*[:.-]?\s*((?:\+?88)?01\d{3}[\s-]?\d{6})\s*$",
+                         re.IGNORECASE)
 
 
 def _paisa(text: str) -> int:
@@ -131,6 +172,22 @@ def extract_fields(lines: list[str]) -> dict:
         if re.search(r"[A-Za-zঀ-৿]{3,}", line) and not _SKIP.search(line) and not _MOBILE.search(line):
             supplier, sources["supplier_name"] = line, i
             break
+    customer_name = customer_phone = ""
+    for i, line in enumerate(normalized):
+        if found := _BUYER.search(line):
+            customer_name = _BUYER_END.sub("", found.group("name")).strip(" :,-")
+            sources["customer_name"] = i
+            # The buyer's phone sits on the buyer line or alone on the next one; a header phone is the issuer's.
+            phone = _MOBILE.search(line[found.start():])
+            if phone is None and i + 1 < len(normalized) and (alone := _PHONE_ONLY.match(normalized[i + 1])):
+                phone = alone
+                sources["customer_phone"] = i + 1
+            elif phone is not None:
+                sources["customer_phone"] = i
+            if phone is not None:
+                customer_phone = re.sub(r"[\s-]", "", (phone.group(1) if phone.re is _PHONE_ONLY else phone.group(0)))
+                customer_phone = customer_phone[-11:]  # 01XXXXXXXXX without +88
+            break
     invoice_no = first(_INVOICE_NO, "invoice_number")
     invoice_date = None
     for i, line in enumerate(normalized):
@@ -138,8 +195,15 @@ def extract_fields(lines: list[str]) -> dict:
             sources["invoice_date"] = i
             break
     totals: dict[str, int] = {}
-    paid = due = None
+    paid = due = previous = None
+    adjustments: dict[str, int] = {}
     for i, line in enumerate(normalized):
+        if found := _PREVIOUS.search(line):
+            previous, sources["previous_due_paisa"] = _paisa(found.group(1)), i
+            continue
+        for name, pattern in _ADJUSTMENTS:
+            if found := pattern.search(line):
+                adjustments[name], sources[name] = _paisa(found.group(1)), i
         for name, pattern in _TOTALS:
             found = pattern.search(line)
             if found:
@@ -158,8 +222,11 @@ def extract_fields(lines: list[str]) -> dict:
     for key in ("grand_line", "total_line", "subtotal_line"):
         sources.pop(key, None)
     items, warnings, item_sources = [], [], []
+    skip_more = re.compile(r"previous|prev|পূর্বের|আগের|delivery|shipping|transport|charge|ভাড়া|ডেলিভারি|"
+                           r"trx|txn|ref|cheque|চেক|bkash|বিকাশ|nagad|note|remark|মন্তব্য", re.IGNORECASE)
+    buyer_line = sources.get("customer_name")
     for i, line in enumerate(normalized):
-        if _SKIP.search(line) or _MOBILE.search(line):
+        if _SKIP.search(line) or _MOBILE.search(line) or skip_more.search(line) or i == buyer_line:
             continue
         match = _ITEM.match(line)
         if not match:
@@ -177,20 +244,52 @@ def extract_fields(lines: list[str]) -> dict:
                       "total_paisa": _paisa(str(line_total if line_total is not None else qty * price))})
         item_sources.append(i)
     sources["lines"] = item_sources
-    expected = totals.get("subtotal", total)
-    if items and expected is not None and sum(i["total_paisa"] for i in items) != expected:
+    discount = adjustments.get("discount_paisa", 0)
+    extra = adjustments.get("tax_paisa", 0) + adjustments.get("charges_paisa", 0)
+    item_sum = sum(i["total_paisa"] for i in items)
+    subtotal = totals.get("subtotal")
+    # Subtotal - discount + tax + charges = grand total; items add up to the subtotal (or, without one, to that).
+    if subtotal is not None and total is not None and subtotal - discount + extra != total:
+        warnings.append("grand_total_mismatch")
+    expected = subtotal if subtotal is not None else (total - extra + discount if total is not None else None)
+    if items and expected is not None and item_sum != expected:
         warnings.append("lines_total_mismatch")
     if "subtotal" in totals and total is None:
         warnings.append("only_subtotal_found")
-    if total is not None and paid is not None and paid > total:
+    if any(_RATE.search(line) for line in normalized):
+        warnings.append("rate_not_amount")  # "VAT 5%": the amount is not printed, so nothing is assumed
+    if total is not None and paid is not None and paid > total + (previous or 0):
         warnings.append("paid_exceeds_total")
     if total is not None and paid is not None and due is not None and paid + due != total:
-        warnings.append("due_mismatch")
+        if previous is not None and paid + due == total + previous:
+            warnings.append("due_includes_previous_balance")
+        else:
+            warnings.append("due_mismatch")
+    if previous is not None:
+        warnings.append("previous_balance_on_memo")
+    methods = [name for name, pattern in _METHODS if any(pattern.search(line) for line in normalized)]
+    if len(methods) > 1:
+        warnings.append("mixed_payment_methods")
+    reference = next((m.group(1) for line in normalized if (m := _REFERENCE.search(line))), "")
+    currencies = [code for code, pattern in _CURRENCY if any(pattern.search(line) for line in lines)]
+    if currencies:
+        warnings.append("foreign_currency")
+    numbers = {m.group(1) for line in normalized for m in _INVOICE_NO.finditer(line)}
+    if len(numbers) > 1 or sum(bool(_TOTALS[1][1].search(line)) for line in normalized) > 1:
+        warnings.append("multiple_documents")  # one memo per upload; ask the merchant to split it
+    time = next((m for line in normalized if (m := _TIME.search(line))), None)
+    note = next((m.group(1).strip() for line in normalized if (m := _NOTE.search(line))), "")
     if uncertain:
         warnings.append("uncertain_value")
-    return {"supplier_name": supplier, "invoice_number": invoice_no.group(1) if invoice_no else "",
+    return {"supplier_name": supplier, "customer_name": customer_name, "customer_phone": customer_phone,
+            "invoice_number": invoice_no.group(1) if invoice_no else "",
             "invoice_date": invoice_date, "lines": items, "total_paisa": total,
-            "subtotal_paisa": totals.get("subtotal"), "paid_paisa": paid, "due_paisa": due,
+            "subtotal_paisa": subtotal, "paid_paisa": paid, "due_paisa": due, "previous_due_paisa": previous,
+            "discount_paisa": adjustments.get("discount_paisa"), "tax_paisa": adjustments.get("tax_paisa"),
+            "charges_paisa": adjustments.get("charges_paisa"),
+            "payment_method": methods[0] if len(methods) == 1 else None, "payment_reference": reference,
+            "invoice_time": f"{time.group(0).strip()}" if time else None, "notes": note,
+            "currency": currencies[0] if len(currencies) == 1 else ("BDT" if not currencies else None),
             "warnings": sorted(set(warnings)), "sources": sources, "uncertain": uncertain}
 
 

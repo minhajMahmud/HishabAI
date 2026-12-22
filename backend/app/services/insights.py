@@ -23,12 +23,14 @@ def build_snapshot(db: Session, ctx: Ctx, shop: Shop) -> BusinessSnapshot:
     window = defaultdict(int)
     for t in recent.transactions:
         day = reports.local_day(t.occurred_at)
-        if t.kind == "sale":
-            sales[day] += t.total_paisa
+        if t.kind in ("sale", "saleReturn"):
+            sales[day] += t.total_paisa if t.kind == "sale" else -t.total_paisa
         elif t.kind == "expense":
             expenses[day] += t.total_paisa
         if t.payment_method == "CASH":
-            window["cash_sales" if t.kind == "sale" else "cash_expenses"] += t.paid_paisa
+            # Refunds undo the matching cash flow: a sale refund lowers cash sales, a supplier refund lowers outflow.
+            sign = -1 if t.kind.endswith("Return") else 1
+            window["cash_sales" if t.kind in ("sale", "saleReturn") else "cash_expenses"] += sign * t.paid_paisa
     for p in recent.payments:
         if p.method == "CASH":
             window["customer_receipts" if p.direction == "customerReceipt" else "supplier_payments"] += p.amount_paisa

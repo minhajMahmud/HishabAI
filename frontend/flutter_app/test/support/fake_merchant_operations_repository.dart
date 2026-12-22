@@ -140,6 +140,16 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
   }) async {}
 
   @override
+  Future<TransactionRecord> returnTransaction(
+    String shopId,
+    String transactionId, {
+    required Map<String, double> quantities,
+    required int refundPaisa,
+    required String paymentMethod,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
   Future<List<PaymentRecord>> payments(String shopId) async => _payments;
 
   @override

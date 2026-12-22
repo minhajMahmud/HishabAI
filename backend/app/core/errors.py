@@ -95,6 +95,8 @@ MESSAGES = {
     "ERR-TRANS-018": "This transaction cannot be modified or cancelled.",
     "ERR-TRANS-019": "Insufficient stock is available for this sale.",
     "ERR-TRANS-020": "This transaction has already been recorded.",
+    "ERR-TRANS-021": "The return quantity is more than what is left to return on the original transaction.",
+    "ERR-TRANS-022": "This transaction has returns. Cancel the returns first.",
     "ERR-PAY-001": "Please select a customer.",
     "ERR-PAY-002": "Please select a supplier.",
     "ERR-PAY-005": "Payment amount must be greater than 0.",

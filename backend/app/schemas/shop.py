@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.business import Money
+
 
 class ShopIn(BaseModel):
     shop_name: str
@@ -15,7 +17,7 @@ class ShopIn(BaseModel):
     opening_time: str = "08:00"
     closing_time: str = "22:00"
     description: str | None = None
-    opening_cash_paisa: int = 0
+    opening_cash_paisa: Money = 0
 
 
 class ShopOut(ShopIn):

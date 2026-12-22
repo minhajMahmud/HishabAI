@@ -52,6 +52,8 @@ class _TransactionConfirmationScreenState
       TransactionKind.sale => s.sale,
       TransactionKind.purchase => s.purchase,
       TransactionKind.expense => s.expense,
+      TransactionKind.saleReturn => s.saleReturn,
+      TransactionKind.purchaseReturn => s.purchaseReturn,
     };
     return Scaffold(
       appBar: AppBar(title: Text(s.confirmTransaction)),
@@ -73,6 +75,24 @@ class _TransactionConfirmationScreenState
                       : s.supplier,
                   partyName,
                 ),
+              if (widget.draft.hasAdjustments) ...[
+                HxKeyValue(
+                  s.itemsTotal,
+                  formatMoney(widget.draft.itemsTotalPaisa),
+                ),
+                if (widget.draft.discountPaisa > 0)
+                  HxKeyValue(
+                    s.discount,
+                    '− ${formatMoney(widget.draft.discountPaisa)}',
+                  ),
+                if (widget.draft.taxPaisa > 0)
+                  HxKeyValue(s.vatTax, formatMoney(widget.draft.taxPaisa)),
+                if (widget.draft.chargesPaisa > 0)
+                  HxKeyValue(
+                    s.otherCharges,
+                    formatMoney(widget.draft.chargesPaisa),
+                  ),
+              ],
               HxKeyValue(s.total, formatMoney(widget.draft.totalPaisa)),
               HxKeyValue(s.paid, formatMoney(widget.draft.paidPaisa)),
               HxKeyValue(

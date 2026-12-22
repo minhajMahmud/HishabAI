@@ -164,6 +164,44 @@ class MerchantOperationsController extends ChangeNotifier {
     await refresh();
   }
 
+  Future<TransactionRecord> returnTransaction(
+    String transactionId, {
+    required Map<String, double> quantities,
+    required int refundPaisa,
+    required String paymentMethod,
+    required String reason,
+  }) async {
+    // Same permission as cancelling: a return can hand cash back.
+    if (!can(ShopPermission.corrections)) {
+      throw const ApiException('ERR-SEC-002', 403);
+    }
+    final stored = await _repository.returnTransaction(
+      _requireShop(),
+      transactionId,
+      quantities: quantities,
+      refundPaisa: refundPaisa,
+      paymentMethod: paymentMethod,
+      reason: reason,
+    );
+    await refresh();
+    return stored;
+  }
+
+  /// Quantity per product still returnable on [original]: bought minus active returns.
+  Map<String, double> returnable(TransactionRecord original) {
+    final left = <String, double>{};
+    for (final item in original.items) {
+      left[item.productId] = (left[item.productId] ?? 0) + item.quantity;
+    }
+    for (final t in transactions) {
+      if (t.returnsId != original.id || t.isCancelled) continue;
+      for (final item in t.items) {
+        left[item.productId] = (left[item.productId] ?? 0) - item.quantity;
+      }
+    }
+    return left;
+  }
+
   Future<PaymentRecord> recordPayment({
     required PaymentDirection direction,
     required String partyId,

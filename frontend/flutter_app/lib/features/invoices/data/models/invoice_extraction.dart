@@ -22,6 +22,14 @@ class InvoiceExtraction {
     this.imageHeight,
     this.regions = const {},
     this.voice,
+    this.paymentMethod,
+    this.customerName = '',
+    this.previousDuePaisa,
+    this.customerPhone = '',
+    this.reviewFields = const [],
+    this.discountPaisa,
+    this.taxPaisa,
+    this.chargesPaisa,
   });
 
   /// Server invoice record id; null for the demo, which has no server record.
@@ -58,6 +66,24 @@ class InvoiceExtraction {
 
   /// The merchant's spoken explanation compared with the document, incl. conflicts.
   final Map<String, dynamic>? voice;
+
+  /// Printed payment method (CASH, MOBILE_BANKING, BANK, CARD); null when none or several.
+  final String? paymentMethod;
+
+  /// The buyer line of the shop's own memo (ক্রেতা / Customer); empty when not printed.
+  final String customerName;
+
+  /// An older balance printed on the memo; shown next to the khata, never posted.
+  final int? previousDuePaisa;
+  final String customerPhone;
+
+  /// Fields read with low OCR confidence ("total_paisa", "lines.0", ...): the merchant must check them.
+  final List<String> reviewFields;
+
+  /// Printed discount, VAT/tax and other charges (delivery, labour); null when not on the memo.
+  final int? discountPaisa;
+  final int? taxPaisa;
+  final int? chargesPaisa;
 }
 
 class InvoiceExtractionLine {

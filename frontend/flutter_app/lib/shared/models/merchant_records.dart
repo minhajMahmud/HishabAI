@@ -1,6 +1,21 @@
 import 'dart:typed_data';
 
-enum TransactionKind { sale, purchase, expense }
+enum TransactionKind {
+  sale,
+  purchase,
+  expense,
+  saleReturn,
+  purchaseReturn;
+
+  bool get isReturn => this == saleReturn || this == purchaseReturn;
+
+  /// The kind a return gives back (sale for saleReturn); other kinds are their own base.
+  TransactionKind get base => switch (this) {
+    saleReturn => sale,
+    purchaseReturn => purchase,
+    _ => this,
+  };
+}
 
 enum PaymentDirection { customerReceipt, supplierPayment }
 
@@ -135,10 +150,18 @@ class TransactionDraft {
     this.expenseAmountPaisa = 0,
     this.note = '',
     this.occurredAt,
+    this.discountPaisa = 0,
+    this.taxPaisa = 0,
+    this.chargesPaisa = 0,
   });
 
   final TransactionKind kind;
   final List<TransactionItemDraft> items;
+
+  /// Purchase memo adjustments: total = item lines - discount + tax (VAT) + charges. Stock moves by the items.
+  final int discountPaisa;
+  final int taxPaisa;
+  final int chargesPaisa;
   final int paidPaisa;
   final String paymentMethod;
   final String clientId;
@@ -149,9 +172,13 @@ class TransactionDraft {
   final String note;
   final DateTime? occurredAt;
 
+  int get itemsTotalPaisa =>
+      items.fold(0, (total, item) => total + item.totalPaisa);
+  bool get hasAdjustments =>
+      discountPaisa != 0 || taxPaisa != 0 || chargesPaisa != 0;
   int get totalPaisa => kind == TransactionKind.expense
       ? expenseAmountPaisa
-      : items.fold(0, (total, item) => total + item.totalPaisa);
+      : itemsTotalPaisa - discountPaisa + taxPaisa + chargesPaisa;
   int get duePaisa => totalPaisa - paidPaisa;
 }
 
@@ -170,6 +197,7 @@ class TransactionRecord {
     this.partyName,
     this.note = '',
     this.isCancelled = false,
+    this.returnsId,
   });
 
   final String id;
@@ -185,6 +213,9 @@ class TransactionRecord {
   final String? partyName;
   final String note;
   final bool isCancelled;
+
+  /// Returns only: the sale or purchase this record gives back.
+  final String? returnsId;
 }
 
 class PaymentRecord {

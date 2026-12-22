@@ -2,11 +2,15 @@
 Ids are client-generated UUIDs so a retried request maps to the same record (duplicate prevention)."""
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 ClientId = Field(default=None, min_length=1, max_length=36)
+# 100 billion taka. Larger values would overflow the database's 64-bit integers once summed or multiplied (HTTP 500).
+# The range is symmetric so services still report their own error for negative amounts.
+MAX_PAISA = 10**13
+Money = Annotated[int, Field(ge=-MAX_PAISA, le=MAX_PAISA)]
 
 
 class CustomerIn(BaseModel):
@@ -15,7 +19,7 @@ class CustomerIn(BaseModel):
     phone: str = ""
     address: str = ""
     active: bool = True
-    opening_due_paisa: int = 0
+    opening_due_paisa: Money = 0
 
 
 class CustomerOut(BaseModel):
@@ -53,8 +57,8 @@ class ProductIn(BaseModel):
     name: str
     category: str
     unit: str
-    purchase_price_paisa: int
-    selling_price_paisa: int
+    purchase_price_paisa: Money
+    selling_price_paisa: Money
     minimum_stock: Decimal = Decimal("0")
     active: bool = True
     opening_stock: Decimal = Decimal("0")
@@ -118,9 +122,9 @@ class PriceOut(BaseModel):
 class ItemIn(BaseModel):
     product_id: str
     quantity: Decimal
-    unit_price_paisa: int
+    unit_price_paisa: Money
     # Purchases only: optional new selling price, recorded in price history.
-    selling_price_paisa: int | None = None
+    selling_price_paisa: Money | None = None
 
 
 class TransactionIn(BaseModel):
@@ -129,10 +133,14 @@ class TransactionIn(BaseModel):
     customer_id: str | None = None
     supplier_id: str | None = None
     items: list[ItemIn] = []
-    paid_paisa: int = 0
+    paid_paisa: Money = 0
+    # Sales and purchases: total = item lines - discount + tax (VAT) + charges (delivery, labour...).
+    discount_paisa: Money = 0
+    tax_paisa: Money = 0
+    charges_paisa: Money = 0
     payment_method: str = "CASH"
     expense_category: str = ""
-    expense_amount_paisa: int = 0
+    expense_amount_paisa: Money = 0
     note: str = ""
     occurred_at: datetime | None = None
 
@@ -154,6 +162,9 @@ class TransactionOut(BaseModel):
     paid_paisa: int
     due_paisa: int
     payment_method: str
+    discount_paisa: int = 0
+    tax_paisa: int = 0
+    charges_paisa: int = 0
     expense_category: str
     note: str
     occurred_at: datetime
@@ -161,12 +172,29 @@ class TransactionOut(BaseModel):
     status: str
     cancel_reason: str | None
     corrects_id: str | None
+    returns_id: str | None = None
     items: list[ItemOut]
     duplicate: bool = False
 
 
 class CancelIn(BaseModel):
     reason: str
+
+
+class ReturnItemIn(BaseModel):
+    product_id: str
+    quantity: Decimal
+
+
+class ReturnIn(BaseModel):
+    """Give back part or all of a confirmed sale or purchase. Prices come from the original, never the client."""
+    id: str | None = ClientId
+    items: list[ReturnItemIn]
+    # Money handed back now; the rest of the return's value comes off the party's due.
+    refund_paisa: Money = 0
+    payment_method: str = "CASH"
+    reason: str
+    occurred_at: datetime | None = None
 
 
 class CorrectIn(BaseModel):
@@ -178,7 +206,7 @@ class PaymentIn(BaseModel):
     id: str | None = ClientId
     direction: Literal["customerReceipt", "supplierPayment"]
     party_id: str | None = None
-    amount_paisa: int
+    amount_paisa: Money
     method: str = "CASH"
     reference: str = ""
     note: str = ""
@@ -203,7 +231,7 @@ class DueAdjustIn(BaseModel):
     id: str | None = ClientId
     party_type: Literal["customer", "supplier"] = "customer"
     party_id: str
-    delta_paisa: int
+    delta_paisa: Money
     reason: str
     occurred_at: datetime | None = None
 

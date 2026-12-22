@@ -47,6 +47,15 @@ abstract final class TransactionCalculator {
       );
     }
 
+    if (draft.discountPaisa < 0 ||
+        draft.taxPaisa < 0 ||
+        draft.chargesPaisa < 0 ||
+        (draft.hasAdjustments && draft.kind == TransactionKind.expense) ||
+        (draft.kind != TransactionKind.expense && draft.totalPaisa <= 0)) {
+      throw const TransactionValidationFailure(
+        'Discount, VAT and charges apply to sales and purchases only and must leave a positive total.',
+      );
+    }
     duePaisa(draft);
     if (draft.kind == TransactionKind.purchase && draft.supplierId == null) {
       throw const TransactionValidationFailure(

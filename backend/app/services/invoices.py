@@ -1,4 +1,5 @@
-"""FR-OCR-01..03: upload -> OCR (unverified) -> merchant correction -> explicit confirmation -> purchase."""
+"""FR-OCR-01..03: upload -> OCR (unverified) -> merchant correction -> explicit confirmation -> purchase, or a sale
+when the paper is the shop's own memo to a customer (docs/architecture/customer_memo_sale_flow.md)."""
 import hashlib
 import os
 import re
@@ -8,7 +9,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_services.ocr.classify import POSTABLE_AS_PURCHASE, classify
+from ai_services.ocr.classify import POSTABLE_AS_PURCHASE, POSTABLE_AS_SALE, classify
 from ai_services.ocr.image import ocr_image
 from ai_services.ocr.pdf import PdfRejected, page_count, read_pdf_lines
 from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm
@@ -44,7 +45,27 @@ def to_out(record: InvoiceRecord) -> InvoiceOut:
                       document_type_candidates=(data.get("classification") or {}).get("candidates", []),
                       reader=data.get("reader"), image_width=(data.get("image") or {}).get("width"),
                       image_height=(data.get("image") or {}).get("height"), regions=data.get("regions") or {},
-                      voice=data.get("voice"))
+                      voice=data.get("voice"), **{key: data.get(key) for key in DETAIL_FIELDS})
+
+
+# Extra memo fields, passed through as extracted (null = not printed).
+DETAIL_FIELDS = ("customer_name", "customer_phone", "previous_due_paisa", "discount_paisa", "tax_paisa", "charges_paisa", "payment_method",
+                 "payment_reference", "invoice_time", "notes", "currency", "field_confidence", "review_fields",
+                 "suggested_transaction")
+LOW_FIELD_CONFIDENCE = 0.60  # a value Tesseract read with less than this must be checked by the merchant
+# What each paper would be in the books; only PURCHASE and SALE can be posted from here, the rest are for the merchant.
+SUGGESTED_TRANSACTION = {"PURCHASE_INVOICE": "PURCHASE", "SALES_INVOICE": "SALE", "EXPENSE_RECEIPT": "EXPENSE",
+                         "PAYMENT_RECEIPT": "PAYMENT", "CREDIT_NOTE": "RETURN", "DEBIT_NOTE": "RETURN",
+                         "RETURN_DOCUMENT": "RETURN", "DELIVERY_CHALLAN": "STOCK_IN"}
+
+
+def _field_confidence(regions: dict) -> tuple[dict, list[str]]:
+    """Per-field confidence from the OCR line each value was read from; None when no engine score exists."""
+    scores = {field: r.get("confidence") for field, r in regions.items() if isinstance(r, dict)}
+    scores["lines"] = [r.get("confidence") for r in regions.get("lines", [])]
+    low = [field for field, c in scores.items() if isinstance(c, float) and c < LOW_FIELD_CONFIDENCE]
+    low += [f"lines.{i}" for i, c in enumerate(scores["lines"]) if isinstance(c, float) and c < LOW_FIELD_CONFIDENCE]
+    return scores, low
 
 
 def _key(invoice_number: str) -> str:
@@ -52,15 +73,15 @@ def _key(invoice_number: str) -> str:
 
 
 def _confirmed_with_number(db: Session, shop_id: str, invoice_number: str, exclude: str):
-    """Confirmed, still-valid invoices of this shop with the same invoice number, as (record, supplier_id)."""
+    """Confirmed, still-valid invoices of this shop with the same invoice number, as (record, supplier_id, kind)."""
     if not _key(invoice_number):
         return []
     # shortcut: scans the shop's confirmed invoices in Python (number lives in JSON); index a column if this grows.
-    rows = db.execute(select(InvoiceRecord, Transaction.supplier_id)
+    rows = db.execute(select(InvoiceRecord, Transaction.supplier_id, Transaction.kind)
                       .join(Transaction, Transaction.id == InvoiceRecord.transaction_id)
                       .where(InvoiceRecord.shop_id == shop_id, InvoiceRecord.status == "CONFIRMED",
                              InvoiceRecord.id != exclude, Transaction.status != "CANCELLED"))
-    return [(r, sid) for r, sid in rows
+    return [(r, sid, kind) for r, sid, kind in rows
             if _key(((r.extraction or {}).get("verified") or {}).get("invoice_number", "")) == _key(invoice_number)]
 
 
@@ -156,10 +177,15 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
                     warnings.append("read_by_vision_ai")
         fields = extract_fields_with_llm(lines, products=products, suppliers=suppliers)
         document = classify(lines, shop.shop_name if shop else "")
+        regions = _regions(fields, lines, boxes)
+        scores, low = _field_confidence(regions)
+        if low:
+            warnings.append("low_confidence_field")
         return {**fields, "warnings": sorted({*fields["warnings"], *warnings}), "confidence": confidence,
                 "raw_lines": lines[:200], "pages": pages, "image": image, "preprocessing": preprocessing,
                 "reader": reader, "document_type": document["type"], "classification": document,
-                "regions": _regions(fields, lines, boxes)}
+                "regions": regions, "field_confidence": scores, "review_fields": low,
+                "suggested_transaction": SUGGESTED_TRANSACTION.get(document["type"])}
 
     try:
         result = ai.run(db, shop_id=ctx.shop_id, kind="ocr",
@@ -177,6 +203,13 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
     earlier = _confirmed_with_number(db, ctx.shop_id, result.get("invoice_number", ""), record.id)
     if same_file:
         warnings.add("duplicate_file")
+    reference = result.get("payment_reference")
+    # shortcut: scans this shop's records in Python; index payment_reference in a column if records grow large.
+    if reference and any((r.extraction or {}).get("payment_reference") == reference
+                         for r in db.scalars(select(InvoiceRecord).where(InvoiceRecord.shop_id == ctx.shop_id,
+                                                                         InvoiceRecord.id != record.id,
+                                                                         InvoiceRecord.status != "REJECTED"))):
+        warnings.add("duplicate_payment_reference")
     if earlier:
         warnings.add("duplicate_invoice_number")
     result = {**result, "warnings": sorted(warnings),
@@ -223,18 +256,23 @@ def confirm(db: Session, ctx: Ctx, invoice_id: str, data: InvoiceConfirmIn) -> T
         raise AppError("ERR-OCR-006")
     if data.invoice_date > utcnow().date():
         raise AppError("ERR-OCR-007")
-    if data.transaction.kind not in (None, "purchase") or not data.transaction.items:
+    kind = data.transaction.kind or "purchase"
+    if kind not in ("purchase", "sale") or not data.transaction.items:
         raise AppError("ERR-OCR-011")
-    # A quotation, order, statement or unrecognised paper never becomes a purchase unless the merchant says so.
+    # A quotation, order, statement or unrecognised paper is never posted unless the merchant says what it is;
+    # a supplier's invoice only as a purchase, the shop's own memo to a customer only as a sale.
     detected = (record.extraction or {}).get("document_type", "UNKNOWN")
-    if (data.document_type or detected) not in POSTABLE_AS_PURCHASE:
+    if (data.document_type or detected) not in (POSTABLE_AS_SALE if kind == "sale" else POSTABLE_AS_PURCHASE):
         raise AppError("ERR-OCR-016", 422, details={"document_type": detected})
-    # Same supplier + same invoice number already booked: posting it again would double the purchase and stock.
-    if any(sid == data.transaction.supplier_id
-           for _, sid in _confirmed_with_number(db, ctx.shop_id, data.invoice_number, record.id)):
+    # Same invoice number already booked: posting it again would double the stock and the balance. A supplier's
+    # number is unique per supplier; the shop's own memo numbers are unique in the shop.
+    earlier = _confirmed_with_number(db, ctx.shop_id, data.invoice_number, record.id)
+    if any((k == "sale") if kind == "sale" else (k == "purchase" and sid == data.transaction.supplier_id)
+           for _, sid, k in earlier):
         raise AppError("ERR-OCR-013", 409)
-    note = f"Invoice {data.invoice_number.strip()} ({data.invoice_date.isoformat()}) {data.transaction.note}".strip()
-    draft = data.transaction.model_copy(update={"kind": "purchase", "note": note})
+    label = "Memo" if kind == "sale" else "Invoice"
+    note = f"{label} {data.invoice_number.strip()} ({data.invoice_date.isoformat()}) {data.transaction.note}".strip()
+    draft = data.transaction.model_copy(update={"kind": kind, "note": note})
     transaction, _ = transactions.create(db, ctx, draft, source="ocr", invoice_id=record.id)
     record.status, record.transaction_id, record.decided_at = "CONFIRMED", transaction.id, utcnow()
     record.extraction = {**(record.extraction or {}), "verified": {

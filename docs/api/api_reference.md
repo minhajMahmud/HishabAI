@@ -78,7 +78,7 @@ Auth column key: **—** = public, **User** = valid session, **Shop** = valid se
   | Perm:notifications | `/notifications*` |
   | Perm:reports | `/reports/{type}` |
   | Owner | cancel and correct, due adjustment, `/finance/*` (incl. `/finance/profit-loss`), insights and forecast, `PUT /shop`, `/shop/members*` |
-  | Sync | `/sync/operations` checks each operation's gate. `transaction.cancel` and `due.adjust` are owner only. A refused operation fails with ERR-SEC-002 and the rest of the batch continues |
+  | Sync | `/sync/operations` checks each operation's gate. `transaction.cancel` and `transaction.return` need `corrections`; `due.adjust` is owner only. A refused operation fails with ERR-SEC-002 and the rest of the batch continues |
 
 - `ShopIn`: `{shop_name, owner_name, mobile, email?, address, district?, area?, business_type, opening_time "HH:mm", closing_time, description?, opening_cash_paisa}`. `district` and `area` (upazila, thana or area) are optional, at most 60 characters each (422 otherwise).
   - `business_type` is one of grocery, pharmacy, clothing, electronics, hardware, stationery, restaurant, other.
@@ -148,12 +148,13 @@ Stock is never written directly. It is the sum of inventory movements: opening, 
 | GET | `/transactions?kind=&status=&customer_id=&supplier_id=&start=&end=&limit=&offset=` | Shop | — | `TransactionOut[]` | |
 | GET | `/transactions/{id}` | Shop | — | `TransactionOut` | 404 TRANS-017 |
 | POST | `/transactions/{id}/cancel` | Shop | `{reason}` | `TransactionOut` (status `CANCELLED`) | TRANS-015; 409 TRANS-018 |
+| POST | `/transactions/{id}/return` | Shop (`corrections`) | `ReturnIn` | 201 `TransactionOut` (kind `saleReturn`/`purchaseReturn`, `returns_id` set; 200 when duplicate) | TRANS-004 (walk-in return not fully refunded), TRANS-008, TRANS-011, TRANS-012 (refund above value, or credit above the party's balance), TRANS-015; 409 TRANS-018 (not a confirmed sale/purchase), TRANS-019 (stock), TRANS-021 (more than is left to return) |
 | POST | `/transactions/{id}/correct` | Shop | `{reason, transaction: TransactionIn}` | 201 corrected `TransactionOut` (`corrects_id` set) | 409 TRANS-018 |
 | POST | `/payments` | Shop | `PaymentIn` | 201 `PaymentOut` (200 when duplicate) | PAY-001/002/005/008/009; 409 PAY-006/007 (more than the balance), PAY-013 |
 | GET | `/payments?direction=&party_id=&start=&end=` | Shop | — | `PaymentOut[]` | |
 | POST | `/payments/due-adjustments` | Shop | `DueAdjustIn` | 201 `LedgerOut` | PAY-010, PAY-011 (reason required); 409 PAY-010 (balance would go negative) |
 
-`TransactionIn`: `{id?, kind sale|purchase|expense, customer_id?, supplier_id?, items[{product_id, quantity > 0, unit_price_paisa ≥ 0, selling_price_paisa? (purchases only)}], paid_paisa, payment_method CASH|BANK|MOBILE_BANKING|OTHER, expense_category, expense_amount_paisa, note, occurred_at?}`.
+`TransactionIn`: `{id?, kind sale|purchase|expense, customer_id?, supplier_id?, items[{product_id, quantity > 0, unit_price_paisa ≥ 0, selling_price_paisa? (purchases only)}], paid_paisa, discount_paisa, tax_paisa, charges_paisa (sales and purchases; total = items − discount + tax + charges), payment_method CASH|BANK|MOBILE_BANKING|OTHER, expense_category, expense_amount_paisa, note, occurred_at?}`. Money fields are limited to ±10¹³ paisa (HTTP 422 beyond).
 
 The server calculates the totals:
 - Each line total is `round(quantity × unit_price)`, rounding halves up.
@@ -174,7 +175,17 @@ Effects, all in one database transaction:
 Cancellation and correction never delete anything:
 - **Cancel** adds reversing movements and a reversing ledger entry, then marks the transaction `CANCELLED`.
 - **Correct** cancels the original and creates the new version, linked by `corrects_id`.
-- Cancelling is refused if the reversal would take stock or the party's balance below zero. Refunds are not specified in the SRS.
+- Cancelling is refused if the reversal would take stock or the party's balance below zero.
+- Cancelling a sale or purchase is refused while it has returns that are not cancelled (409 TRANS-022).
+
+Returns (`ReturnIn`: `{id?, items[{product_id, quantity > 0}], refund_paisa ≥ 0, payment_method, reason, occurred_at?}`):
+- A return is a new transaction (`saleReturn` or `purchaseReturn`) linked to the original by `returns_id`. The original is never changed.
+- Prices come from the original, never the client. Value = items' share of the original × (original total ÷ original items total), so a purchase memo's discount/VAT/charges are returned in proportion. The return that takes the last units gets exactly what is left of the original total.
+- The quantity returned per product, over all returns that are not cancelled, can never exceed the original quantity.
+- `refund_paisa` is handed back now (`paid_paisa` of the return). The rest (`due_paisa`) comes off the customer's due or the supplier's outstanding. Taking off more than the balance is refused (refund instead); a walk-in sale return must be refunded in full.
+- Stock: a sale return adds the items back; a purchase return takes them out (refused if stock is short).
+- Reports and the dashboard show net figures: revenue, today's sales and the sales report subtract sale returns; purchases subtract purchase returns; cost of goods sold subtracts returned items at the original sale's cost. A sale refund in cash lowers the cash balance; a supplier refund in cash raises it.
+- Cancelling a return reverses exactly that return.
 
 `PaymentIn`: `{id?, direction customerReceipt|supplierPayment, party_id, amount_paisa > 0, method, reference, note, occurred_at?}`.
 
@@ -205,10 +216,10 @@ AI output is always a draft or an estimate. No AI endpoint writes a transaction 
 |---|---|---|---|---|---|
 | POST | `/voice/transcriptions` | Shop | multipart `audio` (≤ 15 MB, any format ffmpeg can decode) | `VoiceDraftOut` | VOICE-001 (empty); 422 VOICE-002 (unclear speech, low confidence), VOICE-012 (< 0.5 s), VOICE-013 (silent), VOICE-014 (> 120 s); 503 VOICE-003 (model unavailable or timed out) |
 | POST | `/voice/parse` | Shop | `{text}` | `VoiceDraftOut` | VOICE-001 |
-| POST | `/invoices` | Shop | multipart `image` (JPG/PNG/WEBP or PDF, checked by content, ≤ 10 MB, PDF ≤ `MAX_INVOICE_PAGES` = 10) | 201 `InvoiceOut` (`verified: false`; also `document_type`, `document_type_candidates`, `reader`, `image_width/height`, `regions` {field -> line, text, page, box [x,y,w,h]}, `subtotal/paid/due_paisa` null when not printed, `warnings`, `duplicate_of`) | 415 OCR-002; 413 OCR-003; 422 OCR-004 (nothing readable / broken PDF), OCR-014 (password PDF), OCR-015 (too many pages), OCR-017 (blurry), OCR-018 (too small), OCR-019 (too dark/faint); 503 OCR-005 |
+| POST | `/invoices` | Shop | multipart `image` (JPG/PNG/WEBP or PDF, checked by content, ≤ 10 MB, PDF ≤ `MAX_INVOICE_PAGES` = 10) | 201 `InvoiceOut` (`verified: false`; also `document_type`, `document_type_candidates`, `reader`, `image_width/height`, `regions` {field -> line, text, page, box [x,y,w,h]}, `subtotal/paid/due_paisa` null when not printed, `customer_name` and `customer_phone` (the buyer line of the shop's own memo; empty when none), `previous_due_paisa`, `discount/tax/charges_paisa`, `payment_method`, `payment_reference`, `invoice_time`, `notes`, `currency`, `field_confidence`, `review_fields`, `suggested_transaction`, `warnings`, `duplicate_of`) | 415 OCR-002; 413 OCR-003; 422 OCR-004 (nothing readable / broken PDF), OCR-014 (password PDF), OCR-015 (too many pages), OCR-017 (blurry), OCR-018 (too small), OCR-019 (too dark/faint); 503 OCR-005 |
 | GET | `/invoices/{id}` | Shop | — | `InvoiceOut` | |
 | POST | `/invoices/{id}/voice` | Shop | multipart `audio` **or** form field `text` | `InvoiceOut` with `voice` {transcript, paid_paisa, due_paisa, voice_total_paisa, payment_method, payment_date, supplier, supplier_candidates, conflicts [{field, document, voice}], warnings} | voice errors (VOICE-0xx) |
-| POST | `/invoices/{id}/confirm` | Shop | `{invoice_number, invoice_date, transaction: TransactionIn, document_type?}` (fields the merchant has corrected; `document_type` = merchant's choice) | 201 `TransactionOut` (purchase, `source: ocr`) | OCR-006/007/011; 422 OCR-016 (not a purchase invoice and the merchant did not say it is); 409 OCR-013 (same supplier + invoice number already confirmed and not cancelled); all transaction errors |
+| POST | `/invoices/{id}/confirm` | Shop (owner) | `{invoice_number, invoice_date, transaction: TransactionIn, document_type?}` (fields the merchant has corrected; `document_type` = merchant's choice). `transaction.kind` is `purchase` (default) or `sale` | 201 `TransactionOut` (`source: ocr`): a purchase for a `PURCHASE_INVOICE`, a sale for a `SALES_INVOICE` (the shop's own memo to a customer) | OCR-006/007; OCR-011 (kind not purchase/sale, or no items); 422 OCR-016 (paper and kind disagree: a purchase needs `PURCHASE_INVOICE`, a sale needs `SALES_INVOICE`); 409 OCR-013 (purchase: same supplier + number already confirmed; sale: the same memo number already confirmed as a sale of this shop; cancelled ones do not count); all transaction errors (for example 409 TRANS-019 stock, TRANS-004 walk-in with due) |
 | POST | `/invoices/{id}/reject` | Shop | — | `InvoiceOut` (`REJECTED`, nothing saved) | 409 if already confirmed |
 | GET | `/insights?lang=bn\|en` | Shop | — | `InsightOut[]` | 422 AI-002 (not enough data) |
 | GET | `/finance/cash-flow-forecast?days=1..90` | Shop | — | `ForecastOut` (`is_estimate: true`) | 422 FIN-004 (fewer than 7 days of history) |
@@ -262,6 +273,7 @@ Operation types and their payload schemas:
 | `stock.adjust` | `StockAdjustIn` |
 | `transaction.create` | `TransactionIn` (`payment_method: UNKNOWN` is accepted only for device records from before schema v2) |
 | `transaction.cancel` | `{id, reason}` |
+| `transaction.return` | `ReturnIn` plus `transaction_id` (the original); needs `corrections` |
 | `payment.create` | `PaymentIn` |
 | `due.adjust` | `DueAdjustIn` |
 

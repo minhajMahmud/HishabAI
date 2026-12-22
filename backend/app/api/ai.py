@@ -84,7 +84,7 @@ def get_invoice(invoice_id: str, ctx: CanInvoices, db: DB):
 
 @router.post("/invoices/{invoice_id}/confirm", response_model=TransactionOut, status_code=201, tags=["invoices"])
 def confirm_invoice(invoice_id: str, data: InvoiceConfirmIn, ctx: CanInvoices, db: DB):
-    ctx.require("purchases")
+    ctx.require("sales" if data.transaction.kind == "sale" else "purchases")
     transaction = invoices.confirm(db, ctx, invoice_id, data)
     db.commit()
     return transactions.to_out(transaction)

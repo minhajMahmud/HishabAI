@@ -12,7 +12,16 @@ from app.core.errors import MESSAGES, AppError
 from app.core.time import utcnow
 from app.models import SyncOperation
 from app.schemas.ai import SyncOperationIn, SyncResultOut, SyncStatusOut
-from app.schemas.business import CustomerIn, DueAdjustIn, PaymentIn, ProductIn, StockAdjustIn, SupplierIn, TransactionIn
+from app.schemas.business import (
+    CustomerIn,
+    DueAdjustIn,
+    PaymentIn,
+    ProductIn,
+    ReturnIn,
+    StockAdjustIn,
+    SupplierIn,
+    TransactionIn,
+)
 from app.services import inventory, parties, payments, transactions
 from app.services.context import Ctx
 
@@ -25,6 +34,10 @@ RETRYABLE = {"ERR-TRANS-003", "ERR-TRANS-005", "ERR-TRANS-017", "ERR-TRANS-019",
 class CancelOp(BaseModel):
     id: str
     reason: str
+
+
+class ReturnOp(ReturnIn):
+    transaction_id: str  # the original sale or purchase
 
 
 class SetActiveOp(BaseModel):
@@ -54,6 +67,7 @@ HANDLERS: dict[str, tuple[type[BaseModel], Callable[[Session, Ctx, BaseModel], b
     "stock.adjust": (StockAdjustIn, lambda db, ctx, p: inventory.adjust_stock(db, ctx, p)[1]),
     "transaction.create": (TransactionIn, lambda db, ctx, p: transactions.create(db, ctx, p, source="sync")[1]),
     "transaction.cancel": (CancelOp, _upsert(lambda db, ctx, p: transactions.cancel(db, ctx, p.id, p.reason))),
+    "transaction.return": (ReturnOp, lambda db, ctx, p: transactions.return_(db, ctx, p.transaction_id, p)[1]),
     "payment.create": (PaymentIn, lambda db, ctx, p: payments.record(db, ctx, p)[1]),
     "due.adjust": (DueAdjustIn, lambda db, ctx, p: payments.adjust_due(db, ctx, p)[1]),
 }
@@ -75,13 +89,13 @@ def _log(db: Session, ctx: Ctx, op: SyncOperationIn, digest: str, status: str, e
         row.applied_at = utcnow()
 
 
-# Same rules as the REST endpoints: adjusting a due is an owner decision (fraud-sensitive); cancelling needs the
-# `corrections` permission; everything else needs the worker permission the matching endpoint needs.
+# Same rules as the REST endpoints: adjusting a due is an owner decision (fraud-sensitive); cancelling and returns
+# (refunds) need the `corrections` permission; everything else needs the worker permission the matching endpoint needs.
 # None = owner only.
 OP_PERMISSION: dict[str, str | None] = {
     "customer.upsert": "customers", "customer.set_active": "customers", "supplier.upsert": "suppliers",
     "product.upsert": "inventory", "stock.adjust": "inventory", "payment.create": "payments",
-    "transaction.cancel": "corrections", "due.adjust": None,
+    "transaction.cancel": "corrections", "transaction.return": "corrections", "due.adjust": None,
 }
 
 

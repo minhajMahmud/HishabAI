@@ -30,6 +30,8 @@ class TransactionListItem extends StatelessWidget {
       TransactionKind.sale => s.sale,
       TransactionKind.purchase => s.purchase,
       TransactionKind.expense => s.expense,
+      TransactionKind.saleReturn => s.saleReturn,
+      TransactionKind.purchaseReturn => s.purchaseReturn,
     };
     final items = t.items.length == 1 && productName != null
         ? productName!(t.items.single.productId)

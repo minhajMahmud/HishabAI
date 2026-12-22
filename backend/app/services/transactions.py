@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.core.time import as_utc, occurred_at, utcnow
 from app.core.validators import PAYMENT_METHODS
 from app.models import Product, Transaction, TransactionItem
-from app.schemas.business import ItemOut, TransactionIn, TransactionOut
+from app.schemas.business import MAX_PAISA, ItemOut, ReturnIn, TransactionIn, TransactionOut
 from app.services import inventory, ledger, parties
 from app.services.audit import audit
 from app.services.context import Ctx
@@ -21,10 +21,18 @@ def to_out(t: Transaction, duplicate: bool = False) -> TransactionOut:
     return TransactionOut(
         id=t.id, kind=t.kind, customer_id=t.customer_id, supplier_id=t.supplier_id, party_name=t.party_name,
         total_paisa=t.total_paisa, paid_paisa=t.paid_paisa, due_paisa=t.due_paisa, payment_method=t.payment_method,
+        discount_paisa=t.discount_paisa or 0, tax_paisa=t.tax_paisa or 0, charges_paisa=t.charges_paisa or 0,
         expense_category=t.expense_category, note=t.note, occurred_at=t.occurred_at, source=t.source,
-        status=t.status, cancel_reason=t.cancel_reason, corrects_id=t.corrects_id, duplicate=duplicate,
+        status=t.status, cancel_reason=t.cancel_reason, corrects_id=t.corrects_id, returns_id=t.returns_id,
+        duplicate=duplicate,
         items=[ItemOut(product_id=i.product_id, quantity=float(i.quantity), unit_price_paisa=i.unit_price_paisa,
                        total_paisa=i.total_paisa) for i in t.items])
+
+
+RETURN_OF = {"sale": "saleReturn", "purchase": "purchaseReturn"}
+# Stock direction per kind (+1 adds stock); returns move stock and the party balance the opposite way.
+STOCK_SIGN = {"sale": -1, "purchase": 1, "saleReturn": 1, "purchaseReturn": -1, "expense": 0}
+LEDGER_SIGN = {"sale": 1, "purchase": 1, "saleReturn": -1, "purchaseReturn": -1, "expense": 1}
 
 
 def line_total(quantity: Decimal, unit_price: int) -> int:
@@ -60,7 +68,13 @@ def _validate(data: TransactionIn, source: str) -> tuple[list[tuple[str, Decimal
                 raise AppError("ERR-INV-009")
             lines.append((item.product_id, qty, item.unit_price_paisa, item.selling_price_paisa))
         total = sum(line_total(q, p) for _, q, p, _ in lines)
-    if total <= 0:
+    adjustments = (data.discount_paisa, data.tax_paisa, data.charges_paisa)
+    if any(a < 0 for a in adjustments):
+        raise AppError("ERR-TRANS-010")
+    if any(adjustments) and data.kind not in ("purchase", "sale"):
+        raise AppError("ERR-TRANS-015")  # memo adjustments: an expense is a single amount
+    total += data.tax_paisa + data.charges_paisa - data.discount_paisa
+    if total <= 0 or total > MAX_PAISA:
         raise AppError("ERR-TRANS-010")
     if data.paid_paisa > total:
         raise AppError("ERR-TRANS-012")
@@ -78,9 +92,13 @@ def _validate(data: TransactionIn, source: str) -> tuple[list[tuple[str, Decimal
     return lines, total
 
 
-def _same(existing: Transaction, data: TransactionIn, total: int) -> bool:
-    return (existing.kind, existing.customer_id, existing.supplier_id, existing.total_paisa, existing.paid_paisa) == (
-        data.kind, data.customer_id, data.supplier_id, total, data.paid_paisa)
+def _same(existing: Transaction, data: TransactionIn, total: int, lines) -> bool:
+    # Items too: the same total with different lines is a different sale and must not hide behind the replay.
+    stored = sorted((i.product_id, Decimal(i.quantity).quantize(inventory.QTY), i.unit_price_paisa)
+                    for i in existing.items)
+    return (existing.kind, existing.customer_id, existing.supplier_id, existing.total_paisa, existing.paid_paisa,
+            stored) == (data.kind, data.customer_id, data.supplier_id, total, data.paid_paisa,
+                        sorted((pid, qty, price) for pid, qty, price, _ in lines))
 
 
 def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual", invoice_id: str | None = None,
@@ -91,7 +109,7 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
         if existing is not None:
             if existing.shop_id != ctx.shop_id:
                 raise AppError("ERR-SEC-004", 403)
-            if not _same(existing, data, total):
+            if not _same(existing, data, total, lines):
                 raise AppError("ERR-TRANS-020", 409)
             return existing, True  # Replay of an already recorded transaction (FR-SYNC-04).
     at = occurred_at(data.occurred_at, "ERR-TRANS-014")
@@ -126,6 +144,7 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
     transaction = Transaction(
         shop_id=ctx.shop_id, kind=data.kind, customer_id=data.customer_id, supplier_id=data.supplier_id,
         party_name=party_name, total_paisa=total, paid_paisa=data.paid_paisa, due_paisa=total - data.paid_paisa,
+        discount_paisa=data.discount_paisa, tax_paisa=data.tax_paisa, charges_paisa=data.charges_paisa,
         payment_method=data.payment_method, expense_category=data.expense_category.strip()[:50], note=note,
         occurred_at=at, source=source, status="CONFIRMED", corrects_id=corrects_id, invoice_id=invoice_id,
         created_by=ctx.user_id)
@@ -174,25 +193,131 @@ def cancel(db: Session, ctx: Ctx, transaction_id: str, reason: str, at: datetime
     transaction = get(db, ctx, transaction_id, lock=True)
     if transaction.status == "CANCELLED":
         return transaction  # Idempotent.
+    if _returns(db, transaction.id):
+        raise AppError("ERR-TRANS-022", 409)
     when = occurred_at(at, "ERR-TRANS-014")
     for item in sorted(transaction.items, key=lambda i: i.product_id):
         inventory.get_product(db, ctx, item.product_id, lock=True)
-        reverse = item.quantity if transaction.kind == "sale" else -item.quantity
+        reverse = -STOCK_SIGN[transaction.kind] * item.quantity
         if inventory.stock(db, ctx.shop_id, item.product_id) + reverse < 0:
             raise AppError("ERR-TRANS-018", 409)
         inventory.add_movement(db, ctx, product_id=item.product_id, change=reverse, kind="cancellation",
                                reason=f"Cancellation: {reason}"[:255], at=when, transaction_id=transaction.id)
     if transaction.due_paisa > 0:
         party = {"customer_id": transaction.customer_id, "supplier_id": transaction.supplier_id}
+        reverse_due = -LEDGER_SIGN[transaction.kind] * transaction.due_paisa
         # Reversing more than the open balance would invent a refund/credit rule the SRS does not define.
-        if ledger.balance(db, ctx.shop_id, **party) < transaction.due_paisa:
+        if ledger.balance(db, ctx.shop_id, **party) + reverse_due < 0:
             raise AppError("ERR-TRANS-018", 409)
-        ledger.add(db, ctx, **party, delta=-transaction.due_paisa, source_type="cancellation",
+        ledger.add(db, ctx, **party, delta=reverse_due, source_type="cancellation",
                    source_id=transaction.id, description=f"Transaction cancellation: {reason}"[:255], occurred_at=when)
     transaction.status, transaction.cancelled_at, transaction.cancel_reason = "CANCELLED", utcnow(), reason[:255]
     audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="cancel", entity_type="transaction",
           entity_id=transaction.id, reason=reason)
     return transaction
+
+
+def _returns(db: Session, original_id: str) -> list[Transaction]:
+    return list(db.scalars(select(Transaction).where(Transaction.returns_id == original_id,
+                                                     Transaction.status == "CONFIRMED")))
+
+
+def return_(db: Session, ctx: Ctx, original_id: str, data: ReturnIn) -> tuple[Transaction, bool]:
+    """Give back part or all of a confirmed sale (stock comes back) or purchase (stock goes out).
+    Value uses the original prices, scaled by the original's discount/VAT/charges; never more than is left."""
+    reason = data.reason.strip()
+    if not reason or not data.items or data.payment_method not in PAYMENT_METHODS:
+        raise AppError("ERR-TRANS-015")
+    if data.refund_paisa < 0:
+        raise AppError("ERR-TRANS-011")
+    original = get(db, ctx, original_id, lock=True)  # Lock: two returns of one sale must not both pass.
+    if data.id:
+        existing = db.get(Transaction, data.id)
+        if existing is not None:
+            if existing.shop_id != ctx.shop_id:
+                raise AppError("ERR-SEC-004", 403)
+            if existing.returns_id != original.id or existing.paid_paisa != data.refund_paisa:
+                raise AppError("ERR-TRANS-020", 409)
+            return existing, True
+    if original.status != "CONFIRMED" or original.kind not in RETURN_OF:
+        raise AppError("ERR-TRANS-018", 409)
+    bought: dict[str, Decimal] = defaultdict(Decimal)
+    value_of: dict[str, int] = defaultdict(int)
+    for item in original.items:
+        bought[item.product_id] += Decimal(item.quantity)
+        value_of[item.product_id] += item.total_paisa
+    earlier = _returns(db, original.id)
+    left = dict(bought)
+    for r in earlier:
+        for item in r.items:
+            left[item.product_id] -= Decimal(item.quantity)
+    asked: dict[str, Decimal] = defaultdict(Decimal)
+    for item in data.items:
+        qty = inventory.quantity(item.quantity, "ERR-TRANS-008")
+        if qty <= 0:
+            raise AppError("ERR-TRANS-008")
+        if item.product_id not in bought:
+            raise AppError("ERR-TRANS-021", 409)
+        asked[item.product_id] += qty
+    if any(qty > left[pid] for pid, qty in asked.items()):
+        raise AppError("ERR-TRANS-021", 409)
+
+    lines = []  # (product_id, qty, average unit price) in the original's money
+    for pid, qty in sorted(asked.items()):
+        lines.append((pid, qty, int((Decimal(value_of[pid]) / bought[pid]).quantize(Decimal(1), ROUND_HALF_UP))))
+    items_total = sum(i.total_paisa for i in original.items)
+    already = sum(r.total_paisa for r in earlier)
+    if all(left[pid] == asked.get(pid, 0) for pid in bought):
+        total = original.total_paisa - already  # Last return takes exactly what is left: no rounding drift.
+    else:
+        exact = sum(Decimal(value_of[pid]) * qty / bought[pid] for pid, qty in asked.items())
+        total = int((exact * original.total_paisa / items_total).quantize(Decimal(1), ROUND_HALF_UP))
+        total = min(total, original.total_paisa - already)
+    if total <= 0:
+        raise AppError("ERR-TRANS-010")
+    if data.refund_paisa > total:
+        raise AppError("ERR-TRANS-012")
+    credit = total - data.refund_paisa
+    party = {"customer_id": original.customer_id, "supplier_id": original.supplier_id}
+    if credit > 0:
+        if not (original.customer_id or original.supplier_id):
+            raise AppError("ERR-TRANS-004")  # Walk-in sale: the return must be refunded in full.
+        if original.customer_id:
+            parties.get_customer(db, ctx, original.customer_id, lock=True)
+        else:
+            parties.get_supplier(db, ctx, original.supplier_id, lock=True)
+        # Taking more off than is owed would create shop credit, a rule the SRS does not define: refund it instead.
+        if ledger.balance(db, ctx.shop_id, **party) < credit:
+            raise AppError("ERR-TRANS-012")
+    kind = RETURN_OF[original.kind]
+    at = occurred_at(data.occurred_at, "ERR-TRANS-014")
+    for pid, qty, _ in lines:
+        inventory.get_product(db, ctx, pid, lock=True)
+        if STOCK_SIGN[kind] < 0 and inventory.stock(db, ctx.shop_id, pid) < qty:
+            raise AppError("ERR-TRANS-019", 409)
+    transaction = Transaction(
+        shop_id=ctx.shop_id, kind=kind, customer_id=original.customer_id, supplier_id=original.supplier_id,
+        party_name=original.party_name, total_paisa=total, paid_paisa=data.refund_paisa, due_paisa=credit,
+        payment_method=data.payment_method, note=reason[:500], occurred_at=at, source="manual",
+        status="CONFIRMED", returns_id=original.id, created_by=ctx.user_id)
+    if data.id:
+        transaction.id = data.id
+    db.add(transaction)
+    db.flush()
+    for position, (pid, qty, price) in enumerate(lines):
+        db.add(TransactionItem(shop_id=ctx.shop_id, transaction_id=transaction.id, product_id=pid,
+                               position=position, quantity=qty, unit_price_paisa=price,
+                               total_paisa=line_total(qty, price)))
+        inventory.add_movement(db, ctx, product_id=pid, change=STOCK_SIGN[kind] * qty, kind="return",
+                               reason=f"Return: {reason}"[:255], at=at, transaction_id=transaction.id)
+    if credit > 0:
+        ledger.add(db, ctx, **party, delta=-credit, source_type="transaction", source_id=transaction.id,
+                   description=kind, occurred_at=at)
+    db.flush()
+    db.refresh(transaction)
+    audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="return", entity_type="transaction",
+          entity_id=transaction.id, returns_id=original.id, total_paisa=total, refund_paisa=data.refund_paisa)
+    return transaction, False
 
 
 def correct(db: Session, ctx: Ctx, transaction_id: str, reason: str, data: TransactionIn) -> Transaction:

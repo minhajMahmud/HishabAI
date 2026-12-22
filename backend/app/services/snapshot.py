@@ -65,6 +65,7 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                           "party_name": t.party_name, "total_paisa": t.total_paisa, "paid_paisa": t.paid_paisa,
                           "due_paisa": t.due_paisa, "occurred_at": _iso(t.occurred_at), "note": t.note,
                           "payment_method": t.payment_method, "cancelled": t.status == "CANCELLED",
+                          "returns_id": t.returns_id,
                           "items": [{"id": i.id, "product_id": i.product_id, "quantity": float(i.quantity),
                                      "unit_price_paisa": i.unit_price_paisa, "total_paisa": i.total_paisa}
                                     for i in t.items]}

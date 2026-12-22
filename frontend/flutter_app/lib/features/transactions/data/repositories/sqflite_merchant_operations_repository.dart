@@ -20,7 +20,7 @@ class SqfliteMerchantOperationsRepository
     final directory = await getDatabasesPath();
     return openDatabase(
       '$directory/hishab_ai.db',
-      version: 4,
+      version: 5,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async {
         await db.execute('''
@@ -54,7 +54,8 @@ class SqfliteMerchantOperationsRepository
             paid_paisa INTEGER NOT NULL, due_paisa INTEGER NOT NULL,
             occurred_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
             payment_method TEXT NOT NULL DEFAULT 'CASH',
-            sync_status TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0
+            sync_status TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0,
+            returns_id TEXT
           )
         ''');
         await db.execute('''
@@ -137,6 +138,9 @@ class SqfliteMerchantOperationsRepository
           ]) {
             await db.execute('ALTER TABLE products ADD COLUMN $column');
           }
+        }
+        if (oldVersion < 5) {
+          await db.execute('ALTER TABLE transactions ADD COLUMN returns_id TEXT');
         }
       },
     );
@@ -586,6 +590,7 @@ class SqfliteMerchantOperationsRepository
           partyName: row['party_name'] as String?,
           note: row['note']! as String,
           isCancelled: row['cancelled'] == 1,
+          returnsId: row['returns_id'] as String?,
         ),
       );
     }
@@ -618,6 +623,8 @@ class SqfliteMerchantOperationsRepository
       TransactionKind.sale => 'customer',
       TransactionKind.purchase => 'supplier',
       TransactionKind.expense => null,
+      TransactionKind.saleReturn || TransactionKind.purchaseReturn =>
+        throw ArgumentError('Use returnTransaction for returns.'),
     };
     final partyId = draft.customerId ?? draft.supplierId;
     String? partyName;
@@ -744,6 +751,9 @@ class SqfliteMerchantOperationsRepository
             },
         ],
         'paid_paisa': draft.paidPaisa,
+        'discount_paisa': draft.discountPaisa,
+        'tax_paisa': draft.taxPaisa,
+        'charges_paisa': draft.chargesPaisa,
         'payment_method': draft.paymentMethod,
         'expense_category': draft.expenseCategory.trim(),
         'expense_amount_paisa': draft.expenseAmountPaisa,
@@ -790,6 +800,14 @@ class SqfliteMerchantOperationsRepository
       final kind = TransactionKind.values.byName(
         transaction['kind']! as String,
       );
+      final returns = await txn.query(
+        'transactions',
+        where: 'returns_id = ? AND shop_id = ? AND cancelled = 0',
+        whereArgs: [transactionId, shopId],
+      );
+      if (returns.isNotEmpty) {
+        throw StateError('This transaction has returns. Cancel the returns first.');
+      }
       final itemRows = await txn.query(
         'transaction_items',
         where: 'transaction_id = ? AND shop_id = ?',
@@ -797,7 +815,7 @@ class SqfliteMerchantOperationsRepository
       );
       for (final item in itemRows) {
         final quantity = (item['quantity']! as num).toDouble();
-        final reverse = kind == TransactionKind.sale ? quantity : -quantity;
+        final reverse = -_stockSign(kind) * quantity;
         if (await _stock(txn, shopId, item['product_id']! as String) + reverse <
             0) {
           throw StateError(
@@ -818,7 +836,7 @@ class SqfliteMerchantOperationsRepository
       final due = transaction['due_paisa']! as int;
       final partyId = transaction['party_id'] as String?;
       if (due > 0 && partyId != null) {
-        final partyType = kind == TransactionKind.sale
+        final partyType = kind.base == TransactionKind.sale
             ? 'customer'
             : 'supplier';
         await _insertLedger(
@@ -827,7 +845,7 @@ class SqfliteMerchantOperationsRepository
           partyType,
           partyId,
           'Transaction cancellation: ${reason.trim()}',
-          -due,
+          kind.isReturn ? due : -due,
           DateTime.now(),
         );
       }
@@ -846,6 +864,211 @@ class SqfliteMerchantOperationsRepository
         'reason': reason.trim(),
       });
     });
+  }
+
+  /// Stock direction per kind (+1 adds stock), the same table as the server.
+  static int _stockSign(TransactionKind kind) => switch (kind) {
+    TransactionKind.sale || TransactionKind.purchaseReturn => -1,
+    TransactionKind.purchase || TransactionKind.saleReturn => 1,
+    TransactionKind.expense => 0,
+  };
+
+  @override
+  Future<TransactionRecord> returnTransaction(
+    String shopId,
+    String transactionId, {
+    required Map<String, double> quantities,
+    required int refundPaisa,
+    required String paymentMethod,
+    required String reason,
+  }) async {
+    final asked = {
+      for (final e in quantities.entries)
+        if (e.value > 0) e.key: e.value,
+    };
+    if (reason.trim().isEmpty || asked.isEmpty || refundPaisa < 0) {
+      throw ArgumentError('A reason, items and a valid refund are required.');
+    }
+    final db = await _database;
+    final id = newClientId();
+    final now = DateTime.now();
+    late TransactionRecord stored;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        where: 'id = ? AND shop_id = ?',
+        whereArgs: [transactionId, shopId],
+      );
+      if (rows.isEmpty) throw StateError('Transaction not found.');
+      final original = rows.first;
+      final originalKind = TransactionKind.values.byName(
+        original['kind']! as String,
+      );
+      if (original['cancelled'] == 1 ||
+          originalKind.isReturn ||
+          originalKind == TransactionKind.expense) {
+        throw StateError('This transaction cannot be returned.');
+      }
+      final kind = originalKind == TransactionKind.sale
+          ? TransactionKind.saleReturn
+          : TransactionKind.purchaseReturn;
+      final left = await _returnable(txn, shopId, transactionId);
+      final bought = <String, double>{};
+      final valueOf = <String, int>{};
+      for (final item in await txn.query(
+        'transaction_items',
+        where: 'transaction_id = ? AND shop_id = ?',
+        whereArgs: [transactionId, shopId],
+      )) {
+        final pid = item['product_id']! as String;
+        bought[pid] = (bought[pid] ?? 0) + (item['quantity']! as num).toDouble();
+        valueOf[pid] = (valueOf[pid] ?? 0) + (item['total_paisa']! as int);
+      }
+      for (final e in asked.entries) {
+        if (e.value > (left[e.key] ?? 0) + 1e-9) {
+          throw StateError('The return quantity is more than what is left.');
+        }
+      }
+      final originalTotal = original['total_paisa']! as int;
+      final itemsTotal = valueOf.values.fold(0, (a, b) => a + b);
+      final earlier = await txn.rawQuery(
+        'SELECT COALESCE(SUM(total_paisa), 0) v FROM transactions '
+        'WHERE returns_id = ? AND shop_id = ? AND cancelled = 0',
+        [transactionId, shopId],
+      );
+      final remaining = originalTotal - (earlier.first['v']! as int);
+      final full = bought.keys.every(
+        (pid) => ((left[pid] ?? 0) - (asked[pid] ?? 0)).abs() < 1e-9,
+      );
+      // Same rule as the server: original prices scaled by the memo's discount/VAT/charges.
+      // shortcut: double math may differ from the server's Decimal by 1 paisa on a .5 tie; the next snapshot
+      // replaces the row with the server's value. Use integer math if exact offline totals are required.
+      final exact = asked.entries.fold<double>(
+        0,
+        (sum, e) => sum + valueOf[e.key]! * e.value / bought[e.key]!,
+      );
+      var total = full
+          ? remaining
+          : (exact * originalTotal / itemsTotal).round();
+      if (total > remaining) total = remaining;
+      if (total <= 0 || refundPaisa > total) {
+        throw StateError('The refund cannot exceed the value of the return.');
+      }
+      final credit = total - refundPaisa;
+      final partyId = original['party_id'] as String?;
+      if (credit > 0 && partyId == null) {
+        throw StateError('A walk-in return must be refunded in full.');
+      }
+      final sorted = asked.keys.toList()..sort();
+      final items = [
+        for (final pid in sorted)
+          TransactionItemDraft(
+            productId: pid,
+            quantity: asked[pid]!,
+            unitPricePaisa: (valueOf[pid]! / bought[pid]!).round(),
+          ),
+      ];
+      await txn.insert('transactions', {
+        'id': id,
+        'shop_id': shopId,
+        'kind': kind.name,
+        'party_id': partyId,
+        'party_name': original['party_name'],
+        'total_paisa': total,
+        'paid_paisa': refundPaisa,
+        'due_paisa': credit,
+        'payment_method': paymentMethod,
+        'occurred_at': now.toIso8601String(),
+        'note': reason.trim(),
+        'sync_status': 'PENDING',
+        'cancelled': 0,
+        'returns_id': transactionId,
+      });
+      for (final item in items) {
+        final change = _stockSign(kind) * item.quantity;
+        if (await _stock(txn, shopId, item.productId) + change < 0) {
+          throw StateError('The return would make stock negative.');
+        }
+        await txn.insert('transaction_items', {
+          'id': _newId(),
+          'shop_id': shopId,
+          'transaction_id': id,
+          'product_id': item.productId,
+          'quantity': item.quantity,
+          'unit_price_paisa': item.unitPricePaisa,
+          'total_paisa': item.totalPaisa,
+        });
+        await _insertMovement(
+          txn,
+          shopId,
+          item.productId,
+          id,
+          change,
+          'Return: ${reason.trim()}',
+          '',
+          now,
+        );
+      }
+      if (credit > 0) {
+        // _insertLedger refuses a negative balance: more than is owed must be refunded instead.
+        await _insertLedger(
+          txn,
+          shopId,
+          kind == TransactionKind.saleReturn ? 'customer' : 'supplier',
+          partyId!,
+          kind.name,
+          -credit,
+          now,
+        );
+      }
+      await _enqueue(txn, shopId, 'transaction.return', id, {
+        'id': id,
+        'transaction_id': transactionId,
+        'items': [
+          for (final item in items)
+            {'product_id': item.productId, 'quantity': item.quantity},
+        ],
+        'refund_paisa': refundPaisa,
+        'payment_method': paymentMethod,
+        'reason': reason.trim(),
+        'occurred_at': _utc(now),
+      });
+      stored = TransactionRecord(
+        id: id,
+        kind: kind,
+        totalPaisa: total,
+        paidPaisa: refundPaisa,
+        duePaisa: credit,
+        paymentMethod: paymentMethod,
+        occurredAt: now,
+        syncStatus: 'PENDING',
+        items: items,
+        partyId: partyId,
+        partyName: original['party_name'] as String?,
+        note: reason.trim(),
+        returnsId: transactionId,
+      );
+    });
+    return stored;
+  }
+
+  /// Quantity per product still returnable on [transactionId] (bought minus active returns).
+  static Future<Map<String, double>> _returnable(
+    DatabaseExecutor db,
+    String shopId,
+    String transactionId,
+  ) async {
+    final rows = await db.rawQuery(
+      'SELECT i.product_id pid, SUM(CASE WHEN i.transaction_id = ? THEN i.quantity '
+      'ELSE -i.quantity END) q FROM transaction_items i '
+      'JOIN transactions t ON t.id = i.transaction_id '
+      'WHERE i.shop_id = ? AND (t.id = ? OR (t.returns_id = ? AND t.cancelled = 0)) '
+      'GROUP BY i.product_id',
+      [transactionId, shopId, transactionId, transactionId],
+    );
+    return {
+      for (final r in rows) r['pid']! as String: (r['q']! as num).toDouble(),
+    };
   }
 
   @override
@@ -1482,6 +1705,7 @@ class SqfliteMerchantOperationsRepository
           'payment_method': t['payment_method'],
           'sync_status': 'SYNCED',
           'cancelled': t['cancelled'] == true ? 1 : 0,
+          'returns_id': t['returns_id'],
         });
         for (final i in (t['items'] as List).cast<Map<String, dynamic>>()) {
           await put('transaction_items', {

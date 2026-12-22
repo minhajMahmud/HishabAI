@@ -114,6 +114,14 @@ InvoiceExtraction invoiceFromJson(
     imageHeight: data['image_height'] as int?,
     regions: (data['regions'] as Map? ?? const {}).cast<String, dynamic>(),
     voice: (data['voice'] as Map?)?.cast<String, dynamic>(),
+    paymentMethod: data['payment_method'] as String?,
+    customerName: data['customer_name'] as String? ?? '',
+    previousDuePaisa: data['previous_due_paisa'] as int?,
+    customerPhone: data['customer_phone'] as String? ?? '',
+    reviewFields: (data['review_fields'] as List? ?? const []).cast<String>(),
+    discountPaisa: data['discount_paisa'] as int?,
+    taxPaisa: data['tax_paisa'] as int?,
+    chargesPaisa: data['charges_paisa'] as int?,
     lines: [
       for (final line in (data['lines'] as List).cast<Map<String, dynamic>>())
         InvoiceExtractionLine(

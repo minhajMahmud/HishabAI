@@ -62,7 +62,7 @@ class InvoiceLineOut(BaseModel):
 class InvoiceOut(BaseModel):
     id: str
     status: str
-    supplier_name: str
+    supplier_name: str  # whoever issued the paper (the header); on the shop's own memo that is the shop itself
     invoice_number: str
     invoice_date: date | None
     total_paisa: int | None
@@ -76,7 +76,8 @@ class InvoiceOut(BaseModel):
     due_paisa: int | None = None
     warnings: list[str] = []  # arithmetic, AI-sourced or duplicate findings the merchant must look at
     duplicate_of: str | None = None  # an earlier invoice record with the same file or invoice number
-    document_type: str = "UNKNOWN"  # see ai_services/ocr/classify.py; only PURCHASE_INVOICE posts as a purchase
+    document_type: str = "UNKNOWN"  # see ai_services/ocr/classify.py; PURCHASE_INVOICE posts as a purchase,
+    # SALES_INVOICE (the shop's own memo) as a sale
     document_type_candidates: list[str] = []
     reader: str | None = None  # tesseract | pdf-text | pdf+tesseract | vision/<model>
     image_width: int | None = None  # pixel size of the uploaded photo, for drawing region boxes
@@ -85,6 +86,21 @@ class InvoiceOut(BaseModel):
     # "uncertain" lists unresolved readings with their options. Boxes come from the OCR engine, never invented.
     regions: dict = {}
     voice: dict | None = None  # the merchant's spoken explanation compared with this document (conflicts listed)
+    customer_name: str | None = None  # the buyer line (ক্রেতা / Customer); "" when the memo names no buyer
+    customer_phone: str | None = None  # 01XXXXXXXXX from the buyer line; a header phone is the issuer's
+    # Further memo fields, null when not printed.
+    previous_due_paisa: int | None = None  # an older balance carried onto the memo, never this memo's due
+    discount_paisa: int | None = None
+    tax_paisa: int | None = None
+    charges_paisa: int | None = None
+    payment_method: str | None = None  # CASH | MOBILE_BANKING | BANK | CARD; null when none or several
+    payment_reference: str | None = None
+    invoice_time: str | None = None
+    notes: str | None = None
+    currency: str | None = None  # BDT unless another currency is printed; null when several
+    field_confidence: dict | None = None  # field -> OCR confidence of the line it came from (null: no score)
+    review_fields: list[str] | None = None  # fields read with low confidence
+    suggested_transaction: str | None = None  # PURCHASE | SALE | EXPENSE | PAYMENT | RETURN | STOCK_IN
 
 
 class InvoiceConfirmIn(BaseModel):

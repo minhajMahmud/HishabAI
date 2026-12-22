@@ -123,20 +123,27 @@ class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
         Index("ix_transactions_shop_time", "shop_id", "occurred_at"),
-        CheckConstraint("kind IN ('sale', 'purchase', 'expense')", name="ck_transactions_kind"),
+        CheckConstraint("kind IN ('sale', 'purchase', 'expense', 'saleReturn', 'purchaseReturn')",
+                        name="ck_transactions_kind"),
         CheckConstraint("total_paisa >= 0 AND paid_paisa >= 0 AND paid_paisa <= total_paisa", name="ck_transactions_amounts"),
         CheckConstraint("due_paisa = total_paisa - paid_paisa", name="ck_transactions_due"),
         CheckConstraint("status IN ('CONFIRMED', 'CANCELLED')", name="ck_transactions_status"),
+        CheckConstraint("discount_paisa >= 0 AND tax_paisa >= 0 AND charges_paisa >= 0",
+                        name="ck_transactions_adjustments"),
     )
     id: Mapped[str] = id_column()
     shop_id: Mapped[str] = shop_fk()
-    kind: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(20))
     customer_id: Mapped[str | None] = mapped_column(ForeignKey("customers.id", ondelete="RESTRICT"), index=True)
     supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id", ondelete="RESTRICT"), index=True)
     party_name: Mapped[str | None] = mapped_column(String(100))
     total_paisa: Mapped[int] = mapped_column(BigInteger)
     paid_paisa: Mapped[int] = mapped_column(BigInteger)
     due_paisa: Mapped[int] = mapped_column(BigInteger)
+    # Memo adjustments (sales and purchases): total = item lines - discount + tax + charges; stock moves by the items.
+    discount_paisa: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    tax_paisa: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    charges_paisa: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     payment_method: Mapped[str] = mapped_column(String(20))
     expense_category: Mapped[str] = mapped_column(String(50), default="")
     note: Mapped[str] = mapped_column(String(500), default="")
@@ -147,6 +154,8 @@ class Transaction(Base):
     cancel_reason: Mapped[str | None] = mapped_column(String(255))
     corrects_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"))
     invoice_id: Mapped[str | None] = mapped_column(ForeignKey("invoice_records.id", ondelete="RESTRICT"))
+    # saleReturn / purchaseReturn: the original sale or purchase this row gives back (partly or fully).
+    returns_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"), index=True)
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = created_column()
     items: Mapped[list["TransactionItem"]] = relationship(order_by="TransactionItem.position", lazy="selectin")
@@ -176,7 +185,7 @@ class InventoryMovement(Base):
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"))
     transaction_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"), index=True)
     quantity_change: Mapped[Decimal] = mapped_column(Quantity)
-    # sale | purchase | opening | adjustment | cancellation
+    # sale | purchase | opening | adjustment | cancellation | return
     kind: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(String(255))
     note: Mapped[str] = mapped_column(String(500), default="")

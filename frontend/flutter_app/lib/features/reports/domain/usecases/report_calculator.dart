@@ -63,25 +63,34 @@ abstract final class ReportCalculator {
     switch (type) {
       case ReportType.sales:
         return periodTransactions
-            .where((transaction) => transaction.kind == TransactionKind.sale)
+            .where(
+              (transaction) => transaction.kind.base == TransactionKind.sale,
+            )
             .map(
               (transaction) => ReportRow(
                 title: transaction.partyName ?? '',
                 detail: formatDateTime(transaction.occurredAt),
-                amountPaisa: transaction.totalPaisa,
+                // Returns count against the total, so the report shows net sales.
+                amountPaisa: transaction.kind.isReturn
+                    ? -transaction.totalPaisa
+                    : transaction.totalPaisa,
               ),
             )
             .toList();
       case ReportType.expensesAndPurchases:
         return periodTransactions
-            .where((transaction) => transaction.kind != TransactionKind.sale)
+            .where(
+              (transaction) => transaction.kind.base != TransactionKind.sale,
+            )
             .map(
               (transaction) => ReportRow(
                 title: transaction.kind.name,
                 detail: transaction.note.isEmpty
                     ? formatDateTime(transaction.occurredAt)
                     : transaction.note,
-                amountPaisa: transaction.totalPaisa,
+                amountPaisa: transaction.kind.isReturn
+                    ? -transaction.totalPaisa
+                    : transaction.totalPaisa,
               ),
             )
             .toList();
@@ -160,10 +169,11 @@ abstract final class ReportCalculator {
     ];
     final totals = {for (final d in days) d: 0};
     for (final t in transactions) {
-      if (t.isCancelled || t.kind != TransactionKind.sale) continue;
+      if (t.isCancelled || t.kind.base != TransactionKind.sale) continue;
       final local = t.occurredAt.toLocal();
       final day = DateTime(local.year, local.month, local.day);
-      if (totals.containsKey(day)) totals[day] = totals[day]! + t.totalPaisa;
+      final amount = t.kind.isReturn ? -t.totalPaisa : t.totalPaisa;
+      if (totals.containsKey(day)) totals[day] = totals[day]! + amount;
     }
     return [for (final d in days) (d, totals[d]!)];
   }

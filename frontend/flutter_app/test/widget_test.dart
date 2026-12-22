@@ -829,8 +829,12 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).at(4), '140.00');
       // Paid is unknown on this invoice: it starts empty (never a guessed 0) and the merchant fills it.
-      expect(find.byType(TextFormField).at(5), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField).at(5), '0');
+      final paidField = find.widgetWithText(
+        TextFormField,
+        en.invoicePaidAmount,
+      );
+      expect(paidField, findsOneWidget);
+      await tester.enterText(paidField, '0');
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text(en.confirmToStock),
