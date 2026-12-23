@@ -74,7 +74,9 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
                                        due_paisa=parsed["due_paisa"], payment_method=parsed["payment_method"],
                                        occurred_on=parsed["occurred_on"],
                                        customer_candidates=[candidate(c) for c in parsed["customer_candidates"]],
-                                       product_candidates=[candidate(c) for c in parsed["product_candidates"]]),
+                                       product_candidates=[candidate(c) for c in parsed["product_candidates"]],
+                                       spoken_customer_name=parsed.get("spoken_party_name"),
+                                       spoken_product_name=parsed.get("spoken_product_name")),
         validation=VoiceValidation(is_valid=not errors, requires_clarification=bool(errors),
                                    missing_fields=parsed["missing_fields"], warnings=parsed["warnings"],
                                    error_ids=sorted(set(errors))))

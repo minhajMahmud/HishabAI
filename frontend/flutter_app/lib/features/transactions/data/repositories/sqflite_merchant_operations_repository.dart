@@ -20,7 +20,7 @@ class SqfliteMerchantOperationsRepository
     final directory = await getDatabasesPath();
     return openDatabase(
       '$directory/hishab_ai.db',
-      version: 5,
+      version: 6,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async {
         await db.execute('''
@@ -44,7 +44,10 @@ class SqfliteMerchantOperationsRepository
             category TEXT NOT NULL, unit TEXT NOT NULL, purchase_price_paisa INTEGER NOT NULL,
             selling_price_paisa INTEGER NOT NULL, minimum_stock REAL NOT NULL,
             active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
-            supplier_id TEXT, image_id TEXT, image BLOB
+            supplier_id TEXT, image_id TEXT, image BLOB,
+            base_name TEXT NOT NULL DEFAULT '', variant TEXT NOT NULL DEFAULT '',
+            brand TEXT NOT NULL DEFAULT '', pack_unit TEXT NOT NULL DEFAULT '',
+            pack_quantity REAL NOT NULL DEFAULT 0
           )
         ''');
         await db.execute('''
@@ -139,8 +142,31 @@ class SqfliteMerchantOperationsRepository
             await db.execute('ALTER TABLE products ADD COLUMN $column');
           }
         }
-        if (oldVersion < 5) {
-          await db.execute('ALTER TABLE transactions ADD COLUMN returns_id TEXT');
+        // v5 meant returns on one branch and product variants on another; v6 adds whatever is missing.
+        if (oldVersion < 6) {
+          for (final (table, columns) in [
+            ('transactions', ['returns_id TEXT']),
+            (
+              'products',
+              [
+                "base_name TEXT NOT NULL DEFAULT ''",
+                "variant TEXT NOT NULL DEFAULT ''",
+                "brand TEXT NOT NULL DEFAULT ''",
+                "pack_unit TEXT NOT NULL DEFAULT ''",
+                'pack_quantity REAL NOT NULL DEFAULT 0',
+              ],
+            ),
+          ]) {
+            final existing = {
+              for (final row in await db.rawQuery('PRAGMA table_info($table)'))
+                row['name'],
+            };
+            for (final column in columns) {
+              if (!existing.contains(column.split(' ').first)) {
+                await db.execute('ALTER TABLE $table ADD COLUMN $column');
+              }
+            }
+          }
         }
       },
     );
@@ -355,6 +381,11 @@ class SqfliteMerchantOperationsRepository
             supplierId: row['supplier_id'] as String?,
             imageId: row['image_id'] as String?,
             image: row['image'] as Uint8List?,
+            baseName: row['base_name'] as String? ?? '',
+            variant: row['variant'] as String? ?? '',
+            brand: row['brand'] as String? ?? '',
+            packUnit: row['pack_unit'] as String? ?? '',
+            packQuantity: (row['pack_quantity'] as num? ?? 0).toDouble(),
           ),
         )
         .toList();
@@ -446,6 +477,7 @@ class SqfliteMerchantOperationsRepository
         'supplier_id': product.supplierId,
         'image_id': product.imageId,
         'image': product.image,
+        ..._variantColumns(product),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (old == null ||
           old['purchase_price_paisa'] != product.purchasePricePaisa ||
@@ -482,6 +514,7 @@ class SqfliteMerchantOperationsRepository
         'active': product.isActive,
         'opening_stock': old == null ? openingStock : 0,
         'supplier_id': product.supplierId,
+        ..._variantColumns(product),
         // A photo is uploaded only when it changed.
         if (old?['image_id'] != product.imageId) ...{
           'image': product.image == null ? null : base64Encode(product.image!),
@@ -503,8 +536,23 @@ class SqfliteMerchantOperationsRepository
       supplierId: product.supplierId,
       imageId: product.imageId,
       image: product.image,
+      baseName: product.baseName.trim(),
+      variant: product.variant.trim(),
+      brand: product.brand.trim(),
+      packUnit: product.hasPack ? product.packUnit.trim() : '',
+      packQuantity: product.hasPack ? product.packQuantity : 0,
     );
   }
+
+  /// Same names in the local table and in the product.upsert payload (backend ProductIn).
+  static Map<String, Object> _variantColumns(Product product) => {
+    'base_name': product.baseName.trim(),
+    'variant': product.variant.trim(),
+    'brand': product.brand.trim(),
+    // Half a pack (name without size) is dropped, as the server does.
+    'pack_unit': product.hasPack ? product.packUnit.trim() : '',
+    'pack_quantity': product.hasPack ? product.packQuantity : 0,
+  };
 
   @override
   Future<void> adjustStock(
@@ -806,7 +854,9 @@ class SqfliteMerchantOperationsRepository
         whereArgs: [transactionId, shopId],
       );
       if (returns.isNotEmpty) {
-        throw StateError('This transaction has returns. Cancel the returns first.');
+        throw StateError(
+          'This transaction has returns. Cancel the returns first.',
+        );
       }
       final itemRows = await txn.query(
         'transaction_items',
@@ -921,7 +971,8 @@ class SqfliteMerchantOperationsRepository
         whereArgs: [transactionId, shopId],
       )) {
         final pid = item['product_id']! as String;
-        bought[pid] = (bought[pid] ?? 0) + (item['quantity']! as num).toDouble();
+        bought[pid] =
+            (bought[pid] ?? 0) + (item['quantity']! as num).toDouble();
         valueOf[pid] = (valueOf[pid] ?? 0) + (item['total_paisa']! as int);
       }
       for (final e in asked.entries) {
@@ -1599,6 +1650,7 @@ class SqfliteMerchantOperationsRepository
         'customers',
         'suppliers',
         'products',
+        'price_history',
         'transactions',
         'transaction_items',
         'inventory_movements',
@@ -1646,6 +1698,20 @@ class SqfliteMerchantOperationsRepository
           'supplier_id': p['supplier_id'],
           'image_id': p['image_id'],
           'image': photos[p['image_id']],
+          'base_name': p['base_name'] ?? '',
+          'variant': p['variant'] ?? '',
+          'brand': p['brand'] ?? '',
+          'pack_unit': p['pack_unit'] ?? '',
+          'pack_quantity': p['pack_quantity'] ?? 0,
+        });
+      }
+      for (final h in rows('price_history')) {
+        await put('price_history', {
+          'id': h['id'],
+          'product_id': h['product_id'],
+          'purchase_price_paisa': h['purchase_price_paisa'],
+          'selling_price_paisa': h['selling_price_paisa'],
+          'effective_at': local(h['effective_at']),
         });
       }
       // History before the window arrives folded into one opening row per party or product.

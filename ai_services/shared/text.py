@@ -222,6 +222,7 @@ def match_candidates(words: list[str], candidates: list[tuple[str, str]], thresh
     threshold, so it is offered for selection but never chosen silently."""
     expanded = [name_variants(normalize(w)) for w in words]
     spoken = {v for variants in expanded for v in variants if len(v) >= 3}
+    spoken |= {_BN_TO_EN[w] for w in map(normalize, words) if w in _BN_TO_EN}  # 'চাল' offers 'Test Rice'
     found = []
     for cid, name in candidates:
         target = normalize(name).split()

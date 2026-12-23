@@ -49,6 +49,25 @@ def test_bangla_speech_matches_banglish_names():
     assert p("রহিমকে ৫০০ টাকা বাকি দিলাম", customers=[("x", "রহমান")])["customer"] is None
 
 
+def test_new_customer_name_is_offered_not_created():
+    r = p("রহিমকে ৫০০ টাকার মাল বাকি দিলাম", customers=[("c", "Fatama")])
+    assert r["customer"] is None and r["spoken_party_name"] == "রহিম"
+    assert p("আমাকে ৫০০ টাকা দিয়েছে", customers=[("c", "Fatama")])["spoken_party_name"] is None
+    assert p("ফাতেমাকে ৫০০ টাকা বাকি দিলাম", customers=[("c", "Fatama")])["spoken_party_name"] is None
+
+
+def test_spoken_names_for_new_customer_supplier_and_product():
+    r = p("বিকি এক কেজি চাল কিনেছে", customers=[("c", "Sania")], products=[("p1", "Test Rice")])
+    assert r["kind"] == "sale" and r["spoken_party_name"] == "বিকি"
+    assert [c["id"] for c in r["product_candidates"]] == ["p1"]  # চাল = rice, offered for selection
+    r = p("করিম থেকে ১০ কেজি চিনি ৮০ টাকা করে কিনলাম", products=[("p1", "Test Rice")], suppliers=[("s", "Foton")])
+    assert r["kind"] == "purchase" and r["spoken_party_name"] == "করিম" and r["spoken_product_name"] == "চিনি"
+    assert p("আমি ৫ লিটার সরিষা তেল কিনলাম")["spoken_party_name"] is None
+    r = p("আরমান থেকে দশ টাকা কেজি দরে পঞ্চাশ কেজি চাল কিনলাম", suppliers=[("s", "Foton")])
+    assert (r["quantity"], r["unit"], r["unit_price_paisa"], r["total_paisa"]) == (50, "kg", 1000, 50000)
+    assert p("২ কেজি চাল বিক্রি", products=[("p0", "চাল")])["spoken_product_name"] is None
+
+
 def test_product_ambiguity():
     products = [("p1", "মিনিকেট চাল"), ("p2", "নাজির চাল")]
     r = p("২ কেজি চাল ১৫০ টাকা করে বিক্রি করলাম", products=products)
@@ -147,3 +166,12 @@ def test_ai_numbers_must_have_been_said(monkeypatch):
     r = parser.parse("করিমকে চাল দিলাম 500 টাকার", [("c4", "করিম")], [], [], today=TODAY)
     assert r["total_paisa"] == 50000 and r["quantity"] is None and r["unit_price_paisa"] is None
     assert r["paid_paisa"] is None and "ai_value_not_in_text" in r["warnings"]
+
+
+def test_ai_names_must_have_been_said(monkeypatch):
+    from ai_services.transaction_parser import parser
+    monkeypatch.setenv("OLLAMA_ENABLED", "true")
+    monkeypatch.setattr(parser, "chat_json", lambda *_a, **_k: {
+        "kind": "sale", "party_name": "Sania", "product_name": "Test product"})
+    r = parser.parse("রহিম ৫ লিটার তেল কিনেছে", [("c5", "Sania")], [("p2", "Test product")], [], today=TODAY)
+    assert r["customer"] is None and r["product"] is None and "ai_value_not_in_text" in r["warnings"]

@@ -99,6 +99,13 @@ class Product(Base):
     # when to download it again.
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     image_id: Mapped[str | None] = mapped_column(String(36))
+    # Variant grouping: "মিনিকেট" (variant) of "চাল" (base_name). Empty base_name = a stand-alone product.
+    base_name: Mapped[str] = mapped_column(String(100), default="")
+    variant: Mapped[str] = mapped_column(String(100), default="")
+    brand: Mapped[str] = mapped_column(String(60), default="")
+    # Bought in packs: 1 pack_unit (বস্তা) = pack_quantity units (25 কেজি). Stock is always kept in `unit`.
+    pack_unit: Mapped[str] = mapped_column(String(20), default="")
+    pack_quantity: Mapped[Decimal] = mapped_column(Quantity, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

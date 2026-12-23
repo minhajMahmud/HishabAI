@@ -30,6 +30,9 @@ class VoiceExtraction(BaseModel):
     # Several records fit the spoken name: the merchant must pick one (nothing is chosen for them).
     customer_candidates: list[MatchOut] = []
     product_candidates: list[MatchOut] = []
+    # Said, but no customer has this name: the app offers to add it. Nothing is created by the server.
+    spoken_customer_name: str | None = None  # a supplier on purchases
+    spoken_product_name: str | None = None
 
 
 class VoiceValidation(BaseModel):

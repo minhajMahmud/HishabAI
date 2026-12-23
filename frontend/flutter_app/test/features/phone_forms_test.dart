@@ -104,20 +104,27 @@ void main() {
     await pick();
     expect(find.byTooltip(en.removePhoto), findsOneWidget);
 
+    // Category, base, variant, brand, opening quantity, buy, sell, minimum.
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'মিনিকেট চাল');
+    await tester.enterText(fields.at(0), 'মুদি');
     await tester.enterText(fields.at(1), 'চাল');
-    await tester.enterText(fields.at(3), '65');
-    await tester.enterText(fields.at(4), '75');
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.enterText(fields.at(2), 'মিনিকেট');
+    await tester.enterText(fields.at(5), '65');
+    await tester.enterText(fields.at(6), '75');
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>).last);
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('রহমান ট্রেডার্স').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(en.addProduct));
-    await tester.tap(find.text(en.addProduct));
+    await tester.ensureVisible(find.text(en.saveProductAction));
+    await tester.tap(find.text(en.saveProductAction));
     await tester.pump();
 
     final product = repository.saved.single;
+    expect(
+      (product.name, product.baseName, product.variant),
+      ('মিনিকেট চাল', 'চাল', 'মিনিকেট'),
+    );
     expect(product.supplierId, 's1');
     expect(product.image, png);
     expect(product.imageId, isNotEmpty);
@@ -180,11 +187,11 @@ void main() {
     );
     await tester.tap(find.byTooltip(en.increase));
     await tester.pump();
-    expect(find.text('৳ 144'), findsNWidgets(2)); // total and due
+    expect(find.text('৳ 144'), findsNWidgets(3)); // line, total and due
     await tester.tap(find.byTooltip(en.decrease));
     await tester.tap(find.byTooltip(en.decrease));
     await tester.pump();
-    expect(find.text('৳ 72'), findsNWidgets(2));
+    expect(find.text('৳ 72'), findsNWidgets(3));
   });
 
   testWidgets('add stock adds the arrived quantity to the current stock', (

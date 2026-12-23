@@ -11,11 +11,13 @@ import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
 import '../../../../shared/widgets/party_picker.dart';
 import '../../../inventory/presentation/widgets/product_row.dart';
+import '../widgets/product_picker_sheet.dart';
 import 'transaction_confirmation_screen.dart';
 import '../providers/merchant_operations_controller.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
 
 /// SCR-TRANS-02 — FR-TRANS-02, FR-SYNC-01, NFR-03.1, NFR-06.1.
+/// A sale or purchase is a bill of several products; each line can be typed per stock unit or per pack.
 class ManualTransactionScreen extends StatefulWidget {
   const ManualTransactionScreen({
     super.key,
@@ -51,14 +53,6 @@ class ManualTransactionScreen extends StatefulWidget {
 
 class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final _quantity = TextEditingController(
-    text: formatQuantity(widget.initialQuantity ?? 1),
-  );
-  late final _unitPrice = TextEditingController(
-    text: widget.initialUnitPricePaisa == null
-        ? ''
-        : moneyInput(widget.initialUnitPricePaisa!),
-  );
   late final _paid = TextEditingController(
     // Empty means nothing was paid yet.
     text: (widget.initialPaidPaisa ?? 0) == 0
@@ -75,14 +69,28 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
           ? TransactionKind.sale
           : TransactionKind.purchase);
   late String? _partyId = widget.initialCustomerId ?? widget.initialSupplierId;
-  late String? _productId = widget.initialProductId;
   late String _paymentMethod = widget.initialPaymentMethod ?? 'CASH';
+  late final List<BillLine> _lines = [
+    for (final p in widget.operations.products)
+      if (p.id == widget.initialProductId)
+        BillLine(
+          p,
+          quantity: widget.initialQuantity ?? 1,
+          pricePaisa:
+              widget.initialUnitPricePaisa ??
+              (_kind == TransactionKind.purchase
+                  ? p.purchasePricePaisa
+                  : p.sellingPricePaisa),
+        ),
+  ];
+  bool _showEmptyError = false;
   final _clientId = newClientId();
 
   @override
   void dispose() {
-    _quantity.dispose();
-    _unitPrice.dispose();
+    for (final line in _lines) {
+      line.dispose();
+    }
     _paid.dispose();
     _discount.dispose();
     _expenseAmount.dispose();
@@ -90,6 +98,14 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     _note.dispose();
     super.dispose();
   }
+
+  bool get _isExpense => _kind == TransactionKind.expense;
+
+  int get _itemsTotal => _lines.fold(0, (sum, line) => sum + line.totalPaisa);
+
+  int get _total => _isExpense
+      ? parseMoneyPaisa(_expenseAmount.text) ?? 0
+      : _itemsTotal - (parseMoneyPaisa(_discount.text) ?? 0);
 
   @override
   Widget build(BuildContext context) {
@@ -100,31 +116,10 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     final suppliers = widget.operations.suppliers
         .where((item) => item.isActive)
         .toList();
-    final products = widget.operations.products
-        .where((item) => item.isActive)
-        .toList();
     final partyNames = _kind == TransactionKind.sale
         ? {for (final party in customers) party.id: party.name}
         : {for (final party in suppliers) party.id: party.name};
-    final productNames = {
-      for (final product in products) product.id: product.name,
-    };
-    final selectedProducts = products.where(
-      (product) => product.id == _productId,
-    );
-    final Product? selectedProduct = selectedProducts.isEmpty
-        ? null
-        : selectedProducts.first;
-    final itemsTotal = ((parseQuantity(_quantity.text) ?? 0) *
-            (parseMoneyPaisa(_unitPrice.text) ?? 0))
-        .round();
-    final total = _kind == TransactionKind.expense
-        ? parseMoneyPaisa(_expenseAmount.text) ?? 0
-        : itemsTotal - (parseMoneyPaisa(_discount.text) ?? 0);
-
-    final price = _kind == TransactionKind.purchase
-        ? s.purchasePrice
-        : s.sellingPrice;
+    final total = _total;
     return Scaffold(
       appBar: HxAppBar(widget.saleOnly ? s.gaveOnCredit : s.newTransaction),
       body: Form(
@@ -154,11 +149,13 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                   if (kind == _kind) return;
                   _kind = kind;
                   _partyId = null;
-                  _productId = null;
-                  _unitPrice.clear();
+                  for (final line in _lines) {
+                    line.dispose();
+                  }
+                  _lines.clear();
                 }),
               ),
-            if (_kind != TransactionKind.expense)
+            if (!_isExpense)
               PartyPicker(
                 label: _kind == TransactionKind.sale ? s.customer : s.supplier,
                 hint: _kind == TransactionKind.sale
@@ -178,106 +175,41 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
               divided: false,
               padding: const EdgeInsets.all(14),
               children: [
-                if (_kind != TransactionKind.expense) ...[
-                  HxLabeled(
-                    s.productName,
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey(_kind),
-                      isExpanded: true,
-                      initialValue: productNames.containsKey(_productId)
-                          ? _productId
+                if (!_isExpense) ...[
+                  for (final line in _lines) ...[
+                    _LineCard(
+                      key: ObjectKey(line),
+                      line: line,
+                      purchase: _kind == TransactionKind.purchase,
+                      stockLimit: _kind == TransactionKind.sale
+                          ? _stockLimit(line)
                           : null,
-                      decoration: hxInput(
-                        icon: Icons.inventory_2_outlined,
-                        iconColor: AppColors.primary,
-                        hint: s.selectProduct,
-                      ),
-                      items: [
-                        for (final entry in productNames.entries)
-                          DropdownMenuItem(
-                            value: entry.key,
-                            child: Text(
-                              entry.value,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (value) => setState(() {
-                        _productId = value;
-                        final product = products
-                            .where((item) => item.id == value)
-                            .firstOrNull;
-                        if (product != null) {
-                          _unitPrice.text = moneyInput(
-                            _kind == TransactionKind.sale
-                                ? product.sellingPricePaisa
-                                : product.purchasePricePaisa,
-                          );
-                        }
+                      onChanged: () => setState(() {}),
+                      onRemove: () => setState(() {
+                        _lines.remove(line);
+                        line.dispose();
                       }),
-                      validator: (value) =>
-                          value == null ? s.selectProduct : null,
                     ),
-                  ),
-                  if (selectedProduct != null && _kind == TransactionKind.sale)
+                    const SizedBox(height: 12),
+                  ],
+                  if (_lines.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(bottom: 10),
                       child: Text(
-                        s.inStockNow(
-                          '${formatQuantity(selectedProduct.stock)} ${selectedProduct.unit}',
-                        ),
-                        style: Hx.body.copyWith(color: AppColors.primary),
-                      ),
-                    ),
-                  const SizedBox(height: 14),
-                  HxPair(
-                    HxLabeled(
-                      s.quantity,
-                      merge: false,
-                      child: TextFormField(
-                        controller: _quantity,
+                        s.noItemsYet,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.text,
+                        style: Hx.body.copyWith(
+                          color: _showEmptyError ? AppColors.due : null,
                         ),
-                        decoration: InputDecoration(
-                          errorMaxLines: 2,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                          ),
-                          prefixIcon: _step(Icons.remove, s.decrease, -1),
-                          suffixIcon: _step(Icons.add, s.increase, 1),
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setState(() {}),
-                        validator: (value) {
-                          final quantity = parseQuantity(value ?? '');
-                          if (quantity == null || quantity <= 0) {
-                            return s.quantity;
-                          }
-                          if (_kind == TransactionKind.sale &&
-                              selectedProduct != null &&
-                              quantity > selectedProduct.stock) {
-                            return s.stockLeft(
-                              '${formatQuantity(selectedProduct.stock)} ${selectedProduct.unit}',
-                            );
-                          }
-                          return null;
-                        },
                       ),
                     ),
-                    HxLabeled(
-                      price,
-                      child: _money(
-                        _unitPrice,
-                        (value) =>
-                            parseMoneyPaisa(value) == null ? price : null,
-                      ),
-                    ),
+                  HxButton(
+                    height: 50,
+                    icon: Icons.add_circle,
+                    label: _lines.isEmpty
+                        ? s.addProductToBill
+                        : s.addMoreProducts,
+                    onPressed: _addProducts,
                   ),
                 ] else ...[
                   HxLabeled(
@@ -311,7 +243,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                     child: _money(_discount, (value) {
                       if (value.trim().isEmpty) return null;
                       final discount = parseMoneyPaisa(value);
-                      return discount == null || discount >= itemsTotal
+                      return discount == null || discount >= _itemsTotal
                           ? s.discount
                           : null;
                     }),
@@ -325,7 +257,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                       final paid = value.trim().isEmpty
                           ? 0
                           : parseMoneyPaisa(value);
-                      return paid == null || paid > total ? s.paid : null;
+                      return paid == null || paid > _total ? s.paid : null;
                     }),
                   ),
                   HxLabeled(
@@ -389,23 +321,25 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     );
   }
 
-  /// Plus or minus button inside the quantity box; never goes below zero.
-  Widget _step(IconData icon, String tooltip, int by) => Padding(
-    padding: const EdgeInsets.all(6),
-    child: IconButton(
-      tooltip: tooltip,
-      color: AppColors.primary,
-      style: IconButton.styleFrom(
-        backgroundColor: AppColors.primaryLight,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      onPressed: () {
-        final next = (parseQuantity(_quantity.text) ?? 0) + by;
-        if (next > 0) setState(() => _quantity.text = formatQuantity(next));
-      },
-      icon: Icon(icon),
-    ),
-  );
+  /// Stock this line may still take: the product's stock minus the same product on other lines.
+  double _stockLimit(BillLine line) =>
+      line.product.stock -
+      _lines
+          .where((l) => l != line && l.product.id == line.product.id)
+          .fold(0.0, (sum, l) => sum + (l.stockQuantity ?? 0));
+
+  Future<void> _addProducts() async {
+    final picked = await pickBillProducts(
+      context,
+      operations: widget.operations,
+      kind: _kind,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _lines.addAll(picked);
+      _showEmptyError = false;
+    });
+  }
 
   Widget _money(
     TextEditingController controller,
@@ -419,18 +353,15 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
   );
 
   void _continue() {
-    if (!_formKey.currentState!.validate()) return;
+    final valid = _formKey.currentState!.validate();
+    if (!_isExpense && _lines.isEmpty) {
+      setState(() => _showEmptyError = true);
+      return;
+    }
+    if (!valid) return;
     final draft = TransactionDraft(
       kind: _kind,
-      items: _kind == TransactionKind.expense
-          ? const []
-          : [
-              TransactionItemDraft(
-                productId: _productId!,
-                quantity: parseQuantity(_quantity.text)!,
-                unitPricePaisa: parseMoneyPaisa(_unitPrice.text)!,
-              ),
-            ],
+      items: _isExpense ? const [] : [for (final l in _lines) l.toDraft()],
       paidPaisa: parseMoneyPaisa(_paid.text) ?? 0,
       discountPaisa: _kind == TransactionKind.expense
           ? 0
@@ -450,6 +381,209 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
           draft: draft,
           operations: widget.operations,
         ),
+      ),
+    );
+  }
+}
+
+/// One bill line: picture, "চাল › মিনিকেট", badge, line total, delete; quantity, unit, price.
+class _LineCard extends StatelessWidget {
+  const _LineCard({
+    super.key,
+    required this.line,
+    required this.purchase,
+    required this.onChanged,
+    required this.onRemove,
+    this.stockLimit,
+  });
+
+  final BillLine line;
+  final bool purchase;
+  final VoidCallback onChanged;
+  final VoidCallback onRemove;
+
+  /// Sales only: the most this line may sell, in the stock unit.
+  final double? stockLimit;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final p = line.product;
+    final title = p.baseName.isEmpty ? p.name : '${p.baseName} › ${p.variant}';
+    final priceLabel = purchase ? s.pricePerUnit(line.unit) : s.unitPriceLabel;
+    final quantity = HxLabeled(
+      s.quantity,
+      merge: false,
+      child: QuantityStepper(
+        controller: line.quantity,
+        onChanged: onChanged,
+        validator: (value) {
+          final q = parseQuantity(value ?? '');
+          if (q == null || q <= 0) return s.quantity;
+          final limit = stockLimit;
+          if (limit != null && (line.stockQuantity ?? 0) > limit) {
+            return s.stockLeft('${formatQuantity(limit)} ${p.unit}');
+          }
+          return null;
+        },
+      ),
+    );
+    final unit = HxLabeled(
+      s.unit,
+      child: unitDropdown(p, line.unit, (next) {
+        line.switchUnit(next);
+        onChanged();
+      }),
+    );
+    final price = HxLabeled(
+      priceLabel,
+      child: TextFormField(
+        controller: line.price,
+        decoration: hxInput(hint: '0.00', money: true),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) => onChanged(),
+        validator: (value) =>
+            parseMoneyPaisa(value ?? '') == null ? priceLabel : null,
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.outline),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
+            children: [
+              ProductThumb(p, size: 60),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Hx.section.copyWith(fontSize: 17),
+                    ),
+                    if (purchase)
+                      _Badge(
+                        line.isNew ? s.newVariant : s.addedBefore,
+                        fresh: line.isNew,
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                formatMoney(line.totalPaisa),
+                style: Hx.amount.copyWith(
+                  fontSize: 18,
+                  color: AppColors.primary,
+                ),
+              ),
+              IconButton(
+                tooltip: s.removeItem,
+                color: AppColors.due,
+                onPressed: onRemove,
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth >= 440
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 10,
+                    children: [
+                      Expanded(flex: 5, child: quantity),
+                      Expanded(flex: 4, child: unit),
+                      Expanded(flex: 5, child: price),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [HxPair(quantity, unit), price],
+                  ),
+          ),
+          if (line.inPacks)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.shopping_bag_outlined,
+                    size: 18,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.packConversion(
+                        p.packUnit,
+                        formatQuantity(p.packQuantity),
+                        p.unit,
+                        formatQuantity(line.stockQuantity ?? 0),
+                      ),
+                      style: Hx.body.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "✓ আগে যোগ করা" (green) or "নতুন ধরন" (purple).
+class _Badge extends StatelessWidget {
+  const _Badge(this.label, {required this.fresh});
+
+  final String label;
+  final bool fresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = fresh ? AppColors.primary : AppColors.success;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: fresh ? AppColors.primaryLight : Hx.successTint,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (!fresh) Icon(Icons.check, size: 14, color: color),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

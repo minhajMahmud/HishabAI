@@ -25,17 +25,30 @@ bool isProductPhoto(Uint8List bytes) {
           (at(0, 'RIFF'.codeUnits) && at(8, 'WEBP'.codeUnits)));
 }
 
+/// Full product name from its base and variant: "মিনিকেট চাল", or the base alone.
+String productNameOf(String base, String variant) {
+  final b = base.trim(), v = variant.trim();
+  if (v.isEmpty) return b;
+  if (b.isEmpty) return v;
+  return '$v $b';
+}
+
 /// SCR-INV-03 — FR-INV-01, FR-INV-06. Stock is changed only by inventory movements.
+/// A product is a base ("চাল") plus an optional variant ("মিনিকেট"); its name is built from both.
 class AddProductScreen extends StatefulWidget {
   const AddProductScreen({
     super.key,
     required this.operations,
     this.product,
+    this.variantOf,
     this.pickImage,
   });
 
   final MerchantOperationsController operations;
   final Product? product;
+
+  /// Adds a new variant next to this product: its category, base, unit, pack and supplier are copied.
+  final Product? variantOf;
 
   /// Replaces the device's picker in tests.
   final Future<XFile?> Function(ImageSource source)? pickImage;
@@ -46,81 +59,79 @@ class AddProductScreen extends StatefulWidget {
 
 class _AddProductScreenState extends State<AddProductScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.product?.name);
-  late final _category = TextEditingController(text: widget.product?.category);
-  late final _unit = TextEditingController(text: widget.product?.unit);
-  late final _purchase = TextEditingController(
-    text: widget.product == null
+  late final Product? _p = widget.product;
+  late final Product? _template = widget.product ?? widget.variantOf;
+  late final _category = TextEditingController(text: _template?.category);
+  // An older product without a base keeps its full name as the base, so its name does not change.
+  late final _base = TextEditingController(
+    text: _template == null
         ? ''
-        : moneyInput(widget.product!.purchasePricePaisa),
+        : (_template.baseName.isEmpty ? _template.name : _template.baseName),
+  );
+  late final _variant = TextEditingController(text: _p?.variant);
+  late final _brand = TextEditingController(text: _p?.brand);
+  late final _unit = TextEditingController(text: _template?.unit);
+  late final _packQuantity = TextEditingController(
+    text: (_template?.hasPack ?? false)
+        ? formatQuantity(_template!.packQuantity)
+        : '',
+  );
+  late String _packUnit = (_template?.hasPack ?? false)
+      ? _template!.packUnit
+      : '';
+  late final _purchase = TextEditingController(
+    text: _p == null ? '' : moneyInput(_p.purchasePricePaisa),
   );
   late final _selling = TextEditingController(
-    text: widget.product == null
-        ? ''
-        : moneyInput(widget.product!.sellingPricePaisa),
+    text: _p == null ? '' : moneyInput(_p.sellingPricePaisa),
   );
   late final _minimum = TextEditingController(
-    text: widget.product == null
-        ? ''
-        : formatQuantity(widget.product!.minimumStock),
+    text: _p == null ? '' : formatQuantity(_p.minimumStock),
   );
   final _opening = TextEditingController();
-  late String? _supplierId = widget.product?.supplierId;
-  late String? _imageId = widget.product?.imageId;
-  late Uint8List? _photo = widget.product?.image;
+  late String? _supplierId = _template?.supplierId;
+  late String? _imageId = _p?.imageId;
+  late Uint8List? _photo = _p?.image;
+  bool _another = false;
   bool _busy = false;
+
+  late bool _customUnit =
+      _template != null &&
+      !AppStrings.bn.unitChoices.contains(_template.unit) &&
+      !AppStrings.en.unitChoices.contains(_template.unit);
 
   @override
   void dispose() {
-    _name.dispose();
-    _category.dispose();
-    _unit.dispose();
-    _purchase.dispose();
-    _selling.dispose();
-    _minimum.dispose();
-    _opening.dispose();
+    for (final c in [
+      _category,
+      _base,
+      _variant,
+      _brand,
+      _unit,
+      _packQuantity,
+      _purchase,
+      _selling,
+      _minimum,
+      _opening,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
-
-  late bool _customUnit =
-      widget.product != null &&
-      !AppStrings.bn.unitChoices.contains(widget.product!.unit) &&
-      !AppStrings.en.unitChoices.contains(widget.product!.unit);
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final editing = widget.product != null;
+    final editing = _p != null;
     if (!editing && _unit.text.isEmpty && !_customUnit) {
-      _unit.text = s.unitChoices.first;
+      _unit.text = s.unitChoices[1 % s.unitChoices.length];
     }
+    final active = widget.operations.products.where((p) => p.isActive);
     final suppliers = widget.operations.suppliers
         .where((item) => item.isActive || item.id == _supplierId)
         .toList();
-    final categories = {
-      for (final p in widget.operations.products)
-        if (p.isActive) p.category,
-    };
-    final category = HxLabeled(
-      s.category,
-      child: _field(
-        _category,
-        s.category,
-        required: true,
-        hint: s.categoryHint,
-        suffix: categories.isEmpty
-            ? null
-            : PopupMenuButton<String>(
-                tooltip: s.chooseCategory,
-                icon: const Icon(Icons.keyboard_arrow_down),
-                onSelected: (value) => _category.text = value,
-                itemBuilder: (_) => [
-                  for (final name in categories)
-                    PopupMenuItem(value: name, child: Text(name)),
-                ],
-              ),
-      ),
-    );
+    final categories = {for (final p in active) p.category}.toList()..sort();
+    final bases = {for (final p in active) p.group}.toList()..sort();
     return Scaffold(
       appBar: HxAppBar(editing ? s.productDetails : s.addNewProduct),
       body: Form(
@@ -131,146 +142,101 @@ class _AddProductScreenState extends State<AddProductScreen> {
               divided: false,
               padding: const EdgeInsets.all(14),
               children: [
-                Row(
-                  children: [
-                    Stack(
-                      children: [
-                        ListenableBuilder(
-                          listenable: _name,
-                          builder: (context, _) => ProductThumb(
-                            Product(
-                              name: _name.text,
-                              category: _category.text,
-                              unit: '',
-                              purchasePricePaisa: 0,
-                              sellingPricePaisa: 0,
-                              minimumStock: 0,
-                              image: _photo,
-                            ),
-                            size: 136,
-                          ),
-                        ),
-                        if (_imageId != null)
-                          Positioned(
-                            right: 2,
-                            top: 2,
-                            child: IconButton.filled(
-                              tooltip: s.removePhoto,
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: AppColors.text,
-                              ),
-                              iconSize: 20,
-                              onPressed: () => setState(() {
-                                _imageId = null;
-                                _photo = null;
-                              }),
-                              icon: const Icon(Icons.close),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 10,
-                        children: [
-                          Text(
-                            s.productPhoto,
-                            style: Hx.section.copyWith(fontSize: 17),
-                          ),
-                          HxButton(
-                            height: 44,
-                            icon: Icons.photo_camera_outlined,
-                            label: s.takePhoto,
-                            onPressed: () => _pick(ImageSource.camera),
-                          ),
-                          HxButton(
-                            height: 44,
-                            icon: Icons.image_outlined,
-                            label: s.fromGallery,
-                            onPressed: () => _pick(ImageSource.gallery),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            Hx.gap,
-            HxCard(
-              divided: false,
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
-              children: [
+                _photoRow(s),
+                const SizedBox(height: 16),
                 HxLabeled(
-                  s.productName,
+                  s.category,
                   child: _field(
-                    _name,
-                    s.productName,
+                    _category,
+                    s.category,
                     required: true,
-                    hint: s.productNameHint,
+                    hint: s.categoryHint,
+                    suffix: _menu(s.chooseCategory, categories, _category),
                   ),
                 ),
-                if (editing)
-                  category
-                else
-                  HxPair(
-                    category,
-                    HxLabeled(
-                      s.quantityLabel,
-                      child: _field(_opening, s.quantityLabel, hint: '20'),
-                    ),
-                  ),
-                Text(s.unit, style: Hx.section),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final unit in s.unitChoices)
-                      HxChip(
-                        label: unit,
-                        color: AppColors.primaryLight,
-                        selected: !_customUnit && _unit.text == unit,
-                        onTap: () => setState(() {
-                          _customUnit = false;
-                          _unit.text = unit;
+                Hx.gap,
+                HxLabeled(
+                  s.baseProduct,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: _field(
+                          _base,
+                          s.baseProduct,
+                          required: true,
+                          hint: s.baseProductHint,
+                          suffix: _menu(s.baseProduct, bases, _base),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: _sideButton(s.newBaseProduct, () {
+                          _base.clear();
+                          _variant.clear();
                         }),
                       ),
-                    HxChip(
-                      label: s.other,
-                      color: AppColors.primaryLight,
-                      selected: _customUnit,
-                      onTap: () => setState(() {
-                        _customUnit = true;
-                        _unit.clear();
-                      }),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 14),
-                if (_customUnit) _field(_unit, s.unit, required: true),
+                Hx.gap,
+                HxLabeled(
+                  s.variantField,
+                  child: _field(_variant, s.variantField, hint: s.variantHint),
+                ),
+                Hx.gap,
+                HxPair(
+                  HxLabeled(
+                    s.brandOptional,
+                    child: _field(_brand, s.brandOptional, hint: s.brandHint),
+                  ),
+                  HxLabeled(s.packSizeOptional, child: _packUnitPicker(s)),
+                ),
+                if (_packUnit.isNotEmpty) ...[
+                  Hx.gap,
+                  ListenableBuilder(
+                    listenable: _unit,
+                    builder: (context, _) => HxLabeled(
+                      '$_packUnit: ${s.packHowMany(_unitLabel(s))}',
+                      child: _field(
+                        _packQuantity,
+                        s.packHowMany(_unitLabel(s)),
+                        required: true,
+                        quantity: true,
+                        hint: s.packHowMany(_unitLabel(s)),
+                      ),
+                    ),
+                  ),
+                ],
+                Hx.gap,
+                HxPair(
+                  HxLabeled(
+                    s.quantityLabel,
+                    child: editing
+                        ? _readOnly('${formatQuantity(_p.stock)} ${_p.unit}')
+                        : _field(_opening, s.quantityLabel, hint: '0'),
+                  ),
+                  HxLabeled(s.unit, child: _unitPicker(s)),
+                ),
+                if (_customUnit) ...[
+                  const SizedBox(height: 10),
+                  _field(_unit, s.unit, required: true),
+                ],
+                Hx.gap,
                 ListenableBuilder(
                   listenable: _unit,
-                  builder: (context, _) {
-                    final unit = _unit.text.trim().isEmpty
-                        ? s.unit
-                        : _unit.text.trim();
-                    final buy = s.purchasePricePer(unit);
-                    final sell = s.sellingPricePer(unit);
-                    return HxPair(
-                      HxLabeled(
-                        buy,
-                        child: _field(_purchase, buy, money: true),
-                      ),
-                      HxLabeled(
-                        sell,
-                        child: _field(_selling, sell, money: true),
-                      ),
-                    );
-                  },
+                  builder: (context, _) => HxPair(
+                    HxLabeled(
+                      s.buyPriceSlash(_unitLabel(s)),
+                      child: _field(_purchase, s.purchasePrice, money: true),
+                    ),
+                    HxLabeled(
+                      s.sellPriceSlash(_unitLabel(s)),
+                      child: _field(_selling, s.sellingPrice, money: true),
+                    ),
+                  ),
                 ),
                 ListenableBuilder(
                   listenable: Listenable.merge([_purchase, _selling]),
@@ -281,7 +247,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
                       return const SizedBox();
                     }
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.only(top: 10),
                       child: HxNotice(
                         tone: HxTone.warning,
                         title: s.lossWarning,
@@ -289,7 +255,8 @@ class _AddProductScreenState extends State<AddProductScreen> {
                     );
                   },
                 ),
-                if (suppliers.isNotEmpty)
+                if (suppliers.isNotEmpty) ...[
+                  Hx.gap,
                   HxLabeled(
                     s.supplier,
                     child: HxField(
@@ -314,10 +281,26 @@ class _AddProductScreenState extends State<AddProductScreen> {
                       ),
                     ),
                   ),
+                ],
+                Hx.gap,
                 HxLabeled(
                   s.minimumStock,
-                  child: _field(_minimum, s.minimumStock, hint: '0'),
+                  child: _field(
+                    _minimum,
+                    s.minimumStock,
+                    hint: '0',
+                    quantity: true,
+                  ),
                 ),
+                if (!editing)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _another,
+                    title: Text(s.addAnotherVariant, style: Hx.body),
+                    onChanged: (value) =>
+                        setState(() => _another = value ?? false),
+                  ),
               ],
             ),
             const SizedBox(height: 16),
@@ -325,7 +308,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
               kind: HxButtonKind.filled,
               height: 54,
               icon: editing ? Icons.check : Icons.add,
-              label: editing ? s.save : s.addProduct,
+              label: editing ? s.save : s.saveProductAction,
               busy: _busy,
               onPressed: _save,
             ),
@@ -335,38 +318,176 @@ class _AddProductScreenState extends State<AddProductScreen> {
     );
   }
 
+  String _unitLabel(AppStrings s) =>
+      _unit.text.trim().isEmpty ? s.unit : _unit.text.trim();
+
+  Widget _photoRow(AppStrings s) => Row(
+    children: [
+      Stack(
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([_base, _variant]),
+            builder: (context, _) => ProductThumb(
+              Product(
+                name: productNameOf(_base.text, _variant.text),
+                category: _category.text,
+                unit: '',
+                purchasePricePaisa: 0,
+                sellingPricePaisa: 0,
+                minimumStock: 0,
+                image: _photo,
+              ),
+              size: 128,
+            ),
+          ),
+          if (_imageId != null)
+            Positioned(
+              right: 2,
+              top: 2,
+              child: IconButton.filled(
+                tooltip: s.removePhoto,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.text,
+                ),
+                iconSize: 20,
+                onPressed: () => setState(() {
+                  _imageId = null;
+                  _photo = null;
+                }),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Text(s.productPhoto, style: Hx.section.copyWith(fontSize: 17)),
+            HxButton(
+              height: 48,
+              icon: Icons.photo_camera_outlined,
+              label: s.takePhoto,
+              onPressed: () => _pick(ImageSource.camera),
+            ),
+            HxButton(
+              height: 48,
+              icon: Icons.image_outlined,
+              label: s.fromGallery,
+              onPressed: () => _pick(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  /// Pick-from-list arrow inside a text field; typing a new value still works.
+  Widget? _menu(
+    String tooltip,
+    List<String> values,
+    TextEditingController target,
+  ) => values.isEmpty
+      ? null
+      : PopupMenuButton<String>(
+          tooltip: tooltip,
+          icon: const Icon(Icons.keyboard_arrow_down),
+          onSelected: (value) => setState(() => target.text = value),
+          itemBuilder: (_) => [
+            for (final value in values)
+              PopupMenuItem(value: value, child: Text(value)),
+          ],
+        );
+
+  Widget _sideButton(String label, VoidCallback onTap) => SizedBox(
+    height: 52,
+    child: HxButton(
+      height: 52,
+      icon: Icons.add,
+      label: label,
+      onPressed: onTap,
+    ),
+  );
+
+  Widget _readOnly(String text) => InputDecorator(
+    decoration: hxInput(),
+    child: Text(text, style: Hx.body.copyWith(color: AppColors.text)),
+  );
+
+  Widget _unitPicker(AppStrings s) => HxField(
+    child: DropdownButtonFormField<String>(
+      isExpanded: true,
+      initialValue: _customUnit ? '' : _unit.text,
+      decoration: hxInput(),
+      items: [
+        for (final unit in s.unitChoices)
+          DropdownMenuItem(value: unit, child: Text(unit)),
+        DropdownMenuItem(value: '', child: Text(s.other)),
+      ],
+      onChanged: (value) => setState(() {
+        _customUnit = value == null || value.isEmpty;
+        _unit.text = _customUnit ? '' : value!;
+      }),
+    ),
+  );
+
+  Widget _packUnitPicker(AppStrings s) => HxField(
+    child: DropdownButtonFormField<String>(
+      isExpanded: true,
+      initialValue: s.packUnitChoices.contains(_packUnit) || _packUnit.isEmpty
+          ? _packUnit
+          : null,
+      decoration: hxInput(),
+      items: [
+        DropdownMenuItem(value: '', child: Text(s.noPack)),
+        for (final pack in s.packUnitChoices)
+          DropdownMenuItem(value: pack, child: Text(pack)),
+      ],
+      onChanged: (value) => setState(() => _packUnit = value ?? ''),
+    ),
+  );
+
   /// [error] is shown under the field when its value is missing or wrong.
   Widget _field(
     TextEditingController controller,
     String error, {
     bool required = false,
     bool money = false,
+    bool quantity = false,
     String? hint,
     Widget? suffix,
-  }) => HxField(
-    child: TextFormField(
-      controller: controller,
-      decoration: hxInput(
-        hint: hint ?? (money ? '0.00' : null),
-        money: money,
-        suffix: suffix,
+  }) {
+    final number = money || quantity || controller == _opening;
+    return HxField(
+      child: TextFormField(
+        controller: controller,
+        decoration: hxInput(
+          hint: hint ?? (money ? '0.00' : null),
+          money: money,
+          suffix: suffix,
+        ),
+        keyboardType: number
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        validator: (value) {
+          final text = value?.trim() ?? '';
+          if (required && text.isEmpty) return error;
+          if (money && parseMoneyPaisa(text) == null) return error;
+          if (number && !money && text.isNotEmpty) {
+            final parsed = parseQuantity(text);
+            if (parsed == null ||
+                (controller == _packQuantity && parsed <= 0)) {
+              return error;
+            }
+          }
+          return null;
+        },
       ),
-      keyboardType: money || controller == _minimum || controller == _opening
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : TextInputType.text,
-      validator: (value) {
-        final text = value?.trim() ?? '';
-        if (required && text.isEmpty) return error;
-        if (money && parseMoneyPaisa(text) == null) return error;
-        if ((controller == _minimum || controller == _opening) &&
-            text.isNotEmpty &&
-            parseQuantity(text) == null) {
-          return error;
-        }
-        return null;
-      },
-    ),
-  );
+    );
+  }
 
   Future<void> _pick(ImageSource source) async {
     final s = AppStrings.of(context);
@@ -395,30 +516,48 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    final s = AppStrings.of(context);
     setState(() => _busy = true);
+    final base = _base.text.trim(), variant = _variant.text.trim();
+    final pack = parseQuantity(_packQuantity.text) ?? 0;
     try {
       await widget.operations.saveProduct(
         Product(
-          id: widget.product?.id ?? '',
-          name: _name.text.trim(),
+          id: _p?.id ?? '',
+          name: productNameOf(base, variant),
           category: _category.text.trim(),
           unit: _unit.text.trim(),
           purchasePricePaisa: parseMoneyPaisa(_purchase.text)!,
           sellingPricePaisa: parseMoneyPaisa(_selling.text)!,
           minimumStock: parseQuantity(_minimum.text) ?? 0,
-          stock: widget.product?.stock ?? 0,
-          isActive: widget.product?.isActive ?? true,
-          createdAt: widget.product?.createdAt,
+          stock: _p?.stock ?? 0,
+          isActive: _p?.isActive ?? true,
+          createdAt: _p?.createdAt,
           supplierId: _supplierId,
           imageId: _imageId,
           image: _photo,
+          // A product without a variant is its own group: no base is stored for it.
+          baseName: variant.isEmpty ? '' : base,
+          variant: variant,
+          brand: _brand.text.trim(),
+          packUnit: pack > 0 ? _packUnit : '',
+          packQuantity: _packUnit.isEmpty ? 0 : pack,
         ),
-        openingStock: widget.product == null
-            ? parseQuantity(_opening.text) ?? 0
-            : 0,
+        openingStock: _p == null ? parseQuantity(_opening.text) ?? 0 : 0,
       );
       if (!mounted) return;
-      showHxToast(context, AppStrings.of(context).saved);
+      showHxToast(context, s.saved);
+      if (_another) {
+        // Same base, category, unit, pack and supplier; a fresh variant with its own photo and prices.
+        setState(() {
+          for (final c in [_variant, _brand, _opening, _purchase, _selling]) {
+            c.clear();
+          }
+          _photo = null;
+          _imageId = null;
+        });
+        return;
+      }
       Navigator.pop(context);
     } on ArgumentError catch (error) {
       _showError(error.message.toString());

@@ -10,6 +10,7 @@ import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/presentation/screens/transaction_list_screen.dart';
+import '../widgets/product_group_card.dart';
 import '../widgets/product_row.dart';
 import 'add_product_screen.dart';
 import 'product_details_screen.dart';
@@ -77,8 +78,13 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
             };
             return inFilter &&
                 (_category == null || p.category == _category) &&
-                (p.name.toLowerCase().contains(query) ||
-                    p.category.toLowerCase().contains(query));
+                [
+                  p.name,
+                  p.category,
+                  p.baseName,
+                  p.variant,
+                  p.brand,
+                ].any((text) => text.toLowerCase().contains(query));
           }).toList();
           final categories = <String, int>{};
           for (final p in products) {
@@ -140,6 +146,29 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                     selected: _filter == _Filter.unsold,
                     onTap: () => setState(() => _filter = _Filter.unsold),
                   ),
+                  if (categories.length > 1)
+                    PopupMenuButton<String?>(
+                      tooltip: s.category,
+                      initialValue: _category,
+                      onSelected: (value) => setState(() => _category = value),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(child: Text(s.allProducts)),
+                        for (final MapEntry(key: name, value: count)
+                            in categories.entries)
+                          PopupMenuItem(
+                            value: name,
+                            child: Text('$name (${s.productCount(count)})'),
+                          ),
+                      ],
+                      child: IgnorePointer(
+                        child: HxChip(
+                          label: '${_category ?? s.category} ▾',
+                          color: AppColors.primaryLight,
+                          selected: _category != null,
+                          onTap: () {},
+                        ),
+                      ),
+                    ),
                 ],
               ),
               Hx.gap,
@@ -162,31 +191,9 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                 ),
                 Hx.gap,
               ],
-              HxCard(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _category ?? s.yourItems,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text,
-                            ),
-                          ),
-                        ),
-                        if (_category != null)
-                          TextButton(
-                            onPressed: () => setState(() => _category = null),
-                            child: Text(s.clearFilters),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (shown.isEmpty)
+              if (shown.isEmpty)
+                HxCard(
+                  children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Text(
@@ -195,46 +202,32 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                         style: Hx.body,
                       ),
                     ),
-                  for (final p in shown)
-                    ProductRow(product: p, onTap: () => _open(p)),
-                ],
-              ),
-              if (categories.length > 1) ...[
-                HxSection(s.byCategory),
-                GridView(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 160,
-                    mainAxisExtent: 118,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                  ),
-                  children: [
-                    _CategoryTile(
-                      thumb: const Icon(
-                        Icons.inventory_2,
-                        size: 44,
-                        color: AppColors.primary,
-                      ),
-                      name: s.allProducts,
-                      count: s.productCount(products.length),
-                      selected: _category == null,
-                      onTap: () => setState(() => _category = null),
-                    ),
-                    for (final MapEntry(key: name, value: count)
-                        in categories.entries)
-                      _CategoryTile(
-                        thumb: ProductThumb.named(name, size: 48),
-                        name: name,
-                        count: s.productCount(count),
-                        selected: _category == name,
-                        onTap: () => setState(() => _category = name),
-                      ),
                   ],
                 ),
+              for (final (i, (name, items)) in groupProducts(
+                shown,
+              ).indexed) ...[
+                ProductGroupCard(
+                  key: ValueKey('group-$name'),
+                  name: name,
+                  products: items,
+                  initiallyExpanded: i == 0 || query.isNotEmpty,
+                  onAddVariant: canEdit
+                      ? () => _push(
+                          AddProductScreen(
+                            operations: operations,
+                            variantOf: items.first,
+                          ),
+                        )
+                      : null,
+                  variantBuilder: (p) => ProductRow(
+                    product: p,
+                    title: p.variantLabel,
+                    onTap: () => _open(p),
+                  ),
+                ),
+                Hx.gap,
               ],
-              Hx.gap,
               HxCard(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -308,61 +301,6 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
     }
     return latest;
   }
-}
-
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
-    required this.thumb,
-    required this.name,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Widget thumb;
-  final String name;
-  final String count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    button: true,
-    child: Material(
-      color: selected ? AppColors.primaryLight : AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: selected
-            ? const BorderSide(color: AppColors.primary)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-          child: Column(
-            children: [
-              SizedBox(height: 50, child: Center(child: thumb)),
-              const SizedBox(height: 4),
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? AppColors.primary : AppColors.text,
-                ),
-              ),
-              Text(count, style: Hx.subtitle),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// Golden card: today's best seller, or a line saying nothing was sold yet.

@@ -226,10 +226,7 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
               widget.ownerActions &&
               (t.kind == TransactionKind.sale ||
                   t.kind == TransactionKind.purchase) &&
-              widget.operations
-                  .returnable(t)
-                  .values
-                  .any((q) => q > 1e-9)) ...[
+              widget.operations.returnable(t).values.any((q) => q > 1e-9)) ...[
             Hx.gap,
             HxButton(
               kind: HxButtonKind.tinted,

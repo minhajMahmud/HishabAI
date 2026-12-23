@@ -82,7 +82,12 @@ def product_out(product: Product, on_hand: Decimal, last_sale: datetime | None, 
                       selling_price_paisa=product.selling_price_paisa, minimum_stock=float(product.minimum_stock),
                       stock=float(on_hand), status=status_of(product, on_hand, last_sale, now),
                       last_sold_at=last_sale, active=product.active, created_at=product.created_at,
-                      supplier_id=product.supplier_id, image_id=product.image_id)
+                      supplier_id=product.supplier_id, image_id=product.image_id, **variant_fields(product))
+
+
+def variant_fields(product: Product) -> dict:
+    return dict(base_name=product.base_name or "", variant=product.variant or "", brand=product.brand or "",
+                pack_unit=product.pack_unit or "", pack_quantity=float(product.pack_quantity or 0))
 
 
 def list_products(db: Session, ctx: Ctx, q: str | None, include_inactive: bool,
@@ -170,6 +175,15 @@ def save_product(db: Session, ctx: Ctx, data: ProductIn) -> Product:
                   minimum_stock=minimum, active=data.active)
     if "supplier_id" in data.model_fields_set:
         values["supplier_id"] = parties.get_supplier(db, ctx, data.supplier_id).id if data.supplier_id else None
+    for field in ("base_name", "variant", "brand"):
+        if field in data.model_fields_set:
+            values[field] = getattr(data, field).strip()
+    if {"pack_unit", "pack_quantity"} & data.model_fields_set:
+        pack_quantity = quantity(data.pack_quantity, "ERR-INV-011")
+        # A pack needs both its name and its size; half a pack definition is dropped, not guessed.
+        has_pack = bool(data.pack_unit.strip()) and pack_quantity > 0
+        values["pack_unit"] = data.pack_unit.strip() if has_pack else ""
+        values["pack_quantity"] = pack_quantity if has_pack else Decimal(0)
     if "image" in data.model_fields_set:
         values["image"] = _photo(data.image) if data.image else None
         values["image_id"] = (data.image_id or new_id()) if data.image else None
