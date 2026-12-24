@@ -68,6 +68,31 @@ def test_spoken_names_for_new_customer_supplier_and_product():
     assert p("২ কেজি চাল বিক্রি", products=[("p0", "চাল")])["spoken_product_name"] is None
 
 
+def test_bottle_unit_price_of_one_and_several_products():
+    r = p("ফাতেমা এক বোতল প্যারাসুট তেল কিনেছে একশ টাকায়", customers=[("c", "Fatama")],
+          products=[("o1", "Soyabin Oil"), ("o2", "Test Oil")])
+    assert (r["quantity"], r["unit"], r["unit_price_paisa"]) == (1, "bottle", 10000)
+    assert r["product"] is None and r["spoken_product_name"] == "প্যারাসুট তেল"
+    r = p("ফাতেমার কাছে পাঁচ পিস বিশ টাকার ডাব শ্যাম্পু বিক্রি করেছি এবং পাঁচ পিস দশ টাকার সানসিল্ক শ্যাম্পু বিক্রি করেছি",
+          customers=[("c", "Fatama")])
+    assert [(i["spoken_product_name"], i["quantity"], i["unit_price_paisa"]) for i in r["items"]] == [
+        ("ডাব শ্যাম্পু", 5, 2000), ("সানসিল্ক শ্যাম্পু", 5, 1000)]
+    assert r["total_paisa"] == 15000
+    # "<n> টাকায়" after a quantity may be the whole price or one unit's: flagged for the app to check.
+    r = p("ফাতেমা পাঁচ কেজি মুগ ডাল একশ টাকায় কিনেছে", customers=[("c", "Fatama")], products=[("d", "Mug Dal")])
+    assert r["product"]["id"] == "d" and r["price_from_total"] and r["items"] == []
+    assert p("রহিমকে ৫০০ টাকার মাল বাকি দিলাম")["total_paisa"] == 50000
+
+
+def test_english_product_names_heard_in_bangla():
+    products = [("o", "Soyabin Oil"), ("d", "Mug Dal"), ("dv", "Dove Shampoo"), ("s", "Sunsilk Shampoo")]
+    r = p("ফাতেমার কাছে দুই পিস ডাব শ্যাম্পু আর তিন পিস সানসিল্ক শ্যাম্পু বিক্রি করেছি", products=products)
+    assert [(i["product"]["id"], i["quantity"]) for i in r["items"]] == [("dv", 2), ("s", 3)]
+    assert p("পাঁচ পিস ডাবসিম্পু বিক্রি করেছি", products=products)["product"]["id"] == "dv"  # run together
+    shampoo = p("পাঁচ পিস শ্যাম্পু বিক্রি করেছি", products=products)  # which one? ask
+    assert shampoo["product"] is None and {c["id"] for c in shampoo["product_candidates"]} == {"dv", "s"}
+
+
 def test_product_ambiguity():
     products = [("p1", "মিনিকেট চাল"), ("p2", "নাজির চাল")]
     r = p("২ কেজি চাল ১৫০ টাকা করে বিক্রি করলাম", products=products)

@@ -216,6 +216,14 @@ def _cross_script_score(window: str, target: list[str]) -> float:
     return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio()
 
 
+def _shares_word_sound(words: list[str], target: list[str]) -> bool:
+    """A Bangla word sounding like one word of a Latin name ("শ্যাম্পু" ~ "shampoo"): offered, never picked."""
+    if not any(map(_is_bangla, words)) or _is_bangla(" ".join(target)):
+        return False
+    said = {skeleton(w) for w in words if _is_bangla(w)}
+    return any(len(k) >= 3 and k in said for k in map(skeleton, target))
+
+
 def match_candidates(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
     """Every (id, name, score) the words could refer to, best first. A full-name match scores its similarity;
     a spoken word equal to one word of a longer name ('রহিম' -> 'আব্দুর রহিম') scores 0.7, below every auto-pick
@@ -234,8 +242,11 @@ def match_candidates(words: list[str], candidates: list[tuple[str, str]], thresh
                 window = " ".join([first, *words[i + 1 : i + size]])
                 score = max(score, difflib.SequenceMatcher(None, window, " ".join(target)).ratio())
                 score = max(score, _cross_script_score(window, target))
+        if size > 1:  # speech run together: "ডাবসিম্পু" for "Dove Shampoo"
+            for word in words:
+                score = max(score, _cross_script_score(word, ["".join(target)]))
         if score >= threshold:
             found.append((cid, name, round(score, 3)))
-        elif size > 1 and spoken & set(target):
+        elif size > 1 and (spoken & set(target) or _shares_word_sound(words, target)):
             found.append((cid, name, 0.7))
     return sorted(found, key=lambda m: -m[2])

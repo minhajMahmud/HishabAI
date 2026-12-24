@@ -32,7 +32,14 @@ UNITS = {
     "liter": "litre", "litre": "litre", "লিটার": "litre", "l": "litre", "পিস": "piece", "piece": "piece",
     "pcs": "piece", "টা": "piece", "টি": "piece", "প্যাকেট": "packet", "packet": "packet", "ডজন": "dozen",
     "dozen": "dozen", "বস্তা": "sack", "bosta": "sack", "box": "box", "বক্স": "box",
+    "বোতল": "bottle", "bottle": "bottle", "botol": "bottle", "ক্যান": "can", "can": "can", "জার": "jar", "jar": "jar",
+    "মিলি": "ml", "ml": "ml", "হালি": "hali", "hali": "hali", "পিচ": "piece", "পিছ": "piece", "pis": "piece",
 }
+UNITS = {unicodedata.normalize("NFC", k): v for k, v in UNITS.items()}
+# "৫ পিস ২০ টাকার শ্যাম্পু": "<n> টাকার" right after a quantity is the price of one unit.
+EACH_OF = _nfc_tuple(("টাকার", "takar"))
+# Joins two items said in one breath ("... এবং ৫ পিস সানসিল্ক ...").
+AND = _nfc_tuple(("এবং", "আর", "ও", "and", "abong", "ar"))
 MONEY = _nfc_tuple(("টাকা", "taka", "tk", "৳", "টাকার", "takar", "টাকায়", "takay"))
 PER = _nfc_tuple(("করে", "kore", "প্রতি", "each", "per", "dore", "দরে", "ধরে", "dhore"))
 PAID = _nfc_tuple(("দিসে", "দিছে", "দিয়েছে", "দিয়েছে", "দিল", "দিলো", "জমা", "পরিশোধ", "পেলাম", "পাইছি", "paid", "dise",
@@ -86,7 +93,7 @@ def _addressed_name(words: list[str]) -> str | None:
 
 _PRONOUNS = _nfc_tuple(("আমি", "আমরা", "তুমি", "সে", "উনি", "তিনি", "ami", "amra", "i", "we"))
 _FROM = _nfc_tuple(("থেকে", "theke", "from"))
-_STOP = {*PER, *PAID, *GAVE, *DUE, *TOTAL, *FUTURE, *MONEY, *UNITS, *_PRONOUNS, *_FROM, *DAYS, *DAYS_TWO_WAY,
+_STOP = {*PER, *AND, *EACH_OF, *PAID, *GAVE, *DUE, *TOTAL, *FUTURE, *MONEY, *UNITS, *_PRONOUNS, *_FROM, *DAYS, *DAYS_TWO_WAY,
          *WEEKDAYS, *LAST, *(w for keys in KIND_WORDS.values() for w in keys), *(w for ws in METHODS.values() for w in ws)}
 
 
@@ -99,8 +106,11 @@ def _spoken_product(words: list[str]) -> str | None:
     """Rules-only: the words after "<qty> <unit>" name the product ("২ কেজি মিনিকেট চাল ১৫০ টাকায়")."""
     for i in range(len(words) - 1):
         if to_number(words[i]) is not None and words[i + 1] in UNITS:
+            start = i + 2
+            if start + 1 < len(words) and to_number(words[start]) is not None and words[start + 1] in (*MONEY, *EACH_OF):
+                start += 2  # "৫ পিস ২০ টাকার ডাব শ্যাম্পু": skip the price
             name = []
-            for word in words[i + 2 : i + 4]:
+            for word in words[start : start + 2]:
                 if not _plain(word):
                     break
                 name.append(word)
@@ -121,6 +131,40 @@ def _subject_name(words: list[str], kind: str | None) -> str | None:
     if kind == "sale" and len(words) > 1 and _plain(words[0]) and to_number(words[1]) is not None:
         return words[0]
     return None
+
+
+def _items(words: list[str], products: list[tuple[str, str]]) -> list[dict]:
+    """Several products in one sentence, split at "এবং/আর/and": one line each, or [] when fewer than two."""
+    segments, current = [], []
+    for word in words:
+        if word in AND:
+            segments.append(current)
+            current = []
+        else:
+            current.append(word)
+    segments.append(current)
+    items = []
+    for seg in segments:
+        qty = next(((to_number(w), UNITS[seg[i + 1]]) for i, w in enumerate(seg[:-1])
+                    if to_number(w) is not None and seg[i + 1] in UNITS), None)
+        if qty is None:
+            continue
+        unit_price = total = None
+        for i, value in _money_mentions(seg):
+            after = seg[i + 2] if i + 2 < len(seg) else ""
+            before = seg[i - 1] if i > 0 else ""
+            if after in PER or before in PER or after in UNITS or (seg[i + 1] in EACH_OF and before in UNITS):
+                unit_price = round(value * 100)
+            elif total is None:
+                total = round(value * 100)
+        if unit_price is None and total is not None and qty[0]:
+            unit_price = round(total / qty[0])
+        product, candidates = _resolve(seg, products)
+        items.append({"product": product, "product_candidates": candidates,
+                      "spoken_product_name": None if product else _spoken_product(seg),
+                      "quantity": qty[0], "unit": qty[1], "unit_price_paisa": unit_price,
+                      "total_paisa": round(qty[0] * unit_price) if unit_price is not None else None})
+    return items if len(items) > 1 else []
 
 
 def _payment_method(joined: str, words: list[str]) -> tuple[str | None, bool]:
@@ -203,6 +247,8 @@ def _finalize_amounts(result: dict) -> None:
         result["total_paisa"] = computed
     elif result["total_paisa"] is not None and quantity and result["kind"] in (None, "sale", "purchase"):
         result["unit_price_paisa"] = round(result["total_paisa"] / quantity)
+        # "৫ কেজি ডাল ১০০ টাকায়" may mean 100 in all or 100 a kg; the app compares with the product's price.
+        result["price_from_total"] = True
     total = result["total_paisa"]
     if result["kind"] == "expense" and total is not None and result["paid_paisa"] is None and result["due_paisa"] is None:
         result["paid_paisa"] = total  # Expenses are recorded as paid in full (same rule as manual entry).
@@ -228,7 +274,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     result: dict = {"kind": None, "customer": None, "product": None, "quantity": None, "unit": None,
                     "unit_price_paisa": None, "total_paisa": None, "paid_paisa": None, "due_paisa": None,
                     "payment_method": None, "occurred_on": None, "customer_candidates": [],
-                    "product_candidates": [], "spoken_party_name": None, "spoken_product_name": None, "missing_fields": [], "warnings": []}
+                    "product_candidates": [], "spoken_party_name": None, "spoken_product_name": None,
+                    "price_from_total": False, "items": [], "missing_fields": [], "warnings": []}
     joined = " ".join(words)
     future = any(w in FUTURE for w in words) or bool(re.search(r"(^|\s)(i|we) will(\s|$)", joined))
     result["payment_method"], split = _payment_method(joined, words)
@@ -266,7 +313,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         paisa = round(value * 100)
         # The word right after "<n> টাকা" decides first; the word before only for "প্রতি <n>" / "মোট <n>".
         # "<n> টাকা কেজি (দরে)" is a price per unit, like "<n> টাকা করে".
-        if after in PER or before in PER or after in UNITS:
+        each = words[i + 1] in EACH_OF and before in UNITS and i > 1 and to_number(words[i - 2]) is not None
+        if after in PER or before in PER or after in UNITS or each:
             result["unit_price_paisa"] = paisa
         elif after in PAID:
             result["paid_paisa"] = paisa
@@ -295,6 +343,18 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     if result["customer"] is None and not result["customer_candidates"] and suppliers and result["kind"] is None:
         result["customer"], result["customer_candidates"] = _resolve(words, suppliers)
     result["product"], result["product_candidates"] = _resolve(words, products)
+    if result["kind"] in ("sale", "purchase", None) and (items := _items(words, products)):
+        # One bill with several lines: the totals come from the lines; the first line fills the single fields.
+        first = items[0]
+        result["items"] = items
+        result["product"], result["product_candidates"] = first["product"], first["product_candidates"]
+        result["quantity"], result["unit"] = first["quantity"], first["unit"]
+        result["unit_price_paisa"], result["price_from_total"] = first["unit_price_paisa"], False
+        totals = [item["total_paisa"] for item in items]
+        result["total_paisa"] = sum(totals) if None not in totals else None
+        result["warnings"] = [w for w in result["warnings"] if w not in ("unassigned_amounts", "total_mismatch")]
+        if result["total_paisa"] is not None and result["paid_paisa"] is not None:
+            result["due_paisa"] = result["total_paisa"] - result["paid_paisa"]
 
     result["missing_fields"] = _required_fields(result)
 
@@ -370,7 +430,9 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         result["spoken_party_name"] = None
     # Same for a product: the app adds it on confirmation when nothing in stock fits. Kept beside weak
     # candidates too, so "মিনিকেট চাল" is not forced into the shop's only rice.
-    if result["product"] is None:
+    if result["items"]:
+        result["spoken_product_name"] = result["items"][0]["spoken_product_name"]
+    elif result["product"] is None:
         result["spoken_product_name"] = result["spoken_product_name"] or _spoken_product(words)
     else:
         result["spoken_product_name"] = None
