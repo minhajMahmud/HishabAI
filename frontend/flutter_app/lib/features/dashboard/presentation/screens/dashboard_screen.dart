@@ -208,6 +208,17 @@ class DashboardScreen extends StatelessWidget {
                 if (alert != null) ...[alert, Hx.gap],
                 FadeSlideIn(child: hero),
                 Hx.gap,
+                // More cash paid out than recorded in: usually the opening cash was never entered.
+                if (summary.cashBalanceKnown &&
+                    summary.cashBalancePaisa < 0) ...[
+                  HxNotice(
+                    tone: HxTone.warning,
+                    icon: Icons.priority_high,
+                    title: s.negativeCash,
+                    body: s.negativeCashBody,
+                  ),
+                  Hx.gap,
+                ],
                 HxCard(
                   divided: false,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
