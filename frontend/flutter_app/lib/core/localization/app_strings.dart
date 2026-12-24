@@ -782,6 +782,7 @@ class AppStrings {
     'No shop has records under your number ($mobile) yet. Ask the shopkeeper to save you with this number.',
   );
   String get chooseShop => _t('দোকান বেছে নিন', 'Choose a shop');
+  String get changeToGive => _t('ফেরত দিন', 'Change to give');
   String get negativeCash => _t('নগদ মাইনাসে', 'Cash is below zero');
   String get negativeCashBody => _t(
     'খাতায় যত নগদ এসেছে তার চেয়ে বেশি দেওয়া হয়েছে। দোকানের প্রোফাইলে শুরুর নগদ (প্রারম্ভিক নগদ) দিন, অথবা বাদ পড়া বিক্রি/জমা লিখুন।',

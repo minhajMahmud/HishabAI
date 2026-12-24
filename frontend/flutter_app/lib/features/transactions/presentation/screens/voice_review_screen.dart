@@ -673,26 +673,31 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               kind: HxButtonKind.white,
               icon: Icons.edit_note,
               label: s.fixYourself,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ManualTransactionScreen(
-                    operations: widget.operations,
-                    initialKind: _kind,
-                    initialCustomerId: _kind == TransactionKind.sale
-                        ? _customerId
-                        : null,
-                    initialSupplierId: _kind == TransactionKind.purchase
-                        ? _supplierId
-                        : null,
-                    initialProductId: _productId,
-                    initialQuantity: parseQuantity(_quantity.text),
-                    initialUnitPricePaisa: parseMoneyPaisa(_unitPrice.text),
-                    initialPaidPaisa: parseMoneyPaisa(_paid.text),
-                    initialPaymentMethod: _paymentMethod,
-                  ),
-                ),
-              ),
+              // Several products: the bill opens with every line, ready to edit.
+              onPressed: _multi
+                  ? (_savingDirect ? null : _continueMulti)
+                  : () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => ManualTransactionScreen(
+                          operations: widget.operations,
+                          initialKind: _kind,
+                          initialCustomerId: _kind == TransactionKind.sale
+                              ? _customerId
+                              : null,
+                          initialSupplierId: _kind == TransactionKind.purchase
+                              ? _supplierId
+                              : null,
+                          initialProductId: _productId,
+                          initialQuantity: parseQuantity(_quantity.text),
+                          initialUnitPricePaisa: parseMoneyPaisa(
+                            _unitPrice.text,
+                          ),
+                          initialPaidPaisa: parseMoneyPaisa(_paid.text),
+                          initialPaymentMethod: _paymentMethod,
+                        ),
+                      ),
+                    ),
             ),
           ),
         ],
@@ -1108,6 +1113,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
       for (final item in widget.response.items) {
         final price = _itemPrice(item) ?? 0;
         var product = _itemProduct(item);
+        // Unknown and unpriced: left for the shopkeeper to add on the bill.
+        if (product == null && price <= 0) continue;
         if (product == null) {
           final code = unitCode(item.unit ?? 'piece');
           product = await ops.saveProduct(

@@ -262,7 +262,10 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                       final paid = value.trim().isEmpty
                           ? 0
                           : parseMoneyPaisa(value);
-                      return paid == null || paid > _total ? s.paid : null;
+                      // Over the bill is fine on a sale or purchase: the rest is change.
+                      return paid == null || (_isExpense && paid > _total)
+                          ? s.paid
+                          : null;
                     }),
                   ),
                   HxLabeled(
@@ -290,12 +293,17 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                HxTotals(
-                  (s.total, formatMoney(total)),
-                  (
-                    s.due,
-                    formatMoney(total - (parseMoneyPaisa(_paid.text) ?? 0)),
-                  ),
+                Builder(
+                  builder: (_) {
+                    final due = total - (parseMoneyPaisa(_paid.text) ?? 0);
+                    // Paid more than the bill: the difference is change to give back, not a negative due.
+                    return HxTotals(
+                      (s.total, formatMoney(total)),
+                      due < 0
+                          ? (s.changeToGive, formatMoney(-due))
+                          : (s.due, formatMoney(due)),
+                    );
+                  },
                 ),
                 const SizedBox(height: 14),
                 HxLabeled(
@@ -367,7 +375,8 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     final draft = TransactionDraft(
       kind: _kind,
       items: _isExpense ? const [] : [for (final l in _lines) l.toDraft()],
-      paidPaisa: parseMoneyPaisa(_paid.text) ?? 0,
+      // Change given back is not part of the bill.
+      paidPaisa: (parseMoneyPaisa(_paid.text) ?? 0).clamp(0, _total),
       discountPaisa: _kind == TransactionKind.expense
           ? 0
           : parseMoneyPaisa(_discount.text) ?? 0,
