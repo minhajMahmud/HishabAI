@@ -33,4 +33,30 @@ void main() {
     line.switchUnit('কেজি');
     expect((line.price.text, line.totalPaisa), ('60', 60000));
   });
+
+  test(
+    'units convert to the stock unit, packs too, and never across kinds',
+    () {
+      const dal = Product(
+        id: 'd',
+        name: 'Mug Dal',
+        category: 'Grocery',
+        unit: 'কেজি',
+        purchasePricePaisa: 9000,
+        sellingPricePaisa: 10000,
+        minimumStock: 0,
+        packUnit: 'বস্তা',
+        packQuantity: 25,
+      );
+      expect(unitFactor(dal, 'গ্রাম'), 0.001);
+      expect(unitFactor(dal, 'kg'), 1);
+      expect(unitFactor(dal, 'বস্তা'), 25);
+      expect(unitFactor(dal, 'sack'), 25);
+      expect(unitFactor(dal, 'পিস'), isNull);
+      expect(unitChoicesFor(dal), containsAll(['কেজি', 'বস্তা', 'গ্রাম']));
+      final line = BillLine(dal, quantity: 500, pricePaisa: 10, unit: 'গ্রাম');
+      expect((line.stockQuantity, line.stockUnitPrice), (0.5, 10000));
+      line.dispose();
+    },
+  );
 }

@@ -67,6 +67,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
       _findProductId(widget.response.productName) ??
       _soleCandidate(widget.response);
   late String _paymentMethod = widget.response.paymentMethod ?? 'CASH';
+  // Spoken unit (code or label); shown and billed in it, converted to the stock unit on save.
+  late String? _unit = widget.response.unit;
+  bool _priceChecked = false;
   bool _lowConfidenceReviewed = false;
   bool _reverifying = false;
   bool _savingDirect = false;
@@ -143,18 +146,34 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         isTrade && _productId == null && (_spokenProduct ?? '').isNotEmpty;
     final newParty =
         isTrade && !hasParty && (_spokenCustomer ?? '').trim().isNotEmpty;
-    final canContinue =
-        validAmounts &&
-        (!needsProduct ||
-            newProduct ||
-            (_productId != null &&
-                products.any((item) => item.id == _productId))) &&
-        (!needsParty || hasParty || newParty) &&
-        (!lowConfidence || _lowConfidenceReviewed);
+    final product = _product;
+    final unitLabel = _labelFor(product, _unit);
+    // Said in a unit the product cannot be converted from (কেজি of a product counted in বস্তা).
+    final unitMismatch =
+        product != null && !_multi && unitFactor(product, unitLabel) == null;
+    final multiReady = widget.response.items.every(
+      (i) =>
+          _itemPrice(i) != null &&
+          (_itemProduct(i) != null ||
+              (i.spokenProductName ?? '').trim().isNotEmpty),
+    );
+    final canContinue = _multi
+        ? multiReady &&
+              (!isPurchase || hasParty || newParty) &&
+              (!lowConfidence || _lowConfidenceReviewed)
+        : !unitMismatch &&
+              validAmounts &&
+              (!needsProduct ||
+                  newProduct ||
+                  (_productId != null &&
+                      products.any((item) => item.id == _productId))) &&
+              (!needsParty || hasParty || newParty) &&
+              (!lowConfidence || _lowConfidenceReviewed);
     final missing = isPaymentCmd || isStockCmd || isExpense
         ? null
         : _missingField(s, quantity, unitPrice, paid);
-    final unknownProduct = needsProduct && _productId == null && !newProduct;
+    final unknownProduct =
+        !_multi && needsProduct && _productId == null && !newProduct;
     final unknownCustomer =
         !newParty &&
         !isPurchase &&
@@ -241,7 +260,36 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               title: Text(s.lowConfidenceReview, style: Hx.title),
             ),
           ],
-          if (newProduct || newParty)
+          if (unitMismatch)
+            _warning(
+              context,
+              s.unitMismatch(product.unit, unitLabel),
+              s.notSavedPick,
+              danger: true,
+            ),
+          if (_multi) ...[
+            HxSection(s.itemsInBill(widget.response.items.length)),
+            HxCard(
+              children: [
+                for (final item in widget.response.items)
+                  HxRow(
+                    title:
+                        _itemProduct(item)?.name ??
+                        s.newWillBeAdded(item.spokenProductName ?? '?'),
+                    subtitle:
+                        '${formatQuantity(item.quantity)} ${_labelFor(null, item.unit)}'
+                        '${_itemPrice(item) == null ? '' : ' × ${formatMoney(_itemPrice(item)!)}'}',
+                    trailingText: _itemPrice(item) == null
+                        ? null
+                        : formatMoney(
+                            (item.quantity * _itemPrice(item)!).round(),
+                          ),
+                  ),
+              ],
+            ),
+            Hx.gap,
+          ],
+          if (!_multi && (newProduct || newParty))
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: HxNotice(
@@ -346,7 +394,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                   }),
                 ),
               ),
-              if (needsProduct) ...[
+              if (needsProduct && !_multi) ...[
                 HxField(
                   child: DropdownButtonFormField<String>(
                     // Rebuilt when a record is added, so the box shows it.
@@ -477,21 +525,70 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       ),
                     ),
                 ],
-              if (!isPaymentCmd && !isExpense)
+              if (!isPaymentCmd && !isExpense && !_multi)
                 HxField(
-                  child: QuantityStepper(
-                    label: s.quantity,
-                    controller: _quantity,
-                    onChanged: () => setState(() {}),
-                    validator: (_) => null,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: QuantityStepper(
+                          label: s.quantity,
+                          controller: _quantity,
+                          onChanged: () => setState(() {}),
+                          validator: (_) => null,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey('unit-$_productId-$unitLabel'),
+                          isExpanded: true,
+                          initialValue: unitLabel,
+                          decoration: InputDecoration(labelText: s.unit),
+                          items: [
+                            for (final u in {
+                              ...(product == null
+                                  ? (s.isBn
+                                        ? bnUnitLabels.values
+                                        : bnUnitLabels.keys)
+                                  : unitChoicesFor(product)),
+                              unitLabel,
+                            })
+                              DropdownMenuItem(value: u, child: Text(u)),
+                          ],
+                          // The typed price follows the unit (per কেজি ↔ per গ্রাম).
+                          onChanged: (next) => setState(() {
+                            if (next == null) return;
+                            final before = product == null
+                                ? null
+                                : unitFactor(product, unitLabel);
+                            final after = product == null
+                                ? null
+                                : unitFactor(product, next);
+                            final price = parseMoneyPaisa(_unitPrice.text);
+                            if (before != null &&
+                                after != null &&
+                                price != null) {
+                              _unitPrice.text = (price / before * after / 100)
+                                  .toStringAsFixed(2);
+                            }
+                            _unit = next;
+                          }),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              if (!isPaymentCmd && !isStockCmd && !isExpense) ...[
+              if (!isPaymentCmd && !isStockCmd && !isExpense && !_multi) ...[
                 HxField(
                   child: TextFormField(
                     controller: _unitPrice,
                     decoration: InputDecoration(
-                      labelText: isPurchase ? s.purchasePrice : s.sellingPrice,
+                      labelText:
+                          '${isPurchase ? s.purchasePrice : s.sellingPrice} '
+                          '(${s.pricePerUnit(unitLabel)})',
                     ),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
@@ -532,7 +629,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               ),
             ],
           ),
-          if (!isPaymentCmd && !isStockCmd && !isExpense && total != null) ...[
+          if (!isPaymentCmd &&
+              !isStockCmd &&
+              !isExpense &&
+              !_multi &&
+              total != null) ...[
             Hx.gap,
             HxCard(
               children: [
@@ -556,6 +657,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             onPressed: (canContinue && !_savingDirect)
                 ? () => (isPaymentCmd || isStockCmd)
                       ? _saveDirectOperation()
+                      : _multi
+                      ? _continueMulti()
                       : _continueToConfirmation()
                 : null,
           ),
@@ -680,52 +783,103 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   }
 
   /// One weak match and a one-word name ("চাল" for "Test Rice") is preselected; the card shows it.
-  /// Not when the spoken unit differs (50 কেজি into a product counted in বস্তা would corrupt stock).
-  String? _soleCandidate(VoiceTransactionResponse r) {
-    if (r.productCandidates.length != 1 ||
-        (r.spokenProductName ?? '').trim().contains(' ')) {
-      return null;
+  /// Not when the spoken unit cannot be converted (৫০ কেজি into a product counted in বস্তা).
+  String? _soleCandidate(VoiceTransactionResponse r) => _soleFor(
+    [for (final c in r.productCandidates) c.id],
+    r.spokenProductName,
+    r.unit,
+  );
+
+  String? _soleFor(List<String> ids, String? spoken, String? unit) {
+    if (ids.length != 1 || (spoken ?? '').trim().contains(' ')) return null;
+    final product = widget.operations.products
+        .where((p) => p.id == ids.single)
+        .firstOrNull;
+    if (product == null) return null;
+    return unit == null || unitFactor(product, unit) != null
+        ? product.id
+        : null;
+  }
+
+  Product? get _product =>
+      widget.operations.products.where((p) => p.id == _productId).firstOrNull;
+
+  /// The unit as shown: the product's own name for it when they match ("kg" said, "কেজি" stocked).
+  String _labelFor(Product? product, String? unit) {
+    if (unit == null || unit.isEmpty) {
+      return product?.unit ?? (AppStrings.of(context).isBn ? 'পিস' : 'piece');
     }
-    final id = r.productCandidates.single.id;
-    final unit = widget.operations.products
-        .where((p) => p.id == id)
-        .firstOrNull
-        ?.unit
-        .trim()
-        .toLowerCase();
-    const codes = {
-      'কেজি': 'kg',
-      'লিটার': 'litre',
-      'পিস': 'piece',
-      'টি': 'piece',
-      'বস্তা': 'sack',
-      'প্যাকেট': 'packet',
-      'ডজন': 'dozen',
-      'বক্স': 'box',
-    };
-    final sameUnit =
-        r.unit == null || unit == null || (codes[unit] ?? unit) == r.unit;
-    return sameUnit ? id : null;
+    if (product != null) {
+      for (final choice in unitChoicesFor(product)) {
+        if (unitCode(choice) == unitCode(unit)) return choice;
+      }
+    }
+    final code = unitCode(unit);
+    return AppStrings.of(context).isBn ? (bnUnitLabels[code] ?? unit) : code;
+  }
+
+  bool get _multi => widget.response.items.length > 1;
+
+  /// The shop's product for a spoken line, if any.
+  Product? _itemProduct(VoiceItem item) {
+    final id =
+        item.productId ??
+        _soleFor(item.candidateIds, item.spokenProductName, item.unit);
+    return widget.operations.products.where((p) => p.id == id).firstOrNull;
+  }
+
+  /// Spoken price, else the stock price in the spoken unit (বিক্রয় মূল্য for a sale, ক্রয় মূল্য for a purchase).
+  int? _itemPrice(VoiceItem item) {
+    if ((item.unitPricePaisa ?? 0) > 0) return item.unitPricePaisa;
+    final product = _itemProduct(item);
+    if (product == null) return null;
+    final factor = unitFactor(product, item.unit ?? product.unit);
+    final price = _rawKind == 'purchase'
+        ? product.purchasePricePaisa
+        : product.sellingPricePaisa;
+    return factor == null || price <= 0 ? null : (price * factor).round();
   }
 
   /// Unspoken price comes from the product; unspoken payment means paid in full.
   void _fillFromProduct() {
-    final product = widget.operations.products
-        .where((p) => p.id == _productId)
-        .firstOrNull;
-    if (product != null && _unitPrice.text.trim().isEmpty) {
-      final price = _rawKind == 'purchase'
-          ? product.purchasePricePaisa
-          : product.sellingPricePaisa;
-      if (price > 0) _unitPrice.text = (price / 100).toStringAsFixed(2);
+    final product = _product;
+    final factor = product == null
+        ? null
+        : unitFactor(product, _labelFor(product, _unit));
+    final known = product == null || factor == null
+        ? 0
+        : ((_rawKind == 'purchase'
+                      ? product.purchasePricePaisa
+                      : product.sellingPricePaisa) *
+                  factor)
+              .round();
+    if (known > 0 && _unitPrice.text.trim().isEmpty) {
+      _unitPrice.text = (known / 100).toStringAsFixed(2);
     }
     final quantity = parseQuantity(_quantity.text);
     final unitPrice = parseMoneyPaisa(_unitPrice.text);
-    if (_paid.text.trim().isEmpty &&
+    // "৫ কেজি ডাল ১০০ টাকায়": 100 in all or 100 a kg? Take whichever is nearer the product's price.
+    if (!_priceChecked &&
+        known > 0 &&
+        widget.response.priceFromTotal &&
+        quantity != null &&
+        quantity > 1 &&
+        unitPrice != null) {
+      _priceChecked = true;
+      final spoken = (unitPrice * quantity).round();
+      double off(num x) => x > known ? x / known : known / x;
+      if (off(spoken) < off(unitPrice)) {
+        _unitPrice.text = (spoken / 100).toStringAsFixed(2);
+        _paid.clear(); // was filled for the old reading; refilled below
+      }
+    }
+    final price = parseMoneyPaisa(_unitPrice.text);
+    if (!_multi &&
+        _paid.text.trim().isEmpty &&
         (_rawKind == 'sale' || _rawKind == 'purchase') &&
         quantity != null &&
-        unitPrice != null) {
-      _paid.text = ((quantity * unitPrice).round() / 100).toStringAsFixed(2);
+        price != null) {
+      _paid.text = ((quantity * price).round() / 100).toStringAsFixed(2);
     }
   }
 
@@ -733,18 +887,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   /// quantity as opening stock (it was on the shelf, never entered); a bought one starts at 0
   /// and the purchase adds the stock.
   Future<void> _addSpokenRecords() async {
+    await _addSpokenParty();
     final ops = widget.operations;
-    final party = (_spokenCustomer ?? '').trim();
-    if (_rawKind == 'sale' && _customerId == null && party.isNotEmpty) {
-      _customerId = (await ops.saveCustomer(
-        Customer(id: newClientId(), name: party),
-      )).id;
-    }
-    if (_rawKind == 'purchase' && _supplierId == null && party.isNotEmpty) {
-      _supplierId = (await ops.saveSupplier(
-        Supplier(id: newClientId(), name: party),
-      )).id;
-    }
     final name = (_spokenProduct ?? '').trim();
     if ((_rawKind == 'sale' || _rawKind == 'purchase') &&
         _productId == null &&
@@ -756,12 +900,27 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
           id: newClientId(),
           name: name,
           category: 'General',
-          unit: widget.response.unit ?? 'piece',
+          unit: _labelFor(null, _unit),
           purchasePricePaisa: price,
           sellingPricePaisa: price,
           minimumStock: 0,
         ),
         openingStock: _rawKind == 'sale' ? quantity : 0,
+      )).id;
+    }
+  }
+
+  Future<void> _addSpokenParty() async {
+    final ops = widget.operations;
+    final party = (_spokenCustomer ?? '').trim();
+    if (_rawKind == 'sale' && _customerId == null && party.isNotEmpty) {
+      _customerId = (await ops.saveCustomer(
+        Customer(id: newClientId(), name: party),
+      )).id;
+    }
+    if (_rawKind == 'purchase' && _supplierId == null && party.isNotEmpty) {
+      _supplierId = (await ops.saveSupplier(
+        Supplier(id: newClientId(), name: party),
       )).id;
     }
   }
@@ -862,6 +1021,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         _supplierId = _findSupplierId(parsed.customerName);
         _spokenCustomer = parsed.customerName ?? parsed.spokenCustomerName;
         _spokenProduct = parsed.spokenProductName;
+        _unit = parsed.unit;
+        _priceChecked = false;
         _productId =
             _findProductId(parsed.productName) ?? _soleCandidate(parsed);
         _quantity.text = parsed.quantity?.toString() ?? '';
@@ -925,6 +1086,86 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     }
   }
 
+  /// Said in any unit the product converts to; stock and prices are kept in the product's unit.
+  TransactionItemDraft _itemInStockUnits() {
+    final product = _product!;
+    final factor = unitFactor(product, _labelFor(product, _unit)) ?? 1;
+    return TransactionItemDraft(
+      productId: product.id,
+      quantity: parseQuantity(_quantity.text)! * factor,
+      unitPricePaisa: (parseMoneyPaisa(_unitPrice.text)! / factor).round(),
+    );
+  }
+
+  /// Several products in one entry: add what is new, then open the bill with one line each.
+  Future<void> _continueMulti() async {
+    final ops = widget.operations;
+    final isBn = AppStrings.of(context).isBn;
+    setState(() => _savingDirect = true);
+    final lines = <BillLine>[];
+    try {
+      await _addSpokenParty();
+      for (final item in widget.response.items) {
+        final price = _itemPrice(item) ?? 0;
+        var product = _itemProduct(item);
+        if (product == null) {
+          final code = unitCode(item.unit ?? 'piece');
+          product = await ops.saveProduct(
+            Product(
+              id: newClientId(),
+              name: item.spokenProductName!.trim(),
+              category: 'General',
+              unit: isBn ? (bnUnitLabels[code] ?? code) : code,
+              purchasePricePaisa: price,
+              sellingPricePaisa: price,
+              minimumStock: 0,
+            ),
+            openingStock: _rawKind == 'sale' ? item.quantity : 0,
+          );
+        }
+        String label = product.unit;
+        for (final choice in unitChoicesFor(product)) {
+          if (unitCode(choice) == unitCode(item.unit ?? product.unit)) {
+            label = choice;
+          }
+        }
+        lines.add(
+          BillLine(
+            product,
+            quantity: item.quantity,
+            pricePaisa: price > 0 ? price : null,
+            unit: label,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingDirect = false);
+    }
+    if (!mounted) {
+      for (final line in lines) {
+        line.dispose();
+      }
+      return;
+    }
+    final total = lines.fold(0, (sum, l) => sum + l.totalPaisa);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ManualTransactionScreen(
+          operations: ops,
+          initialKind: _kind,
+          initialCustomerId: _kind == TransactionKind.sale ? _customerId : null,
+          initialSupplierId: _kind == TransactionKind.purchase
+              ? _supplierId
+              : null,
+          initialPaidPaisa: parseMoneyPaisa(_paid.text) ?? total,
+          initialPaymentMethod: _paymentMethod,
+          initialLines: lines,
+        ),
+      ),
+    );
+  }
+
   Future<void> _continueToConfirmation() async {
     setState(() => _savingDirect = true);
     try {
@@ -938,14 +1179,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     final draft = TransactionDraft(
       clientId: _clientId,
       kind: _kind,
-      items: [
-        if (!isExpense)
-          TransactionItemDraft(
-            productId: _productId!,
-            quantity: parseQuantity(_quantity.text)!,
-            unitPricePaisa: parseMoneyPaisa(_unitPrice.text)!,
-          ),
-      ],
+      items: [if (!isExpense) _itemInStockUnits()],
       expenseCategory: isExpense ? _expenseCategory.text.trim() : '',
       expenseAmountPaisa: isExpense ? paid : 0,
       paidPaisa: paid,

@@ -30,6 +30,7 @@ class ManualTransactionScreen extends StatefulWidget {
     this.initialUnitPricePaisa,
     this.initialPaidPaisa,
     this.initialPaymentMethod,
+    this.initialLines = const [],
     this.saleOnly = false,
   });
 
@@ -42,6 +43,9 @@ class ManualTransactionScreen extends StatefulWidget {
   final int? initialUnitPricePaisa;
   final int? initialPaidPaisa;
   final String? initialPaymentMethod;
+
+  /// Lines prepared elsewhere (several products said in one voice entry); owned by this screen.
+  final List<BillLine> initialLines;
 
   /// Opened from a customer's account: no purchase or expense tabs.
   final bool saleOnly;
@@ -71,6 +75,7 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
   late String? _partyId = widget.initialCustomerId ?? widget.initialSupplierId;
   late String _paymentMethod = widget.initialPaymentMethod ?? 'CASH';
   late final List<BillLine> _lines = [
+    ...widget.initialLines,
     for (final p in widget.operations.products)
       if (p.id == widget.initialProductId)
         BillLine(

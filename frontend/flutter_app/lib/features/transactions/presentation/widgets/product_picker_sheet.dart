@@ -14,6 +14,98 @@ import '../providers/merchant_operations_controller.dart';
 
 /// One product on a bill. Quantity and price are typed in [unit], which is the stock unit or the
 /// product's pack (বস্তা); what is saved is always in the stock unit (2 বস্তা × 25 = 50 কেজি).
+/// Spoken/typed unit names (Bangla or English) to one code.
+const _unitCodes = {
+  'কেজি': 'kg',
+  'kg': 'kg',
+  'গ্রাম': 'g',
+  'g': 'g',
+  'gram': 'g',
+  'লিটার': 'litre',
+  'litre': 'litre',
+  'liter': 'litre',
+  'l': 'litre',
+  'মিলি': 'ml',
+  'ml': 'ml',
+  'পিস': 'piece',
+  'piece': 'piece',
+  'pcs': 'piece',
+  'টি': 'piece',
+  'টা': 'piece',
+  'ডজন': 'dozen',
+  'dozen': 'dozen',
+  'হালি': 'hali',
+  'hali': 'hali',
+  'বস্তা': 'sack',
+  'sack': 'sack',
+  'বোতল': 'bottle',
+  'bottle': 'bottle',
+  'প্যাকেট': 'packet',
+  'packet': 'packet',
+  'বক্স': 'box',
+  'box': 'box',
+  'ক্যান': 'can',
+  'can': 'can',
+  'জার': 'jar',
+  'jar': 'jar',
+};
+const bnUnitLabels = {
+  'kg': 'কেজি',
+  'g': 'গ্রাম',
+  'litre': 'লিটার',
+  'ml': 'মিলি',
+  'piece': 'পিস',
+  'dozen': 'ডজন',
+  'hali': 'হালি',
+  'sack': 'বস্তা',
+  'bottle': 'বোতল',
+  'packet': 'প্যাকেট',
+  'box': 'বক্স',
+  'can': 'ক্যান',
+  'jar': 'জার',
+};
+// Units that convert by a fixed rate: (base, how many base units in one).
+const _measures = {
+  'kg': ('kg', 1.0),
+  'g': ('kg', 0.001),
+  'litre': ('litre', 1.0),
+  'ml': ('litre', 0.001),
+  'piece': ('piece', 1.0),
+  'dozen': ('piece', 12.0),
+  'hali': ('piece', 4.0),
+};
+
+String unitCode(String unit) =>
+    _unitCodes[unit.trim().toLowerCase()] ?? unit.trim().toLowerCase();
+
+/// How many stock units of [product] one [unit] is (৫০০ গ্রাম of a কেজি product = 0.5);
+/// null when they cannot be converted (কেজি of a product counted in বস্তা with no pack size).
+double? unitFactor(Product product, String unit) {
+  final code = unitCode(unit);
+  if (code == unitCode(product.unit)) return 1;
+  if (product.hasPack && code == unitCode(product.packUnit)) {
+    return product.packQuantity;
+  }
+  final from = _measures[code], to = _measures[unitCode(product.unit)];
+  if (from == null || to == null || from.$1 != to.$1) return null;
+  return from.$2 / to.$2;
+}
+
+/// The product's own unit, its pack, and units that convert to it (গ্রাম for কেজি).
+List<String> unitChoicesFor(Product product) {
+  final bn = RegExp(r'[\u0980-\u09ff]').hasMatch(product.unit);
+  final base = _measures[unitCode(product.unit)]?.$1;
+  return {
+    product.unit,
+    if (product.hasPack) product.packUnit,
+    for (final e in _measures.entries)
+      if (base != null && e.value.$1 == base) bn ? bnUnitLabels[e.key]! : e.key,
+  }.where((u) => u.isNotEmpty).fold<List<String>>([], (list, u) {
+    if (!list.any((x) => unitCode(x) == unitCode(u))) list.add(u);
+    return list;
+  });
+}
+
 class BillLine {
   BillLine(
     this.product, {
@@ -36,7 +128,7 @@ class BillLine {
   final bool isNew;
 
   bool get inPacks => product.hasPack && unit == product.packUnit;
-  double get _factor => inPacks ? product.packQuantity : 1;
+  double get _factor => unitFactor(product, unit) ?? 1;
 
   double? get stockQuantity {
     final q = parseQuantity(quantity.text);
@@ -149,9 +241,8 @@ Widget unitDropdown(
   initialValue: value,
   decoration: hxInput(),
   items: [
-    DropdownMenuItem(value: product.unit, child: Text(product.unit)),
-    if (product.hasPack && product.packUnit != product.unit)
-      DropdownMenuItem(value: product.packUnit, child: Text(product.packUnit)),
+    for (final unit in {...unitChoicesFor(product), value})
+      DropdownMenuItem(value: unit, child: Text(unit)),
   ],
   onChanged: (next) => onChanged(next ?? product.unit),
 );

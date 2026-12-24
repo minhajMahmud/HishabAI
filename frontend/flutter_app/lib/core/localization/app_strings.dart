@@ -162,10 +162,14 @@ class AppStrings {
   String get returnReason => _t('ফেরতের কারণ', 'Reason for return');
   String get refundNow => _t('এখন টাকা ফেরত', 'Refund now');
   String get returnValue => _t('ফেরতের মূল্য', 'Return value');
-  String get returnRestOffDue =>
-      _t('বাকি অংশ হিসাবের বাকি থেকে কমবে', 'The rest comes off the account due');
-  String get walkInRefundFull =>
-      _t('সাধারণ বিক্রিতে পুরো টাকা ফেরত দিতে হবে', 'A walk-in return must be refunded in full');
+  String get returnRestOffDue => _t(
+    'বাকি অংশ হিসাবের বাকি থেকে কমবে',
+    'The rest comes off the account due',
+  );
+  String get walkInRefundFull => _t(
+    'সাধারণ বিক্রিতে পুরো টাকা ফেরত দিতে হবে',
+    'A walk-in return must be refunded in full',
+  );
   String returnLeft(String qty) => _t('সর্বোচ্চ $qty', 'Up to $qty');
   String get returnOf => _t('যে লেনদেনের ফেরত', 'Return of');
   String get customerDue => _t('বাকি', 'Customer due');
@@ -778,6 +782,13 @@ class AppStrings {
     'No shop has records under your number ($mobile) yet. Ask the shopkeeper to save you with this number.',
   );
   String get chooseShop => _t('দোকান বেছে নিন', 'Choose a shop');
+  String get negativeCash => _t('নগদ মাইনাসে', 'Cash is below zero');
+  String get negativeCashBody => _t(
+    'খাতায় যত নগদ এসেছে তার চেয়ে বেশি দেওয়া হয়েছে। দোকানের প্রোফাইলে শুরুর নগদ (প্রারম্ভিক নগদ) দিন, অথবা বাদ পড়া বিক্রি/জমা লিখুন।',
+    'More cash was paid out than recorded in. Enter the opening cash in the shop profile, or record missing sales or receipts.',
+  );
+  String dueInAllShops(int n) =>
+      _t('$n দোকানে মোট বাকি', 'Total owed in $n shops');
   String get purchaseDetails => _t('কেনাকাটার বিবরণ', 'Purchase details');
   String get cancelledPurchase => _t('বাতিল', 'Cancelled');
   String itemCount(int n) => _t('$n টি পণ্য', n == 1 ? '1 item' : '$n items');
@@ -1131,6 +1142,11 @@ class AppStrings {
       _t('নতুন গ্রাহক যোগ হবে: $name', 'New customer will be added: $name');
   String newSupplierWillBeAdded(String name) =>
       _t('নতুন সাপ্লায়ার যোগ হবে: $name', 'New supplier will be added: $name');
+  String unitMismatch(String stockUnit, String unit) => _t(
+    'এই পণ্য $stockUnit-এ গোনা হয়; $unit থেকে বদলানো যায় না',
+    'This product is counted in $stockUnit; $unit cannot be converted',
+  );
+  String itemsInBill(int n) => _t('বিলে $n টি পণ্য', '$n products in the bill');
   String newWillBeAdded(String name) =>
       _t('নতুন: $name (যোগ হবে)', 'New: $name (will be added)');
   String newProductWillBeAdded(String name) =>
@@ -1418,25 +1434,33 @@ class AppStrings {
   String get confirmToStock =>
       _t('নিশ্চিত করে স্টকে যোগ করুন', 'Confirm and add to stock');
   // Customer memo (sale) mode of the scan review.
-  String get confirmSale =>
-      _t('বিক্রি নিশ্চিত করুন (স্টক থেকে বাদ)', 'Confirm sale (take from stock)');
+  String get confirmSale => _t(
+    'বিক্রি নিশ্চিত করুন (স্টক থেকে বাদ)',
+    'Confirm sale (take from stock)',
+  );
   String get confirmSaleNote => _t(
     'নিশ্চিত করলে স্টক কমবে ও কাস্টমারের বাকি খাতায় যোগ হবে',
     'Confirming takes the items from stock and adds any due to the customer\'s khata',
   );
-  String get chooseCustomer =>
-      _t('কাস্টমার বাছুন, অথবা পুরো টাকা পেলে সাধারণ বিক্রি', 'Choose a customer, or walk-in if fully paid');
+  String get chooseCustomer => _t(
+    'কাস্টমার বাছুন, অথবা পুরো টাকা পেলে সাধারণ বিক্রি',
+    'Choose a customer, or walk-in if fully paid',
+  );
   String get unitPrice => _t('দর (মেমোর দাম)', 'Price (as on the memo)');
   String addCustomerNamed(String name) =>
       _t('+ "$name" কাস্টমার যোগ করুন', '+ Add customer "$name"');
-  String notEnoughStock(String qty) =>
-      _t('স্টকে মাত্র $qty আছে, বিক্রি হবে না', 'Only $qty in stock: the sale will be refused');
+  String notEnoughStock(String qty) => _t(
+    'স্টকে মাত্র $qty আছে, বিক্রি হবে না',
+    'Only $qty in stock: the sale will be refused',
+  );
   String memoOldBalance(String memo, String khata) => _t(
     'মেমোতে আগের বাকি $memo, খাতায় বাকি $khata। আগের বাকি আবার যোগ হবে না।',
     'Memo shows an old balance of $memo; the khata says $khata. The old balance is not added again.',
   );
-  String get customerFromPhone =>
-      _t('মোবাইল নম্বর মিলেছে, নাম মিলিয়ে দেখুন', 'Matched by mobile number: check the name');
+  String get customerFromPhone => _t(
+    'মোবাইল নম্বর মিলেছে, নাম মিলিয়ে দেখুন',
+    'Matched by mobile number: check the name',
+  );
   String get confirmUpdatesNote => _t(
     'নিশ্চিত করলে স্টক ও সাপ্লায়ারের পাওনা আপডেট হবে',
     'Confirming updates stock and the supplier balance',

@@ -7,6 +7,8 @@ import 'package:hishab_ai/features/transactions/data/models/voice_transaction_re
 import 'package:hishab_ai/features/transactions/data/services/voice_recorder.dart';
 import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/voice_review_screen.dart';
+import 'package:hishab_ai/features/transactions/presentation/screens/manual_transaction_screen.dart';
+import 'package:hishab_ai/core/widgets/money_text.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/voice_transaction_screen.dart';
 import 'package:hishab_ai/shared/models/merchant_records.dart';
 import 'package:material_ui/material_ui.dart';
@@ -321,6 +323,65 @@ void main() {
     expect(draft.customerId, repository.savedCustomers.single.id);
     expect(draft.items.single.productId, product.id);
     expect((draft.totalPaisa, draft.paidPaisa), (16000, 16000));
+  });
+
+  testWidgets('several products said at once open one bill at stock prices', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Product shampoo(String id, String name, int sell) => Product(
+      id: id,
+      name: name,
+      category: 'Cosmetics',
+      unit: 'পিস',
+      purchasePricePaisa: 100,
+      sellingPricePaisa: sell,
+      minimumStock: 0,
+      stock: 50,
+    );
+    final repository = FakeMerchantOperationsRepository(
+      products: [
+        shampoo('dv', 'Dove Shampoo', 400),
+        shampoo('s', 'Sunsilk Shampoo', 300),
+      ],
+    );
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'দুই পিস ডাব শ্যাম্পু আর তিন পিস সানসিল্ক শ্যাম্পু',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            items: [
+              VoiceItem(productId: 'dv', quantity: 2, unit: 'piece'),
+              VoiceItem(productId: 's', quantity: 3, unit: 'piece'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(en.itemsInBill(2)), findsOneWidget);
+    // No price said: each line takes the product's selling price.
+    expect(find.text(formatMoney(800)), findsOneWidget);
+    expect(find.text(formatMoney(900)), findsOneWidget);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ManualTransactionScreen), findsOneWidget);
+    expect(find.text('Dove Shampoo'), findsWidgets);
+    expect(find.text('Sunsilk Shampoo'), findsWidgets);
   });
 
   testWidgets('offline demo cannot parse text and says so', (tester) async {
