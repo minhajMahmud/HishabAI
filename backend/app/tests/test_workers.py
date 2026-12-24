@@ -74,9 +74,13 @@ def test_permissions_are_enforced_server_side(client, merchant):
     # Voice drafts are open to every worker, like the owner; saving one still checks sales/purchases.
     assert client.post(f"{API}/voice/parse", json={"text": "sold rice"}, headers=headers).status_code == 200
     assert client.get(f"{API}/notifications", headers=headers).status_code == 200
-    # Invoice scan is owner-only.
+    # Invoice scan needs its own grant.
     r = client.post(f"{API}/invoices", files={"image": ("a.jpg", b"x", "image/jpeg")}, headers=headers)
     assert r.status_code == 403, r.text
+    code = invite(client, merchant, ["purchases", "invoices"], mobile="01733333333")["invite_code"]
+    scanner = auth(accept(client, code, mobile="01733333333").json())
+    r = client.post(f"{API}/invoices", files={"image": ("a.jpg", b"x", "image/jpeg")}, headers=scanner)
+    assert r.status_code != 403, r.text
     for method, path, body in denied:
         r = getattr(client, method)(f"{API}{path}", headers=headers, **({"json": body} if body else {}))
         assert (r.status_code, r.json()["error"]["id"]) == (403, "ERR-SEC-002"), path

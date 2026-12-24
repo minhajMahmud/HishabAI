@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, File, Form, Query, UploadFile
 
-from app.api.deps import DB, Config, CurrentShop, CurrentStaffShop, staff_with
+from app.api.deps import DB, Config, CurrentStaffShop, staff_with
 from app.core.errors import AppError
 from app.schemas.ai import (
     ForecastOut,
@@ -23,7 +23,7 @@ from app.services import insights, invoices, notifications, snapshot, sync, tran
 router = APIRouter()
 # AI drafts are only proposals; saving one still needs the sales/purchases permission (checked on confirm).
 CanVoice = staff_with("voice")
-CanInvoices = CurrentShop  # Invoice scan is owner-only; a stored "invoices" grant no longer opens it.
+CanInvoices = staff_with("invoices")  # owner, or a worker granted invoice scan
 CanNotifications = staff_with("notifications")
 CanInsights = staff_with("insights")
 CanFinance = staff_with("finance")

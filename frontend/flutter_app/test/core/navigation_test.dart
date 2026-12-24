@@ -86,7 +86,6 @@ void main() {
       MenuEntry.shopProfile,
       MenuEntry.dataAndBackup,
       MenuEntry.workers,
-      MenuEntry.scanInvoice,
     ]) {
       expect(
         RoleNavigation.canOpen(AppRole.worker, ownerOnly, everything),

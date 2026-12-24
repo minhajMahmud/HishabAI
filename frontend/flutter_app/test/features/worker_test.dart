@@ -192,7 +192,7 @@ void main() {
     ]) {
       expect(find.text(hidden), findsNothing, reason: hidden);
     }
-    // Like the owner, the bell on every worker's header; invoice scan is owner-only.
+    // Like the owner, the bell on every worker's header; invoice scan only with its grant.
     expect(find.byTooltip(bn.notifications), findsWidgets);
     expect(find.text(bn.scanInvoice), findsNothing);
 

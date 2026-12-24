@@ -136,11 +136,11 @@ def test_merchant_can_settle_an_unknown_paper_as_a_sale(client, merchant, monkey
     assert _confirm(client, merchant, inv, body).status_code == 201
 
 
-def test_scanning_stays_owner_only_even_for_a_sales_worker(client, merchant, monkeypatch):
+def test_a_scanning_worker_still_needs_the_sales_grant(client, merchant, monkeypatch):
     inv, products = _setup(client, merchant, monkeypatch)
     c = make_customer(client, merchant)
-    seller = worker(client, merchant, ["sales", "invoices"])
-    assert _confirm(client, seller, inv, _body(products, c["id"])).status_code == 403
+    scanner = worker(client, merchant, ["purchases", "invoices"])  # may scan, may not sell
+    assert _confirm(client, scanner, inv, _body(products, c["id"])).status_code == 403
 
 
 def test_return_of_an_ocr_sale_gives_back_the_discounted_value(client, merchant, monkeypatch):

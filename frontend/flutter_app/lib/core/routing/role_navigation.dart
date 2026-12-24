@@ -124,8 +124,9 @@ abstract final class RoleNavigation {
     // Logout (FR-AUTH-04) sits at the foot of the More page.
     AppRole.worker => {
       MenuGroup.business: [
-        // Invoice scan is owner-only.
         MenuEntry.transactions,
+        if (permissions.contains(ShopPermission.invoices))
+          MenuEntry.scanInvoice,
         MenuEntry.suppliers,
         MenuEntry.paymentHistory,
       ],

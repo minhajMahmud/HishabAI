@@ -45,8 +45,8 @@ abstract final class ShopPermission {
   /// still needs sales/purchases.
   static const alwaysGranted = {voice, notifications};
 
-  /// Not offered as toggles: always granted, or owner-only (invoice scan).
-  static const notToggled = {...alwaysGranted, invoices};
+  /// Not offered as toggles: always granted.
+  static const notToggled = alwaysGranted;
 
   /// Grouping for the permission editor; every permission appears exactly once.
   static const groups = <PermissionGroup, List<String>>{
@@ -66,7 +66,12 @@ abstract final class ShopPermission {
   static const templates = <PermissionTemplate, List<String>>{
     PermissionTemplate.cashier: [sales, customers, payments],
     PermissionTemplate.salesAssistant: [sales, customers],
-    PermissionTemplate.inventoryAssistant: [inventory, purchases, suppliers],
+    PermissionTemplate.inventoryAssistant: [
+      inventory,
+      purchases,
+      suppliers,
+      invoices,
+    ],
     PermissionTemplate.accountant: [
       payments,
       purchases,

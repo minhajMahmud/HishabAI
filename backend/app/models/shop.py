@@ -39,7 +39,7 @@ class Shop(Base):
 WORKER_PERMISSIONS = ("sales", "purchases", "customers", "suppliers", "inventory", "payments", "voice", "invoices",
                       "reports", "notifications", "corrections", "finance", "insights")
 # Every active worker has voice entry and notifications, like the owner. Voice only makes drafts: saving one still
-# needs the sales/purchases permission. Invoice scan is owner-only (decided 2026-12-21), whatever is stored.
+# needs the sales/purchases permission. Invoice scan needs the "invoices" grant (re-opened 2026-12-24).
 WORKER_ALWAYS = frozenset({"voice", "notifications"})
 
 
