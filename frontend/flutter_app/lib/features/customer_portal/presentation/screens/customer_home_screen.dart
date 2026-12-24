@@ -8,6 +8,7 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/state_view.dart';
+import '../../data/models/portal_models.dart';
 import '../providers/customer_portal_controller.dart';
 import '../widgets/portal_widgets.dart';
 import 'customer_purchase_detail_screen.dart';
@@ -56,13 +57,8 @@ class CustomerHomeScreen extends StatelessWidget {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        '${shop.shopName} · ${shop.shopAddress}',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
+                      const SizedBox(height: AppSpacing.s),
+                      _ShopInfo(shop: shop),
                       const SizedBox(height: AppSpacing.l),
                       FadeSlideIn(
                         index: 1,
@@ -71,6 +67,10 @@ class CustomerHomeScreen extends StatelessWidget {
                           lastPaymentAt: shop.lastPaymentAt,
                         ),
                       ),
+                      if (controller.shops.length > 1) ...[
+                        const SizedBox(height: AppSpacing.l),
+                        _AllShopsDue(controller: controller),
+                      ],
                       const SizedBox(height: AppSpacing.l),
                       FadeSlideIn(
                         index: 2,
@@ -155,6 +155,103 @@ class CustomerHomeScreen extends StatelessWidget {
   }
 }
 
+/// Shop name, address and mobile of the selected shop.
+class _ShopInfo extends StatelessWidget {
+  const _ShopInfo({required this.shop});
+
+  final LinkedShop shop;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final muted = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: AppColors.textMuted);
+    Widget row(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppColors.textMuted),
+          const SizedBox(width: 6),
+          Expanded(child: SelectableText(text, style: muted)),
+        ],
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.storefront_outlined, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    shop.shopName,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            if (shop.shopAddress.trim().isNotEmpty)
+              row(Icons.place_outlined, shop.shopAddress),
+            if (shop.shopMobile.trim().isNotEmpty)
+              row(Icons.call_outlined, shop.shopMobile),
+            row(Icons.person_outline, '${s.customer}: ${shop.customerName}'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Owed in every linked shop, added up; a row opens that shop.
+class _AllShopsDue extends StatelessWidget {
+  const _AllShopsDue({required this.controller});
+
+  final CustomerPortalController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final total = controller.shops.fold(0, (sum, shop) => sum + shop.duePaisa);
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(
+              s.dueInAllShops(controller.shops.length),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            trailing: MoneyText(
+              total,
+              color: total > 0 ? AppColors.due : AppColors.success,
+            ),
+          ),
+          const Divider(height: 1),
+          for (final shop in controller.shops)
+            ListTile(
+              dense: true,
+              selected: shop.shopId == controller.selectedShopId,
+              leading: const Icon(Icons.storefront_outlined),
+              title: Text(shop.shopName),
+              subtitle: shop.shopAddress.trim().isEmpty
+                  ? null
+                  : Text(shop.shopAddress),
+              trailing: MoneyText(
+                shop.duePaisa,
+                color: shop.duePaisa > 0 ? AppColors.due : null,
+              ),
+              onTap: () => controller.selectShop(shop.shopId),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DueCard extends StatelessWidget {
   const _DueCard({required this.duePaisa, required this.lastPaymentAt});
 
@@ -185,9 +282,8 @@ class _DueCard extends StatelessWidget {
             child: AnimatedNumberText(
               value: duePaisa,
               format: formatMoney,
-              style: AppTypography.money(
-                text.displaySmall,
-              )?.copyWith(color: Colors.white),
+              style: AppTypography.money(text.displaySmall)
+                  ?.copyWith(color: Colors.white),
             ),
           ),
           const SizedBox(height: AppSpacing.s),

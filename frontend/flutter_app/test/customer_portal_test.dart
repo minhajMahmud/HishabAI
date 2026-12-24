@@ -56,16 +56,28 @@ void main() {
       expect(find.text(bn.greeting('Karim')), findsOneWidget);
       expect(find.text(bn.yourDue), findsOneWidget);
       expect(find.text('৳ 500'), findsWidgets);
+      // Shop details and the total owed in every linked shop sit above the purchases.
+      expect(find.text(bn.dueInAllShops(2)), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('Soybean oil'),
+        find.byType(ListView).first,
+        const Offset(0, -200),
+      );
       expect(find.text('Soybean oil'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
+      await tester.pumpAndSettle();
       // Online payment is visible but disabled.
+      await tester.ensureVisible(find.text(bn.payOnline));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(bn.payOnline));
       await tester.pumpAndSettle();
-      expect(find.text(bn.greeting('Karim')), findsOneWidget);
+      expect(find.text(bn.payOnline), findsOneWidget); // still home
 
       // Switch shop from the app bar.
       await tester.tap(find.byTooltip(bn.chooseShop));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Maa Pharmacy'));
+      await tester.tap(find.text('Maa Pharmacy').last); // in the sheet
       await tester.pumpAndSettle();
       expect(find.text(bn.nothingDue), findsOneWidget);
       expect(find.text(bn.noPurchasesYet), findsOneWidget);
@@ -104,7 +116,7 @@ void main() {
       final portal = sampleCustomerPortal();
       await tester.pumpWidget(app(portal: portal));
       await registerCustomer(tester);
-  
+
       await tester.tap(find.text(bn.purchases).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Soybean oil'));
