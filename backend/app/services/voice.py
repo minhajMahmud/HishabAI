@@ -15,7 +15,7 @@ from app.config.settings import Settings
 from app.core.errors import AppError
 from app.integrations import ai
 from app.models import Customer, Product, Supplier
-from app.schemas.ai import MatchOut, VoiceDraftOut, VoiceExtraction, VoiceValidation
+from app.schemas.ai import MatchOut, VoiceDraftOut, VoiceExtraction, VoiceItemOut, VoiceValidation
 from app.services.context import Ctx
 
 MIN_TRANSCRIPT_CONFIDENCE = 0.15
@@ -76,7 +76,15 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
                                        customer_candidates=[candidate(c) for c in parsed["customer_candidates"]],
                                        product_candidates=[candidate(c) for c in parsed["product_candidates"]],
                                        spoken_customer_name=parsed.get("spoken_party_name"),
-                                       spoken_product_name=parsed.get("spoken_product_name")),
+                                       spoken_product_name=parsed.get("spoken_product_name"),
+                                       price_from_total=parsed.get("price_from_total", False),
+                                       items=[VoiceItemOut(product=match(i["product"]),
+                                                           product_candidates=[candidate(c) for c in i["product_candidates"]],
+                                                           spoken_product_name=i["spoken_product_name"],
+                                                           quantity=i["quantity"], unit=i["unit"],
+                                                           unit_price_paisa=i["unit_price_paisa"],
+                                                           total_paisa=i["total_paisa"])
+                                              for i in parsed.get("items", [])]),
         validation=VoiceValidation(is_valid=not errors, requires_clarification=bool(errors),
                                    missing_fields=parsed["missing_fields"], warnings=parsed["warnings"],
                                    error_ids=sorted(set(errors))))

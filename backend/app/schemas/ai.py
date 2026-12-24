@@ -15,6 +15,17 @@ class MatchOut(BaseModel):
     matched: bool
 
 
+class VoiceItemOut(BaseModel):
+    """One product line when several were said in one entry."""
+    product: MatchOut | None
+    product_candidates: list[MatchOut] = []
+    spoken_product_name: str | None = None
+    quantity: float
+    unit: str | None
+    unit_price_paisa: int | None
+    total_paisa: int | None
+
+
 class VoiceExtraction(BaseModel):
     kind: str | None
     customer: MatchOut | None
@@ -33,6 +44,9 @@ class VoiceExtraction(BaseModel):
     # Said, but no customer has this name: the app offers to add it. Nothing is created by the server.
     spoken_customer_name: str | None = None  # a supplier on purchases
     spoken_product_name: str | None = None
+    # unit_price_paisa was worked out from a spoken amount that may instead be the price of one unit.
+    price_from_total: bool = False
+    items: list[VoiceItemOut] = []  # two or more products in one entry; empty for one
 
 
 class VoiceValidation(BaseModel):
