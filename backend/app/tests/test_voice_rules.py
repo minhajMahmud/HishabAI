@@ -63,6 +63,9 @@ def test_spoken_names_for_new_customer_supplier_and_product():
     r = p("করিম থেকে ১০ কেজি চিনি ৮০ টাকা করে কিনলাম", products=[("p1", "Test Rice")], suppliers=[("s", "Foton")])
     assert r["kind"] == "purchase" and r["spoken_party_name"] == "করিম" and r["spoken_product_name"] == "চিনি"
     assert p("আমি ৫ লিটার সরিষা তেল কিনলাম")["spoken_party_name"] is None
+    # "<name>র/এর কাছে ... বিক্রি", incl. a name Whisper split in two.
+    assert p("রহিমের কাছে ২ কেজি চাল বিক্রি করলাম", customers=[("c", "Fatama")])["spoken_party_name"] == "রহিম"
+    assert p("মুন তাহার কাছে এক কেজি চাল বিক্রি করলাম", products=[("p0", "চাল")])["spoken_party_name"] == "মুন তাহা"
     r = p("আরমান থেকে দশ টাকা কেজি দরে পঞ্চাশ কেজি চাল কিনলাম", suppliers=[("s", "Foton")])
     assert (r["quantity"], r["unit"], r["unit_price_paisa"], r["total_paisa"]) == (50, "kg", 1000, 50000)
     assert p("২ কেজি চাল বিক্রি", products=[("p0", "চাল")])["spoken_product_name"] is None
@@ -89,6 +92,8 @@ def test_english_product_names_heard_in_bangla():
     r = p("ফাতেমার কাছে দুই পিস ডাব শ্যাম্পু আর তিন পিস সানসিল্ক শ্যাম্পু বিক্রি করেছি", products=products)
     assert [(i["product"]["id"], i["quantity"]) for i in r["items"]] == [("dv", 2), ("s", 3)]
     assert p("পাঁচ পিস ডাবসিম্পু বিক্রি করেছি", products=products)["product"]["id"] == "dv"  # run together
+    r = p("দুই কেজি চাল ও এক পিস ক্যাটফুট বিক্রি করলাম", products=[("r", "চাল"), ("c", "cat food")])
+    assert [i["product"]["id"] for i in r["items"]] == ["r", "c"]  # "food" heard as ফুট
     shampoo = p("পাঁচ পিস শ্যাম্পু বিক্রি করেছি", products=products)  # which one? ask
     assert shampoo["product"] is None and {c["id"] for c in shampoo["product_candidates"]} == {"dv", "s"}
 
@@ -200,3 +205,87 @@ def test_ai_names_must_have_been_said(monkeypatch):
         "kind": "sale", "party_name": "Sania", "product_name": "Test product"})
     r = parser.parse("রহিম ৫ লিটার তেল কিনেছে", [("c5", "Sania")], [("p2", "Test product")], [], today=TODAY)
     assert r["customer"] is None and r["product"] is None and "ai_value_not_in_text" in r["warnings"]
+
+
+def test_bangla_hundreds_and_heard_variants():
+    """Transcripts from real Bangla speech that used to parse wrong."""
+    r = p("তিন কেজি চিনি তিনশ নব্বই টাকা বিক্রি")
+    assert r["total_paisa"] == 39000
+    assert p("দুই লিটার সয়াবিন তেল তিনশ সত্তর টাকায় বিক্রি করলাম")["total_paisa"] == 37000
+    assert p("গতকাল দশ কেজি চিনি কিনলাম একশ দশ টাকা কেজি")["unit_price_paisa"] == 11000
+    assert p("সাড়ে তিনশো টাকার চাল বিক্রি")["total_paisa"] == 35000
+    assert p("দেড়শো টাকার চাল বিক্রি")["total_paisa"] == 15000
+    assert p("আড়াইশো টাকার চাল বিক্রি")["total_paisa"] == 25000
+    assert p("২০০ ৫ কেজি চাল বিক্রি")["quantity"] == 5  # digits never merge
+    # আলি = আলী: long/short vowel is a spelling choice.
+    r = p("হাসান আলিকে দুই কেজি চিনি বাকিতে দিলাম", customers=[("h", "হাসান আলী")])
+    assert r["customer"]["id"] == "h"
+    # A closing "দিল" heard as "দিন" is still the payment; "২ দিন পরে" is not.
+    r = p("পাঁচ কেজি চাল আটাত্তর টাকা কেজি দরে বিক্রি করলাম দুইশ টাকা দিন")
+    assert r["paid_paisa"] == 20000
+    assert p("৫০০ টাকা দিন পরে দিবে বলেছে")["paid_paisa"] is None
+
+
+def test_bangla_speech_finds_english_and_banglish_names():
+    """Whatever script the shop saved a name in, Bangla speech finds it, and never picks a wrong record."""
+    pairs = [("রুপচাঁদা", "Rupchanda"), ("টেস্ট রাইস", "Test Rice"), ("টেস্ট অয়েল", "Test Oil"),
+             ("সানিয়া", "Sania"), ("মিতু", "Mitu"), ("শিফু", "Shifu"), ("তীর আটা", "Teer Atta"),
+             ("প্রাণ চানাচুর", "Pran Chanachur"), ("ডিটারজেন্ট", "Detergent"), ("জিঞ্জার", "Ginger"),
+             ("সিটি গ্রুপ", "City Group"), ("এসিআই", "ACI"), ("সেভেন আপ", "7 Up"), ("কোলগেট", "Colgate"),
+             ("মুন তাহা", "Muntaha"), ("ডিম", "Egg"), ("টেস্ট কাস্টমার এক", "Test Customer 1")]
+    names = [(n, n) for _, n in pairs] + [("Hasan", "Hasan"), ("Rahman Traders", "Rahman Traders")]
+    for spoken, saved in pairs:
+        r = p(f"{spoken} বিক্রি", customers=[], products=names)
+        assert (r["product"] or {}).get("name") == saved, spoken
+    # Same consonants (হাসান / Hossain): never a silent pick of the wrong one; asked when close.
+    for spoken in ("হাসান", "হোসেন"):
+        r = p(f"{spoken} বিক্রি", customers=[], products=names + [("Hossain", "Hossain")])
+        assert r["product"] is None or r["product"]["name"] == {"হাসান": "Hasan", "হোসেন": "Hossain"}[spoken]
+    assert p("রহিম বিক্রি", customers=[], products=names)["product"] is None
+
+
+def test_only_money_handed_over_is_flagged_for_stock_price():
+    # "নিল" = the customer took it: a sale. Only the ৳200 handed over was said, so the app prices from stock.
+    r = p("জুনায়েদ দুই কেজি চাল নিল দুইশ টাকা দিল", customers=[], products=[("c", "চাল")])
+    assert (r["kind"], r["paid_paisa"], r["total_from_paid"]) == ("sale", 20000, True)
+    r = p("মুন তাহা দুই কেজি চাল নিল দুইশ টাকা দিল", customers=[], products=[("c", "চাল")])
+    assert r["spoken_party_name"] == "মুন তাহা"  # name heard as two words
+    r = p("মুন তাহা দুই কেজি চাল নিল", customers=[("m", "মুনতাহা")], products=[("c", "চাল")])
+    assert r["customer"]["id"] == "m"  # and still finds the saved customer
+    assert p("দুই কেজি চাল ২০০ টাকায় বিক্রি", products=[("c", "চাল")]).get("total_from_paid") is None
+
+
+def test_money_handed_over_is_not_a_line_price_in_a_bill():
+    r = p("মুন্তাহা এক লিটার টেস্ট অয়েল ও এক কেজি চাল কিনল দুশো টাকা দিল", customers=[],
+          products=[("o", "Test Oil"), ("c", "চাল")])
+    assert [(i["product"]["id"], i["unit_price_paisa"]) for i in r["items"]] == [("o", None), ("c", None)]
+    assert (r["kind"], r["paid_paisa"], r["spoken_party_name"]) == ("sale", 20000, "মুন্তাহা")
+    # A count with no unit ("একটি ক্যাটফোট") is still a line of the bill, in pieces.
+    r = p("যুক্তা একটি ক্যাটফোট ও এক কেজি চাল কিনল দুইশ টাকা দিল", customers=[],
+          products=[("cf", "cat food"), ("c", "চাল")])
+    assert [(i["product"]["id"], i["quantity"], i["unit"]) for i in r["items"]] == [("cf", 1, "piece"), ("c", 1, "kg")]
+
+
+def test_bill_lines_without_a_joining_word_and_near_misses():
+    products = [("cf", "cat food"), ("c", "চাল"), ("d", "Dove Shampoo")]
+    # No "ও/আর" between the products: each "<qty> <unit>" starts a line.
+    r = p("চুক্তা এক পিস ক্যাটফুট নিল এক কেজি চাল নিল দুইশ টাকা দিল", customers=[], products=products)
+    assert [(i["product"]["id"], i["unit"]) for i in r["items"]] == [("cf", "piece"), ("c", "kg")]
+    assert r["paid_paisa"] == 20000
+    r = p("রহিম দুই কেজি চাল তিন পিস ডাব শ্যাম্পু আর একটা ক্যাট ফুড নিল পাঁচশো টাকা দিল", customers=[], products=products)
+    assert [(i["product"]["id"], i["quantity"]) for i in r["items"]] == [("c", 2), ("d", 3), ("cf", 1)]
+    # Heard slightly wrong ("ক্যাটফোর্ড"): offered, so no duplicate product is created.
+    r = p("যুক্ত একটি ক্যাটফোর্ড ও এক কেজি চাল নিল দুইশ টাকা দিল", customers=[], products=products)
+    assert [c["id"] for c in r["items"][0]["product_candidates"]] == ["cf"]
+    # "২ দিন পরে" is not a product line.
+    assert p("২ কেজি চাল বিক্রি ২ দিন পরে টাকা দিবে", products=products)["items"] == []
+
+
+def test_dal_is_dal_and_mug_dal_is_mug_dal():
+    both = [("d", "ডাল"), ("m", "Mug Dal")]
+    assert p("এক কেজি ডাল বিক্রি", products=both)["product"]["id"] == "d"
+    assert p("এক কেজি মুগ ডাল বিক্রি", products=both)["product"]["id"] == "m"  # the fuller name wins
+    # Only "Mug Dal" in stock: "ডাল" is offered as a choice but marked partial, so the app adds ডাল instead.
+    r = p("এক কেজি ডাল বিক্রি", products=[("m", "Mug Dal")])
+    assert r["product"] is None and r["spoken_product_name"] == "ডাল"
+    assert [(c["id"], c["score"] < 0.7) for c in r["product_candidates"]] == [("m", True)]

@@ -13,6 +13,7 @@ class MatchOut(BaseModel):
     id: str | None
     name: str
     matched: bool
+    partial: bool = False  # shares only a word with what was said ("ডাল" ~ "Mug Dal"): never auto-picked
 
 
 class VoiceItemOut(BaseModel):
@@ -46,6 +47,7 @@ class VoiceExtraction(BaseModel):
     spoken_product_name: str | None = None
     # unit_price_paisa was worked out from a spoken amount that may instead be the price of one unit.
     price_from_total: bool = False
+    total_from_paid: bool = False  # only the money handed over was said (price comes from stock)
     items: list[VoiceItemOut] = []  # two or more products in one entry; empty for one
 
 

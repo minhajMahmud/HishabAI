@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from ai_services.shared.ollama import chat_json
-from ai_services.shared.text import match_candidates, merge_numbers, name_variants, normalize, to_number, tokens
+from ai_services.shared.text import match_candidates, merge_numbers, name_variants, normalize, skeleton, to_number, tokens
 
 
 def _nfc_tuple(items: tuple[str, ...]) -> tuple[str, ...]:
@@ -27,6 +27,9 @@ KIND_WORDS = {
     "stock_adjust": ("নষ্ট", "ক্ষতি", "স্টক আপডেট", "স্টক অ্যাডজাস্ট", "damaged", "waste", "wastage", "stock adjust",
                      "nosto", "khoti", "stock update"),
 }
+# Third person "took/bought" means the customer did: a sale. Whole words only, since "নিল"/"কিনল"
+# begin "নিলাম"/"কিনলাম" (the shop buying).
+SALE_WORDS_EXACT = _nfc_tuple(("নিল", "নিলো", "নিলেন", "nilo", "কিনল", "কিনলো", "কিনলেন", "kinlo"))
 UNITS = {
     "kg": "kg", "কেজি": "kg", "কেজির": "kg", "kilo": "kg", "gram": "g", "গ্রাম": "g", "g": "g",
     "liter": "litre", "litre": "litre", "লিটার": "litre", "l": "litre", "পিস": "piece", "piece": "piece",
@@ -76,6 +79,17 @@ def _resolve(words: list[str], candidates: list[tuple[str, str]], threshold: flo
     as_dict = [{"id": cid, "name": name, "score": score} for cid, name, score in found[:5]]
     if found and found[0][2] >= threshold and (len(found) == 1 or found[1][2] < found[0][2] - AMBIGUITY_GAP):
         return as_dict[0], []
+    # Both "ডাল" and "মুগ ডাল" fit "মুগ ডাল": the name that uses more of the spoken words is the one meant.
+    close = [m for m in as_dict if m["score"] >= threshold and m["score"] >= found[0][2] - AMBIGUITY_GAP] if found else []
+    if len(close) > 1:
+        # Compared by sound, so "ডাল" is part of "Mug Dal" as much as of "মুগ ডাল".
+        def sounds(m: dict) -> list[str]:
+            return [skeleton(w) for w in normalize(m["name"]).split()]
+        longest = max(len(sounds(m)) for m in close)
+        widest = [m for m in close if len(sounds(m)) == longest]
+        # Only when each shorter name is part of the longer one; "7up" vs "7 Up" stays a question.
+        if len(widest) == 1 and all(set(sounds(m)) <= set(sounds(widest[0])) for m in close):
+            return widest[0], []
     return None, as_dict
 
 
@@ -93,7 +107,7 @@ def _addressed_name(words: list[str]) -> str | None:
 
 _PRONOUNS = _nfc_tuple(("আমি", "আমরা", "তুমি", "সে", "উনি", "তিনি", "ami", "amra", "i", "we"))
 _FROM = _nfc_tuple(("থেকে", "theke", "from"))
-_STOP = {*PER, *AND, *EACH_OF, *PAID, *GAVE, *DUE, *TOTAL, *FUTURE, *MONEY, *UNITS, *_PRONOUNS, *_FROM, *DAYS, *DAYS_TWO_WAY,
+_STOP = {*PER, *AND, *SALE_WORDS_EXACT, *EACH_OF, *PAID, *GAVE, *DUE, *TOTAL, *FUTURE, *MONEY, *UNITS, *_PRONOUNS, *_FROM, *DAYS, *DAYS_TWO_WAY,
          *WEEKDAYS, *LAST, *(w for keys in KIND_WORDS.values() for w in keys), *(w for ws in METHODS.values() for w in ws)}
 
 
@@ -116,6 +130,10 @@ def _spoken_product(words: list[str]) -> str | None:
                 name.append(word)
             if name:
                 return " ".join(name)
+    # "একটি ক্যাটফুড": a count straight before the product word.
+    for i in range(len(words) - 1):
+        if to_number(words[i]) is not None and _plain(words[i + 1]) and words[i + 1] not in (*MONEY, *_NOT_COUNTED):
+            return words[i + 1]
     return None
 
 
@@ -128,31 +146,62 @@ def _subject_name(words: list[str], kind: str | None) -> str | None:
                 j -= 1
             if j >= 0 and _plain(words[j]):
                 return words[j]
+    # "রহিমের কাছে ... বিক্রি": the possessive before কাছে names the party; Whisper may split
+    # a name ("মুন তাহার"), so a second word is taken only when it starts the sentence.
+    for i, word in enumerate(words):
+        if word in ("কাছে", "kache") and i > 0 and _plain(words[i - 1]):
+            last = words[i - 1]
+            stem = last[:-2] if last.endswith("ের") else last[:-1] if last.endswith("র") else last
+            if len(stem) < 2:
+                continue
+            return f"{words[0]} {stem}" if i == 2 and _plain(words[0]) else stem
     if kind == "sale" and len(words) > 1 and _plain(words[0]) and to_number(words[1]) is not None:
         return words[0]
+    # A name Whisper split in two ("মুন তাহা দুই কেজি চাল নিল").
+    if (kind == "sale" and len(words) > 2 and _plain(words[0]) and _plain(words[1])
+            and to_number(words[2]) is not None):
+        return f"{words[0]} {words[1]}"
     return None
 
 
+# Counted things that are not goods ("২ দিন পরে", "৩ বার").
+_NOT_COUNTED = _nfc_tuple(("দিন", "দিনের", "বার", "মাস", "সপ্তাহ", "বছর", "ঘণ্টা", "din", "bar", "mash"))
+
+
 def _items(words: list[str], products: list[tuple[str, str]]) -> list[dict]:
-    """Several products in one sentence, split at "এবং/আর/and": one line each, or [] when fewer than two."""
-    segments, current = [], []
-    for word in words:
-        if word in AND:
+    """Several products in one sentence: one line each, or [] when fewer than two. A line starts at each
+    "<qty> <unit>" or "<count> <product>" ("এক পিস ক্যাটফুট নিল এক কেজি চাল নিল"), and at "এবং/আর/and"."""
+    def starts_line(i: int) -> bool:
+        if to_number(words[i]) is None or i + 1 >= len(words):
+            return False
+        nxt = words[i + 1]
+        return nxt in UNITS or (_plain(nxt) and nxt not in MONEY and nxt not in _NOT_COUNTED)
+
+    segments, current, has_qty = [], [], False
+    for i, word in enumerate(words):
+        if word in AND or (starts_line(i) and has_qty):
             segments.append(current)
-            current = []
-        else:
+            current, has_qty = [], False
+        if word not in AND:
             current.append(word)
+            has_qty = has_qty or starts_line(i)
     segments.append(current)
     items = []
     for seg in segments:
         qty = next(((to_number(w), UNITS[seg[i + 1]]) for i, w in enumerate(seg[:-1])
                     if to_number(w) is not None and seg[i + 1] in UNITS), None)
         if qty is None:
+            # "একটি ক্যাটফুড": a count with no unit before a product word is that many pieces.
+            qty = next(((to_number(w), "piece") for i, w in enumerate(seg[:-1])
+                        if to_number(w) is not None and _plain(seg[i + 1]) and seg[i + 1] not in MONEY), None)
+        if qty is None:
             continue
         unit_price = total = None
         for i, value in _money_mentions(seg):
             after = seg[i + 2] if i + 2 < len(seg) else ""
             before = seg[i - 1] if i > 0 else ""
+            if after in PAID or after in DUE or after == "দিন":
+                continue  # "... দুইশ টাকা দিল": money handed over for the whole bill, not this line's price
             if after in PER or before in PER or after in UNITS or (seg[i + 1] in EACH_OF and before in UNITS):
                 unit_price = round(value * 100)
             elif total is None:
@@ -160,6 +209,8 @@ def _items(words: list[str], products: list[tuple[str, str]]) -> list[dict]:
         if unit_price is None and total is not None and qty[0]:
             unit_price = round(total / qty[0])
         product, candidates = _resolve(seg, products)
+        if product is None and not candidates and not _spoken_product(seg) and qty[1] == "piece":
+            continue  # "২ দিন পরে" style count with no product: not a line
         items.append({"product": product, "product_candidates": candidates,
                       "spoken_product_name": None if product else _spoken_product(seg),
                       "quantity": qty[0], "unit": qty[1], "unit_price_paisa": unit_price,
@@ -286,6 +337,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     if ambiguous_date:
         result["warnings"].append("ambiguous_date")
     kinds = [k for k, keys in KIND_WORDS.items() if any(re.search(rf"(^|\s){re.escape(w)}", joined) for w in keys)]
+    if "sale" not in kinds and any(w in SALE_WORDS_EXACT for w in words):
+        kinds.append("sale")
     if not kinds and any(w in GAVE for w in words):
         kinds = ["sale"]
     # Disambiguate "জমা/পেলাম" vs "বিক্রি": if product/quantity is present, prefer sale/purchase over payment.
@@ -316,7 +369,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         each = words[i + 1] in EACH_OF and before in UNITS and i > 1 and to_number(words[i - 2]) is not None
         if after in PER or before in PER or after in UNITS or each:
             result["unit_price_paisa"] = paisa
-        elif after in PAID:
+        # Whisper often hears a closing "দিল" as "দিন"; only as the last word, so "২ দিন পরে" stays a day.
+        elif after in PAID or (after == "দিন" and i + 2 == len(words) - 1):
             result["paid_paisa"] = paisa
         elif after in DUE:
             result["due_paisa"] = paisa
@@ -332,6 +386,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     if result["total_paisa"] is None and result["unit_price_paisa"] is None and result["paid_paisa"] is not None and result["due_paisa"] is None:
         if not any(w in DUE for w in words):
             result["total_paisa"] = result["paid_paisa"]
+            # Only the money handed over was said: the app prices the goods from stock, then gives change or records due.
+            result["total_from_paid"] = True
     # "বাকি দিলাম / বাকিতে কিনলাম" with no payment mentioned: nothing was paid, the whole amount is due.
     if (result["kind"] in ("sale", "purchase") and result["paid_paisa"] is None and result["due_paisa"] is None
             and any(w in DUE or w.startswith(DUE[0]) for w in words)):
@@ -418,14 +474,16 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
             if result["total_paisa"] is None and result["unit_price_paisa"] is None and result["paid_paisa"] is not None and result["due_paisa"] is None:
                 if not any(w in DUE for w in words):
                     result["total_paisa"] = result["paid_paisa"]
+                    result["total_from_paid"] = True
             _finalize_amounts(result)
             result["missing_fields"] = _required_fields(result)
 
     # A name was said but no record has it: offered so the merchant can add that customer (never auto-created).
     if result["customer"] is None and not result["customer_candidates"]:
-        result["spoken_party_name"] = (result["spoken_party_name"]
-                                       or (_addressed_name(words) if result["kind"] != "purchase" else None)
-                                       or _subject_name(words, result["kind"]))
+        # The name as said comes first; the LLM's version may be respelled ("করিম" -> "Kirim").
+        result["spoken_party_name"] = ((_addressed_name(words) if result["kind"] != "purchase" else None)
+                                       or _subject_name(words, result["kind"])
+                                       or result["spoken_party_name"])
     else:
         result["spoken_party_name"] = None
     # Same for a product: the app adds it on confirmation when nothing in stock fits. Kept beside weak

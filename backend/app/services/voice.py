@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -61,7 +62,7 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
         return MatchOut(id=found["id"], name=found["name"], matched=True) if found else None
 
     def candidate(found: dict) -> MatchOut:
-        return MatchOut(id=found["id"], name=found["name"], matched=False)
+        return MatchOut(id=found["id"], name=found["name"], matched=False, partial=found["score"] < 0.7)
 
     return VoiceDraftOut(
         status="requires_confirmation" if not errors else "requires_clarification",
@@ -78,6 +79,7 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
                                        spoken_customer_name=parsed.get("spoken_party_name"),
                                        spoken_product_name=parsed.get("spoken_product_name"),
                                        price_from_total=parsed.get("price_from_total", False),
+                                       total_from_paid=parsed.get("total_from_paid", False),
                                        items=[VoiceItemOut(product=match(i["product"]),
                                                            product_candidates=[candidate(c) for c in i["product_candidates"]],
                                                            spoken_product_name=i["spoken_product_name"],
@@ -107,7 +109,7 @@ def transcribe_audio(db: Session, ctx: Ctx, audio: bytes, suffix: str, settings:
     try:
         with os.fdopen(handle, "wb") as out:
             out.write(audio)
-        result = ai.run(db, shop_id=ctx.shop_id, kind="transcription", model_name=f"faster-whisper/{settings.whisper_model}",
+        result = ai.run(db, shop_id=ctx.shop_id, kind="transcription", model_name=f"faster-whisper/{Path(settings.whisper_model).name}",
                         input_ref=digest, work=lambda: transcribe(path, settings.whisper_model, settings.whisper_device),
                         timeout=settings.ai_timeout_seconds, unavailable_error="ERR-VOICE-003",
                         unavailable=(TranscriptionUnavailable,))
