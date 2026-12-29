@@ -15,10 +15,9 @@ class ApiInsightDataSource implements InsightDataSource {
   Future<List<BusinessInsight>> loadDemonstrations({
     required bool isBangla,
   }) async {
-    final rows = await _client.get(
-      '/insights',
-      query: {'lang': isBangla ? 'bn' : 'en'},
-    ) as List;
+    final rows =
+        await _client.get('/insights', query: {'lang': isBangla ? 'bn' : 'en'})
+            as List;
     return [
       for (final m in rows.cast<Map<String, dynamic>>())
         BusinessInsight(

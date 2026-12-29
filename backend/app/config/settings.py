@@ -18,15 +18,19 @@ class Settings(BaseSettings):
     session_idle_minutes: int = 30
     password_reset_minutes: int = 15
     cors_origins: list[str] = []
+    # LAN mode (scripts/start-lan.sh): serve the Flutter web build from this server, so phones use one origin.
+    web_dir: Path | None = None
     # Day boundaries for reports and dashboards (Bangladesh).
     shop_timezone: str = "Asia/Dhaka"
 
     upload_dir: Path = Path("uploads")
     max_invoice_bytes: int = 10 * 1024 * 1024
     max_audio_bytes: int = 15 * 1024 * 1024
+    max_invoice_pages: int = 10
 
     # Local AI models (ADR-009). Whisper weights download on first use.
-    whisper_model: str = "small"
+    # Bangla fine-tune of Whisper medium (Apache-2.0, ~775 MB); stock "small" cannot read Bangla speech.
+    whisper_model: str = "SayedShaun/bengali-whisper-medium-ct2"
     whisper_device: str = "auto"
     tesseract_cmd: str = "tesseract"
     ollama_base_url: str = "http://localhost:11434"

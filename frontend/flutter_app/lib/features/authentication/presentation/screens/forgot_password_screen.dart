@@ -2,12 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/routing/app_routes.dart';
-import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_body.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../providers/auth_controller.dart';
 
 /// SCR-AUTH-03 Forgot password — FR-AUTH-03 (delivery channel open: AMB-03).
@@ -61,8 +60,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(s.recoverIntro),
-              const SizedBox(height: AppSpacing.xl),
+              HxFormHeader(icon: Icons.lock_reset, caption: s.recoverIntro),
               AppTextField(
                 label: s.mobileOrEmail,
                 controller: _identifier,
@@ -70,7 +68,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 validator: Validators.identifier,
               ),
               FormError(_errorId),
-              AppButton(label: s.sendCode, busy: _busy, onPressed: _submit),
+              HxButton(
+                kind: HxButtonKind.filled,
+                label: s.sendCode,
+                busy: _busy,
+                onPressed: _submit,
+              ),
             ],
           ),
         ),

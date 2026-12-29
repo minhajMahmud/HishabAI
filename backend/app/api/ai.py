@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from app.api.deps import DB, Config, CurrentStaffShop, staff_with
 from app.core.errors import AppError
@@ -23,7 +23,7 @@ from app.services import insights, invoices, notifications, snapshot, sync, tran
 router = APIRouter()
 # AI drafts are only proposals; saving one still needs the sales/purchases permission (checked on confirm).
 CanVoice = staff_with("voice")
-CanInvoices = staff_with("invoices")
+CanInvoices = staff_with("invoices")  # owner, or a worker granted invoice scan
 CanNotifications = staff_with("notifications")
 CanInsights = staff_with("insights")
 CanFinance = staff_with("finance")
@@ -53,6 +53,19 @@ def voice_from_text(data: VoiceParseIn, ctx: CanVoice, db: DB):
     return draft
 
 
+@router.post("/invoices/{invoice_id}/voice", response_model=InvoiceOut, tags=["invoices"])
+async def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
+                          audio: UploadFile | None = File(None), text: str | None = Form(None)):
+    """Voice (or typed words) about an uploaded document; returned conflicts must be settled before saving."""
+    data = await _read_limited(audio, settings.max_audio_bytes, "ERR-API-413") if audio else None
+    try:
+        record = invoices.explain(db, ctx, invoice_id, settings, text=text, audio=data,
+                                  suffix=Path(audio.filename or "").suffix.lower() if audio else "")
+    finally:
+        db.commit()  # keep the transcription's AI record even if linking fails
+    return invoices.to_out(record)
+
+
 @router.post("/invoices", response_model=InvoiceOut, status_code=201, tags=["invoices"])
 async def upload_invoice(ctx: CanInvoices, db: DB, settings: Config, image: UploadFile = File(...)):
     data = await _read_limited(image, settings.max_invoice_bytes, "ERR-OCR-003")
@@ -71,7 +84,7 @@ def get_invoice(invoice_id: str, ctx: CanInvoices, db: DB):
 
 @router.post("/invoices/{invoice_id}/confirm", response_model=TransactionOut, status_code=201, tags=["invoices"])
 def confirm_invoice(invoice_id: str, data: InvoiceConfirmIn, ctx: CanInvoices, db: DB):
-    ctx.require("purchases")
+    ctx.require("sales" if data.transaction.kind == "sale" else "purchases")
     transaction = invoices.confirm(db, ctx, invoice_id, data)
     db.commit()
     return transactions.to_out(transaction)
@@ -120,6 +133,9 @@ def upload_operations(data: SyncBatchIn, ctx: CurrentStaffShop, db: DB):
 
 @router.get("/sync/snapshot", tags=["sync"])
 def sync_snapshot(ctx: CurrentStaffShop, db: DB, days: int = Query(90, ge=1, le=365)) -> dict:
+    # The app pulls this after every sync but never lists notifications, so keep the stored reminders current here.
+    notifications.refresh(db, ctx, ctx.shop)
+    db.commit()
     # shortcut: full lists every call, history limited to `days`; add `updated_since` deltas when shops grow large.
     return snapshot.snapshot(db, ctx.shop_id, days)
 

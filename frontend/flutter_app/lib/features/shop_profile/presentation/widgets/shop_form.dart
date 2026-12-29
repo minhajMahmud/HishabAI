@@ -4,9 +4,9 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/money_parser.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_error.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../domain/entities/shop.dart';
 
 /// Shop profile form shared by setup (SCR-SHOP-01) and edit (SCR-SHOP-02).
@@ -105,9 +105,20 @@ class _ShopFormState extends State<ShopForm> {
     });
   }
 
-  Widget _section(String title) => Padding(
-    padding: const EdgeInsets.only(top: AppSpacing.s, bottom: AppSpacing.m),
-    child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+  /// One titled white card per form section (design: r16, 14 px inset).
+  Widget _section(String title, List<Widget> fields) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HxSection(title),
+        HxCard(
+          divided: false,
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
+          children: fields,
+        ),
+      ],
+    ),
   );
 
   @override
@@ -118,109 +129,120 @@ class _ShopFormState extends State<ShopForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _section(s.sectionBasic),
-          AppTextField(
-            label: s.shopName,
-            controller: _name,
-            validator: Validators.shopName,
-          ),
-          AppTextField(
-            label: s.ownerName,
-            controller: _owner,
-            validator: Validators.ownerName,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.l),
-            child: DropdownButtonFormField<String>(
-              initialValue: _businessType,
-              decoration: InputDecoration(labelText: s.businessType),
-              items: [
-                for (final key in Shop.businessTypes)
-                  DropdownMenuItem(
-                    value: key,
-                    child: Text(s.businessTypeLabel(key)),
+          _section(s.sectionBasic, [
+            AppTextField(
+              label: s.shopName,
+              controller: _name,
+              validator: Validators.shopName,
+            ),
+            AppTextField(
+              label: s.ownerName,
+              controller: _owner,
+              validator: Validators.ownerName,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.l),
+              child: DropdownButtonFormField<String>(
+                initialValue: _businessType,
+                decoration: InputDecoration(labelText: s.businessType),
+                items: [
+                  for (final key in Shop.businessTypes)
+                    DropdownMenuItem(
+                      value: key,
+                      child: Text(s.businessTypeLabel(key)),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _businessType = v),
+                validator: (v) => s.errorOrNull(Validators.businessType(v)),
+              ),
+            ),
+          ]),
+          _section(s.sectionContact, [
+            AppTextField(
+              label: s.mobile,
+              controller: _mobile,
+              keyboardType: TextInputType.phone,
+              validator: Validators.shopMobile,
+            ),
+            AppTextField(
+              label: s.emailOptional,
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              validator: Validators.shopEmail,
+            ),
+            AppTextField(
+              label: s.shopAddress,
+              controller: _address,
+              maxLines: 2,
+              validator: Validators.shopAddress,
+            ),
+            AppTextField(
+              label: s.districtOptional,
+              controller: _district,
+              validator: Validators.shopLocation,
+            ),
+            AppTextField(
+              label: s.areaOptional,
+              controller: _area,
+              validator: Validators.shopLocation,
+            ),
+          ]),
+          _section(s.sectionHours, [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: ShopTimeField(
+                    label: s.openingTime,
+                    value: _open,
+                    onPicked: (t) => setState(() => _open = t),
+                    validator: Validators.openingTime,
                   ),
+                ),
+                const SizedBox(width: AppSpacing.m),
+                Expanded(
+                  child: ShopTimeField(
+                    label: s.closingTime,
+                    value: _close,
+                    onPicked: (t) => setState(() => _close = t),
+                    validator: (t) => Validators.closingTime(_open, t),
+                  ),
+                ),
               ],
-              onChanged: (v) => setState(() => _businessType = v),
-              validator: (v) => s.errorOrNull(Validators.businessType(v)),
             ),
-          ),
-          _section(s.sectionContact),
-          AppTextField(
-            label: s.mobile,
-            controller: _mobile,
-            keyboardType: TextInputType.phone,
-            validator: Validators.shopMobile,
-          ),
-          AppTextField(
-            label: s.emailOptional,
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            validator: Validators.shopEmail,
-          ),
-          AppTextField(
-            label: s.shopAddress,
-            controller: _address,
-            maxLines: 2,
-            validator: Validators.shopAddress,
-          ),
-          AppTextField(
-            label: s.districtOptional,
-            controller: _district,
-            validator: Validators.shopLocation,
-          ),
-          AppTextField(
-            label: s.areaOptional,
-            controller: _area,
-            validator: Validators.shopLocation,
-          ),
-          _section(s.sectionHours),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ShopTimeField(
-                  label: s.openingTime,
-                  value: _open,
-                  onPicked: (t) => setState(() => _open = t),
-                  validator: Validators.openingTime,
-                ),
+            TextFormField(
+              controller: _openingCash,
+              decoration: InputDecoration(
+                labelText: s.openingCash,
+                helperText: s.openingCashDescription,
+                prefixText: '৳ ',
               ),
-              const SizedBox(width: AppSpacing.m),
-              Expanded(
-                child: ShopTimeField(
-                  label: s.closingTime,
-                  value: _close,
-                  onPicked: (t) => setState(() => _close = t),
-                  validator: (t) => Validators.closingTime(_open, t),
-                ),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-            ],
-          ),
-          TextFormField(
-            controller: _openingCash,
-            decoration: InputDecoration(
-              labelText: s.openingCash,
-              helperText: s.openingCashDescription,
-              prefixText: '৳ ',
+              validator: (value) {
+                final text = value?.trim() ?? '';
+                return text.isEmpty || parseMoneyPaisa(text) != null
+                    ? null
+                    : s.openingCash;
+              },
             ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            validator: (value) {
-              final text = value?.trim() ?? '';
-              return text.isEmpty || parseMoneyPaisa(text) != null
-                  ? null
-                  : s.openingCash;
-            },
-          ),
-          const SizedBox(height: AppSpacing.l),
-          AppTextField(
-            label: s.descriptionOptional,
-            controller: _description,
-            maxLines: 3,
-            validator: Validators.shopDescription,
-          ),
+            const SizedBox(height: AppSpacing.l),
+            AppTextField(
+              label: s.descriptionOptional,
+              controller: _description,
+              maxLines: 3,
+              validator: Validators.shopDescription,
+            ),
+          ]),
           FormError(_errorId),
-          AppButton(label: widget.submitLabel, busy: _busy, onPressed: _submit),
+          HxButton(
+            kind: HxButtonKind.filled,
+            icon: Icons.check,
+            label: widget.submitLabel,
+            busy: _busy,
+            onPressed: _submit,
+          ),
         ],
       ),
     );

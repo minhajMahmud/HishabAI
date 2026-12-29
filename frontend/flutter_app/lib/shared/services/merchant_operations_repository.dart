@@ -46,6 +46,16 @@ abstract interface class MerchantOperationsRepository {
     required String reason,
   });
 
+  /// Gives back part or all of a sale or purchase; prices come from the original.
+  Future<TransactionRecord> returnTransaction(
+    String shopId,
+    String transactionId, {
+    required Map<String, double> quantities,
+    required int refundPaisa,
+    required String paymentMethod,
+    required String reason,
+  });
+
   Future<List<PaymentRecord>> payments(String shopId);
   Future<PaymentRecord> recordPayment(
     String shopId, {

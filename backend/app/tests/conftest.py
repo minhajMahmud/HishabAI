@@ -6,6 +6,10 @@ import uuid
 os.environ["JWT_SECRET"] = "test-secret-" + "x" * 40
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = "sqlite://"
+# No live models in tests: results would depend on what Ollama happens to answer. Tests that need an LLM/vision
+# answer patch chat_json / transcribe_image (RUN_MODEL_TESTS=1 runs the real-model test).
+os.environ["OLLAMA_ENABLED"] = "false"
+os.environ["OCR_VISION_ENABLED"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +21,15 @@ import app.models  # noqa: F401  (register tables)
 from app.config.settings import get_settings
 from app.core.rate_limit import login_limiter, reset_limiter
 from app.database.session import Base, get_db
+
+
+def fake_ocr(lines: list[str], confidence: float, boxes: list | None = None):
+    """Stand-in for ai_services.ocr.image.ocr_image with the same result shape."""
+    return lambda *_a, **_k: {"lines": lines, "confidence": confidence,
+                              "boxes": boxes or [{"box": [10, 20 * i, 300, 18], "confidence": confidence}
+                                                 for i in range(len(lines))],
+                              "width": 1000, "height": 1400,
+                              "preprocessing": {"rotation": 0, "variant": "original", "quality": {"issues": []}}}
 
 
 @pytest.fixture

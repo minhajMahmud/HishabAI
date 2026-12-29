@@ -24,7 +24,8 @@ class ApiException implements Exception {
 /// a restart requires a new login until secure storage is added.
 class ApiClient {
   ApiClient(String baseUrl, {http.Client? httpClient})
-    : _base = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
+    // Uri.base: in the browser `API_BASE_URL=/` means "the server this page came from" (LAN mode).
+    : _base = Uri.base.resolve(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
       _http = httpClient ?? http.Client();
 
   final Uri _base;
@@ -57,6 +58,14 @@ class ApiClient {
 
   Future<dynamic> patch(String path, Object? body) =>
       _send('PATCH', path, body: body);
+
+  /// URL-encoded form post, for endpoints that take Form fields (e.g. typed text instead of audio).
+  Future<dynamic> postForm(String path, Map<String, String> fields) => _send(
+    'POST',
+    path,
+    rawBody: utf8.encode(Uri(queryParameters: fields).query),
+    contentType: 'application/x-www-form-urlencoded',
+  );
 
   /// Multipart upload of one file field (invoice images, audio).
   Future<dynamic> upload(

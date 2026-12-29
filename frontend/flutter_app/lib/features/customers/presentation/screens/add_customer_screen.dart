@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/shell_header.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
@@ -39,45 +41,126 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
     final s = AppStrings.of(context);
     final editing = widget.customer != null;
     return Scaffold(
-      appBar: AppBar(title: Text(editing ? s.editCustomer : s.addCustomer)),
+      appBar: HxAppBar(editing ? s.editCustomer : s.newCustomer),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(labelText: s.customerName),
-              validator: (value) =>
-                  (value?.trim().isNotEmpty ?? false) ? null : s.customerName,
-            ),
-            TextFormField(
-              controller: _phone,
-              decoration: InputDecoration(labelText: s.phoneOptional),
-              keyboardType: TextInputType.phone,
-            ),
-            TextFormField(
-              controller: _address,
-              decoration: InputDecoration(labelText: s.address),
-              maxLength: 255,
+            HxCard(
+              divided: false,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              children: [
+                HxCardTitle(Icons.person_add_alt, s.customerDetails),
+                HxLabeled(
+                  s.customerName,
+                  required: true,
+                  child: HxField(
+                    child: TextFormField(
+                      controller: _name,
+                      decoration: hxInput(
+                        icon: Icons.person_outline,
+                        hint: s.namePlaceholder,
+                      ),
+                      textInputAction: TextInputAction.next,
+                      validator: (value) => (value?.trim().isNotEmpty ?? false)
+                          ? null
+                          : s.customerName,
+                    ),
+                  ),
+                ),
+                HxLabeled(
+                  s.mobileNumber,
+                  child: HxField(
+                    child: TextFormField(
+                      controller: _phone,
+                      decoration: hxInput(
+                        icon: Icons.call_outlined,
+                        hint: '01XXXXXXXXX',
+                      ),
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                    ),
+                  ),
+                ),
+                HxLabeled(
+                  s.addressOptional,
+                  child: HxField(
+                    child: TextFormField(
+                      controller: _address,
+                      decoration: hxInput(
+                        icon: Icons.location_on_outlined,
+                        hint: s.addressPlaceholder,
+                      ).copyWith(counterText: ''),
+                      maxLength: 255,
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (!editing)
-              TextFormField(
-                controller: _openingDue,
-                decoration: InputDecoration(
-                  labelText: s.openingDue,
-                  prefixText: '৳ ',
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                validator: (value) {
-                  if ((value ?? '').trim().isEmpty) return null;
-                  return parseMoneyPaisa(value!) == null ? s.amount : null;
-                },
+              HxCard(
+                divided: false,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  HxCardTitle(Icons.menu_book_outlined, s.accountStart),
+                  HxLabeled(
+                    s.openingDueLabel,
+                    child: HxField(
+                      child: TextFormField(
+                        controller: _openingDue,
+                        decoration: hxInput(hint: '0', money: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        validator: (value) {
+                          if ((value ?? '').trim().isEmpty) return null;
+                          return parseMoneyPaisa(value!) == null
+                              ? s.amount
+                              : null;
+                        },
+                      ),
+                    ),
+                  ),
+                  HxSurface(
+                    color: AppColors.primaryLight,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        spacing: 12,
+                        children: [
+                          const Icon(
+                            Icons.info_outline,
+                            color: AppColors.primary,
+                          ),
+                          Expanded(
+                            child: Text(
+                              s.openingDueNote,
+                              style: Hx.body.copyWith(
+                                fontSize: 14,
+                                color: AppColors.primaryDeep,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            const SizedBox(height: 8),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            HxButton(
+              kind: HxButtonKind.filled,
+              height: 54,
+              icon: Icons.how_to_reg_outlined,
+              label: editing ? s.save : s.saveCustomer,
+              busy: _busy,
+              onPressed: _save,
+            ),
+            HxButton(
+              kind: HxButtonKind.plain,
+              label: s.cancelAction,
+              onPressed: _busy ? null : () => Navigator.maybePop(context),
+            ),
           ],
         ),
       ),
@@ -99,7 +182,10 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
         ),
         openingDuePaisa: parseMoneyPaisa(_openingDue.text) ?? 0,
       );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      final s = AppStrings.of(context);
+      showHxToast(context, widget.customer == null ? s.customerAdded : s.saved);
+      Navigator.pop(context);
     } on ArgumentError catch (error) {
       _showError(error.message.toString());
     } on StateError catch (error) {
@@ -112,7 +198,6 @@ class _AddCustomerScreenState extends State<AddCustomerScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showHxToast(context, message, error: true);
   }
 }

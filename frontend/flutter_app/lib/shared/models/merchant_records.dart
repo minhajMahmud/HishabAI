@@ -1,4 +1,21 @@
-enum TransactionKind { sale, purchase, expense }
+import 'dart:typed_data';
+
+enum TransactionKind {
+  sale,
+  purchase,
+  expense,
+  saleReturn,
+  purchaseReturn;
+
+  bool get isReturn => this == saleReturn || this == purchaseReturn;
+
+  /// The kind a return gives back (sale for saleReturn); other kinds are their own base.
+  TransactionKind get base => switch (this) {
+    saleReturn => sale,
+    purchaseReturn => purchase,
+    _ => this,
+  };
+}
 
 enum PaymentDirection { customerReceipt, supplierPayment }
 
@@ -54,6 +71,14 @@ class Product {
     this.stock = 0,
     this.isActive = true,
     this.createdAt,
+    this.supplierId,
+    this.imageId,
+    this.image,
+    this.baseName = '',
+    this.variant = '',
+    this.brand = '',
+    this.packUnit = '',
+    this.packQuantity = 0,
   });
 
   final String id;
@@ -66,6 +91,52 @@ class Product {
   final double stock;
   final bool isActive;
   final DateTime? createdAt;
+
+  /// Supplier this product is usually bought from.
+  final String? supplierId;
+
+  /// Changes with every new photo; [image] is null until that photo is on this device.
+  final String? imageId;
+  final Uint8List? image;
+
+  /// "চাল" for the variant "মিনিকেট"; empty for a stand-alone product.
+  final String baseName;
+  final String variant;
+  final String brand;
+
+  /// Bought in packs: 1 [packUnit] (বস্তা) = [packQuantity] [unit] (25 কেজি). Empty = no pack.
+  final String packUnit;
+  final double packQuantity;
+
+  bool get hasPack => packUnit.isNotEmpty && packQuantity > 0;
+
+  /// Group shown on stock and price screens: the base product, or the product itself.
+  String get group => baseName.isEmpty ? name : baseName;
+
+  /// Name inside its group: the variant, or the full name for a stand-alone product.
+  String get variantLabel => variant.isEmpty ? name : variant;
+
+  /// Same product with new prices; every other field, photo and variant data included, is kept.
+  Product withPrices(int purchasePaisa, int sellingPaisa) => Product(
+    id: id,
+    name: name,
+    category: category,
+    unit: unit,
+    purchasePricePaisa: purchasePaisa,
+    sellingPricePaisa: sellingPaisa,
+    minimumStock: minimumStock,
+    stock: stock,
+    isActive: isActive,
+    createdAt: createdAt,
+    supplierId: supplierId,
+    imageId: imageId,
+    image: image,
+    baseName: baseName,
+    variant: variant,
+    brand: brand,
+    packUnit: packUnit,
+    packQuantity: packQuantity,
+  );
 }
 
 class ProductPriceChange {
@@ -123,10 +194,18 @@ class TransactionDraft {
     this.expenseAmountPaisa = 0,
     this.note = '',
     this.occurredAt,
+    this.discountPaisa = 0,
+    this.taxPaisa = 0,
+    this.chargesPaisa = 0,
   });
 
   final TransactionKind kind;
   final List<TransactionItemDraft> items;
+
+  /// Purchase memo adjustments: total = item lines - discount + tax (VAT) + charges. Stock moves by the items.
+  final int discountPaisa;
+  final int taxPaisa;
+  final int chargesPaisa;
   final int paidPaisa;
   final String paymentMethod;
   final String clientId;
@@ -137,9 +216,13 @@ class TransactionDraft {
   final String note;
   final DateTime? occurredAt;
 
+  int get itemsTotalPaisa =>
+      items.fold(0, (total, item) => total + item.totalPaisa);
+  bool get hasAdjustments =>
+      discountPaisa != 0 || taxPaisa != 0 || chargesPaisa != 0;
   int get totalPaisa => kind == TransactionKind.expense
       ? expenseAmountPaisa
-      : items.fold(0, (total, item) => total + item.totalPaisa);
+      : itemsTotalPaisa - discountPaisa + taxPaisa + chargesPaisa;
   int get duePaisa => totalPaisa - paidPaisa;
 }
 
@@ -158,6 +241,7 @@ class TransactionRecord {
     this.partyName,
     this.note = '',
     this.isCancelled = false,
+    this.returnsId,
   });
 
   final String id;
@@ -173,6 +257,9 @@ class TransactionRecord {
   final String? partyName;
   final String note;
   final bool isCancelled;
+
+  /// Returns only: the sale or purchase this record gives back.
+  final String? returnsId;
 }
 
 class PaymentRecord {
@@ -233,12 +320,7 @@ class PendingSyncItem {
   final String status;
 }
 
-enum MerchantNotificationType {
-  lowStock,
-  customerDue,
-  supplierOutstanding,
-  businessAlert,
-}
+enum MerchantNotificationType { lowStock, customerDue, supplierOutstanding }
 
 class MerchantNotification {
   const MerchantNotification({

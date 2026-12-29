@@ -154,7 +154,7 @@ class AppRouter {
       // UI hint only: the server checks every request against the same permissions.
       operations.permissions = role == AppRole.shopOwner
           ? const {...ShopPermission.all}
-          : shop.permissions;
+          : {...shop.permissions, ...ShopPermission.alwaysGranted};
       return HomeShell(
         shopId: shop.id,
         shopName: shop.shopName,
@@ -170,6 +170,8 @@ class AppRouter {
         role: role,
         userName: user.fullName,
         shopRepository: shops.repository,
+        onLogout: auth.logout,
+        onGenerateRoute: onGenerateRoute,
       );
     },
   );
@@ -202,7 +204,6 @@ class AppRouter {
           aiConsent: aiConsent,
           user: auth.user!,
           operations: operations,
-          onLogout: auth.logout,
         ),
       // Signed in but not permitted for this portal: say so instead of showing login.
       AppRoutes.shopProfile || AppRoutes.settings when signedIn => Builder(

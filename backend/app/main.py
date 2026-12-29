@@ -8,6 +8,8 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 
 from app.api import admin, ai, auth, customer_portal, customers, products, reports, shops, transactions
 from app.config.settings import get_settings
@@ -21,7 +23,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     settings.validate_secrets()
     app = FastAPI(title="HishabAI API", version="0.2.0",
-                  docs_url=None if settings.is_production else "/docs", redoc_url=None)
+                  docs_url=None if settings.is_production or settings.web_dir else "/docs", redoc_url=None)
     install_error_handlers(app)
     app.add_middleware(SecurityHeadersMiddleware, https_only=settings.is_production)
     if settings.cors_origins:
@@ -35,6 +37,15 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    if settings.web_dir:
+        # Same origin as the API: no CORS and no LAN IP baked into the build. Mounted last so /api wins.
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    elif not settings.is_production:
+        # Opening the bare URL in a browser should land on the API docs, not a 404.
+        @app.get("/", include_in_schema=False)
+        def root() -> RedirectResponse:
+            return RedirectResponse("/docs")
 
     return app
 

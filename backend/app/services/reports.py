@@ -66,13 +66,23 @@ def snapshot(db: Session, shop_id: str, start: datetime | None = None, end: date
     return Snapshot(list(db.scalars(tq)), list(db.scalars(pq)))
 
 
+# Cash comes in on sales and on refunds from suppliers; everything else paid out goes out.
+CASH_IN = {"sale", "purchaseReturn"}
+
+
+def net(transactions, kind: str) -> int:
+    """Total of one kind minus its returns (sale - saleReturn, purchase - purchaseReturn)."""
+    return sum(t.total_paisa if t.kind == kind else -t.total_paisa for t in transactions
+               if t.kind in (kind, f"{kind}Return"))
+
+
 def cash_balance(opening: int, snap: Snapshot) -> tuple[int, bool]:
     balance, known = opening, True
     for t in snap.transactions:
         if t.payment_method == "UNKNOWN" and t.paid_paisa > 0:
             known = False
         elif t.payment_method == "CASH":
-            balance += t.paid_paisa if t.kind == "sale" else -t.paid_paisa
+            balance += t.paid_paisa if t.kind in CASH_IN else -t.paid_paisa
     for p in snap.payments:
         if p.method == "CASH":
             balance += p.amount_paisa if p.direction == "customerReceipt" else -p.amount_paisa
@@ -86,13 +96,14 @@ def dashboard(db: Session, ctx: Ctx, opening_cash: int) -> dict:
     balance, balance_known = cash_balance(opening_cash, everything)
     todays = [t for t in everything.transactions if start <= as_utc(t.occurred_at) < end]
     sales = [t for t in todays if t.kind == "sale"]
+    sale_returns = sum(t.total_paisa for t in todays if t.kind == "saleReturn")
     received_known = not any(t.payment_method == "UNKNOWN" and t.paid_paisa > 0 for t in sales)
     received = sum(t.paid_paisa for t in sales if t.payment_method == "CASH") + sum(
         p.amount_paisa for p in everything.payments
         if p.method == "CASH" and p.direction == "customerReceipt" and start <= as_utc(p.occurred_at) < end)
     return {
         "date": today.isoformat(),
-        "today_sales_paisa": sum(t.total_paisa for t in sales),
+        "today_sales_paisa": sum(t.total_paisa for t in sales) - sale_returns,
         "today_expenses_paisa": sum(t.total_paisa for t in todays if t.kind == "expense"),
         "cash_received_today_paisa": received,
         "credit_sales_today_paisa": sum(t.due_paisa for t in sales),
@@ -124,17 +135,19 @@ def profit_and_loss(db: Session, ctx: Ctx, start: date, end: date) -> dict:
     begin, finish = utc_range(start, end)
     snap = snapshot(db, ctx.shop_id, begin, finish)
     cost = _cost_lookup(db, ctx.shop_id)
-    revenue = sum(t.total_paisa for t in snap.transactions if t.kind == "sale")
+    revenue = net(snap.transactions, "sale")
     cogs = 0
     for t in snap.transactions:
-        if t.kind == "sale":
-            cogs += sum(int((Decimal(i.quantity) * cost(i.product_id, t.occurred_at)).to_integral_value())
-                        for i in t.items)
+        if t.kind in ("sale", "saleReturn"):
+            # A returned item comes back at the cost it left with: the original sale's time.
+            when = db.get(Transaction, t.returns_id).occurred_at if t.returns_id else t.occurred_at
+            line = sum(int((Decimal(i.quantity) * cost(i.product_id, when)).to_integral_value()) for i in t.items)
+            cogs += line if t.kind == "sale" else -line
     expenses = sum(t.total_paisa for t in snap.transactions if t.kind == "expense")
     return {"start": start.isoformat(), "end": end.isoformat(), "revenue_paisa": revenue, "cogs_paisa": cogs,
             "gross_profit_paisa": revenue - cogs, "expenses_paisa": expenses,
             "net_profit_paisa": revenue - cogs - expenses,
-            "purchases_paisa": sum(t.total_paisa for t in snap.transactions if t.kind == "purchase")}
+            "purchases_paisa": net(snap.transactions, "purchase")}
 
 
 def report(db: Session, ctx: Ctx, report_type: str, start: date, end: date) -> dict:
@@ -144,11 +157,17 @@ def report(db: Session, ctx: Ctx, report_type: str, start: date, end: date) -> d
     if report_type == "sales":
         by_day: dict[str, dict] = {}
         for t in snap.transactions:
-            if t.kind != "sale":
+            if t.kind not in ("sale", "saleReturn"):
                 continue
             day = by_day.setdefault(local_day(t.occurred_at).isoformat(),
                                     {"date": local_day(t.occurred_at).isoformat(), "count": 0,
-                                     "total_paisa": 0, "paid_paisa": 0, "due_paisa": 0})
+                                     "total_paisa": 0, "paid_paisa": 0, "due_paisa": 0, "returns_paisa": 0})
+            if t.kind == "saleReturn":  # Net sales: the return lowers the day it happened on.
+                day["returns_paisa"] += t.total_paisa
+                day["total_paisa"] -= t.total_paisa
+                day["paid_paisa"] -= t.paid_paisa
+                day["due_paisa"] -= t.due_paisa
+                continue
             day["count"] += 1
             day["total_paisa"] += t.total_paisa
             day["paid_paisa"] += t.paid_paisa
@@ -163,12 +182,15 @@ def report(db: Session, ctx: Ctx, report_type: str, start: date, end: date) -> d
     elif report_type == "purchases":
         by_supplier: dict[str, dict] = {}
         for t in snap.transactions:
-            if t.kind == "purchase":
+            if t.kind in ("purchase", "purchaseReturn"):
                 row = by_supplier.setdefault(t.supplier_id, {"supplier_id": t.supplier_id, "supplier_name": t.party_name,
-                                                             "count": 0, "total_paisa": 0, "due_paisa": 0})
-                row["count"] += 1
-                row["total_paisa"] += t.total_paisa
-                row["due_paisa"] += t.due_paisa
+                                                             "count": 0, "total_paisa": 0, "due_paisa": 0,
+                                                             "returns_paisa": 0})
+                sign = 1 if t.kind == "purchase" else -1
+                row["count"] += t.kind == "purchase"
+                row["returns_paisa"] += t.total_paisa if sign < 0 else 0
+                row["total_paisa"] += sign * t.total_paisa
+                row["due_paisa"] += sign * t.due_paisa
         rows = list(by_supplier.values())
     elif report_type == "inventory":
         rows = [{"product_id": p.id, "name": p.name, "category": p.category, "unit": p.unit, "stock": p.stock,
@@ -189,9 +211,9 @@ def report(db: Session, ctx: Ctx, report_type: str, start: date, end: date) -> d
         revenue: dict[str, int] = defaultdict(int)
         names = {p.id: p.name for p in db.scalars(select(Product).where(Product.shop_id == ctx.shop_id))}
         for t in snap.transactions:
-            if t.kind == "sale":
+            if t.kind in ("sale", "saleReturn"):
                 for i in t.items:
-                    revenue[i.product_id] += i.total_paisa
+                    revenue[i.product_id] += i.total_paisa if t.kind == "sale" else -i.total_paisa
         top = sorted(revenue.items(), key=lambda kv: -kv[1])[:10]
         pnl = profit_and_loss(db, ctx, start, end)
         return {"type": report_type, "start": start.isoformat(), "end": end.isoformat(), "profit_and_loss": pnl,

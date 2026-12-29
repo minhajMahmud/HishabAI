@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
-import '../../../../core/widgets/money_text.dart';
+import '../widgets/product_row.dart';
+import '../../../../core/widgets/search_field.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import 'add_product_screen.dart';
@@ -62,11 +63,8 @@ class _ProductListScreenState extends State<ProductListScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: TextField(
-                  decoration: InputDecoration(
-                    labelText: s.search,
-                    prefixIcon: const Icon(Icons.search),
-                  ),
+                child: AppSearchField(
+                  label: s.searchProduct,
                   onChanged: (value) => setState(() => _query = value),
                 ),
               ),
@@ -85,18 +83,20 @@ class _ProductListScreenState extends State<ProductListScreen> {
                         itemBuilder: (context, index) {
                           final product = products[index];
                           return Card(
-                            child: ListTile(
-                              title: Text(product.name),
-                              subtitle: Text(
-                                '${product.stock} ${product.unit} · ${product.category}',
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 15,
                               ),
-                              trailing: MoneyText(product.sellingPricePaisa),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ProductDetailsScreen(
-                                    product: product,
-                                    operations: widget.operations,
+                              child: ProductRow(
+                                product: product,
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ProductDetailsScreen(
+                                      product: product,
+                                      operations: widget.operations,
+                                    ),
                                   ),
                                 ),
                               ),

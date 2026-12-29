@@ -41,6 +41,13 @@ abstract final class ShopPermission {
   /// Least privilege suggested for a new worker; the owner changes it before inviting.
   static const defaults = [sales, customers, payments];
 
+  /// Every worker has these, like the owner (backend `WORKER_ALWAYS`); voice only makes drafts, and saving one
+  /// still needs sales/purchases.
+  static const alwaysGranted = {voice, notifications};
+
+  /// Not offered as toggles: always granted.
+  static const notToggled = alwaysGranted;
+
   /// Grouping for the permission editor; every permission appears exactly once.
   static const groups = <PermissionGroup, List<String>>{
     PermissionGroup.transactions: [sales, purchases, corrections],
@@ -58,15 +65,39 @@ abstract final class ShopPermission {
   /// Presets the owner starts from and can change; they are not roles and the server stores only the list.
   static const templates = <PermissionTemplate, List<String>>{
     PermissionTemplate.cashier: [sales, customers, payments],
-    PermissionTemplate.salesAssistant: [sales, customers, voice],
-    PermissionTemplate.inventoryAssistant: [inventory, purchases, suppliers, invoices],
-    PermissionTemplate.accountant: [payments, purchases, suppliers, reports, finance],
+    PermissionTemplate.salesAssistant: [sales, customers],
+    PermissionTemplate.inventoryAssistant: [
+      inventory,
+      purchases,
+      suppliers,
+      invoices,
+    ],
+    PermissionTemplate.accountant: [
+      payments,
+      purchases,
+      suppliers,
+      reports,
+      finance,
+    ],
   };
 }
 
-enum PermissionGroup { transactions, customers, inventory, suppliers, finance, reports, ai }
+enum PermissionGroup {
+  transactions,
+  customers,
+  inventory,
+  suppliers,
+  finance,
+  reports,
+  ai,
+}
 
-enum PermissionTemplate { cashier, salesAssistant, inventoryAssistant, accountant }
+enum PermissionTemplate {
+  cashier,
+  salesAssistant,
+  inventoryAssistant,
+  accountant,
+}
 
 enum MemberStatus { invited, active, inactive }
 

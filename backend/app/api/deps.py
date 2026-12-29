@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.database.session import get_db
 from app.models import Shop, ShopMember, User, UserSession
-from app.models.shop import WORKER_PERMISSIONS
+from app.models.shop import WORKER_ALWAYS, WORKER_PERMISSIONS
 from app.services import auth as auth_service
 
 DB = Annotated[Session, Depends(get_db)]
@@ -103,7 +103,7 @@ def staff_access(db: Session, user: User) -> tuple[Shop, frozenset[str]] | None:
     if user.role == "worker":
         row = db.execute(select(Shop, ShopMember).join(ShopMember, ShopMember.shop_id == Shop.id)
                          .where(ShopMember.user_id == user.id, ShopMember.status == "active")).first()
-        return (_open(row[0]), frozenset(row[1].permissions or [])) if row else None
+        return (_open(row[0]), frozenset(row[1].permissions or []) | WORKER_ALWAYS) if row else None
     return None
 
 

@@ -4,8 +4,8 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/bar_chart.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/money_text.dart';
-import '../../../../core/widgets/responsive.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../domain/usecases/report_calculator.dart';
 
@@ -50,8 +50,8 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
     final isInventory = widget.type == ReportType.inventory;
     return Scaffold(
       appBar: AppBar(title: Text(_title(s, widget.type))),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.l),
+      body: HxPage(
+        spacing: 12,
         children: [
           if (widget.type == ReportType.sales) _periodPicker(s),
           TextButton.icon(
@@ -67,11 +67,9 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
               s.error(_rangeError!),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          Card(
-            child: ListTile(
-              title: Text(_title(s, widget.type)),
-              trailing: isInventory ? Text('$total') : MoneyText(total),
-            ),
+          HxHeroCard(
+            label: _title(s, widget.type),
+            value: isInventory ? '$total' : formatMoney(total),
           ),
           if (widget.type == ReportType.sales && rows.isNotEmpty)
             ?_dailyChart(s),
@@ -81,22 +79,25 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
               child: Center(child: Text(s.noReportData)),
             )
           else
-            for (final row in rows)
-              Card(
-                child: ListTile(
-                  title: Text(
-                    row.title.isEmpty
+            HxCard(
+              children: [
+                for (final row in rows)
+                  HxRow(
+                    title: row.title.isEmpty
                         ? s.walkInSale
                         : _rowTitle(s, widget.type, row.title),
+                    subtitle: _detail(s, row),
+                    trailingText: row.amountPaisa != null
+                        ? formatMoney(row.amountPaisa!)
+                        : row.stock != null
+                        ? '${row.stock} ${row.detail}'
+                        : null,
+                    trailingColor: row.stockStatus == InventoryReportStatus.low
+                        ? AppColors.due
+                        : AppColors.text,
                   ),
-                  subtitle: Text(_detail(s, row)),
-                  trailing: row.amountPaisa != null
-                      ? MoneyText(row.amountPaisa!)
-                      : row.stock != null
-                      ? Text('${row.stock} ${row.detail}')
-                      : null,
-                ),
-              ),
+              ],
+            ),
         ],
       ),
     );
@@ -114,13 +115,14 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
     final best = days.reduce((a, b) => b.$2 > a.$2 ? b : a);
     final total = days.fold<int>(0, (sum, d) => sum + d.$2);
     final step = days.length <= 14 ? 1 : 7;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
+    return HxCard(
+      divided: false,
+      padding: const EdgeInsets.all(16),
+      children: [
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SectionHeader(s.dailySalesChart),
+            HxSection(s.dailySalesChart),
             BarChart(
               values: [for (final d in days) d.$2],
               labels: [
@@ -135,24 +137,27 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 
-  Widget _periodPicker(AppStrings s) => Wrap(
-    spacing: AppSpacing.s,
-    children: [
+  Widget _periodPicker(AppStrings s) => HxChipBar(
+    chips: [
       _periodChip(s.daily, 'daily'),
       _periodChip(s.weekly, 'weekly'),
       _periodChip(s.monthly, 'monthly'),
-      ActionChip(label: Text(s.customPeriod), onPressed: _chooseRange),
+      HxChip(
+        label: s.customPeriod,
+        selected: _period == 'custom',
+        onTap: _chooseRange,
+      ),
     ],
   );
 
-  Widget _periodChip(String label, String key) => ChoiceChip(
-    label: Text(label),
+  Widget _periodChip(String label, String key) => HxChip(
+    label: label,
     selected: _period == key,
-    onSelected: (_) {
+    onTap: () {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       setState(() {

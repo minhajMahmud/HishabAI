@@ -38,6 +38,9 @@ class Shop(Base):
 # summary; insights: AI business insights. Stored as JSON, so adding a permission needs no migration.
 WORKER_PERMISSIONS = ("sales", "purchases", "customers", "suppliers", "inventory", "payments", "voice", "invoices",
                       "reports", "notifications", "corrections", "finance", "insights")
+# Every active worker has voice entry and notifications, like the owner. Voice only makes drafts: saving one still
+# needs the sales/purchases permission. Invoice scan needs the "invoices" grant (re-opened 2026-12-24).
+WORKER_ALWAYS = frozenset({"voice", "notifications"})
 
 
 class ShopMember(Base):

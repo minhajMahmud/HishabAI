@@ -5,7 +5,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/estimate_label.dart';
-import '../../../../core/widgets/filter_pill_bar.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/state_view.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../data/datasources/insight_data_source.dart';
@@ -86,45 +86,30 @@ class _InsightsScreenState extends State<InsightsScreen> {
           final insights = snapshot.data!
               .where((item) => _filter == null || item.category == _filter)
               .toList();
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.l),
+          return HxPage(
             children: [
               if (widget.dataSource.isDemonstration) ...[
-                MaterialBanner(
-                  content: Text(s.demoInsightsNotice),
-                  leading: const Icon(Icons.info_outline),
-                  actions: [const SizedBox.shrink()],
-                ),
-                const SizedBox(height: AppSpacing.m),
+                HxNotice(tone: HxTone.info, title: s.demoInsightsNotice),
+                Hx.gap,
               ],
-              FilterPillBar<BusinessInsightCategory?>(
-                selected: _filter,
-                onSelected: (category) => setState(() => _filter = category),
-                options: [
-                  FilterPillOption(value: null, label: s.allNotifications),
-                  FilterPillOption(
-                    value: BusinessInsightCategory.sales,
-                    label: s.salesInsights,
-                  ),
-                  FilterPillOption(
-                    value: BusinessInsightCategory.inventory,
-                    label: s.stockInsights,
-                  ),
-                  FilterPillOption(
-                    value: BusinessInsightCategory.dues,
-                    label: s.dueInsights,
-                  ),
-                  FilterPillOption(
-                    value: BusinessInsightCategory.cashFlow,
-                    label: s.cashFlowInsights,
-                  ),
-                  FilterPillOption(
-                    value: BusinessInsightCategory.alerts,
-                    label: s.businessNotifications,
-                  ),
+              HxChipBar(
+                chips: [
+                  for (final (value, label) in [
+                    (null, s.allNotifications),
+                    (BusinessInsightCategory.sales, s.salesInsights),
+                    (BusinessInsightCategory.inventory, s.stockInsights),
+                    (BusinessInsightCategory.dues, s.dueInsights),
+                    (BusinessInsightCategory.cashFlow, s.cashFlowInsights),
+                    (BusinessInsightCategory.alerts, s.businessNotifications),
+                  ])
+                    HxChip(
+                      label: label,
+                      selected: _filter == value,
+                      onTap: () => setState(() => _filter = value),
+                    ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.s),
+              Hx.gap,
               if (insights.isEmpty)
                 SizedBox(
                   height: 260,
@@ -151,7 +136,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
       ),
     );
   }
-
 }
 
 class _InsightCard extends StatelessWidget {
@@ -174,59 +158,65 @@ class _InsightCard extends StatelessWidget {
       BusinessInsightPriority.medium => (s.mediumPriority, AppColors.warning),
       BusinessInsightPriority.high => (s.highPriority, AppColors.due),
     };
+    // Design tints: high = rose, medium = amber, low = white.
+    final tint = switch (insight.priority) {
+      BusinessInsightPriority.high => Hx.dueTint,
+      BusinessInsightPriority.medium => Hx.warnTint,
+      BusinessInsightPriority.low => AppColors.surface,
+    };
     return FadeSlideIn(
       index: index,
-      child: Card(
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.m),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        insight.title,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Material(
+          color: tint,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(insight.title, style: Hx.section)),
+                      if (insight.isEstimate) const EstimateLabel(),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(insight.description, style: Hx.body),
+                  if (insight.supportingMetric != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${s.supportingData}: ${insight.supportingMetric}',
+                      style: Hx.subtitle,
                     ),
-                    if (insight.isEstimate) const EstimateLabel(),
                   ],
-                ),
-                const SizedBox(height: AppSpacing.s),
-                Text(insight.description),
-                const SizedBox(height: AppSpacing.s),
-                Row(
-                  children: [
-                    StatusPill(label: priority, color: priorityColor),
-                    const SizedBox(width: AppSpacing.s),
-                    Expanded(
-                      child: Text(
-                        insight.period,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.textMuted,
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusPill(label: priority, color: priorityColor),
+                      Text(
+                        '${_categoryLabel(s, insight.category)} · ${insight.period}',
+                        style: Hx.subtitle,
+                      ),
+                      Text(
+                        '${s.insightExplanation} ›',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                if (insight.supportingMetric != null)
-                  Text('${s.supportingData}: ${insight.supportingMetric}'),
-                Text(
-                  '${_categoryLabel(s, insight.category)} · ${s.generatedAt}: '
-                  '${insight.generatedAt.toLocal().toString().substring(0, 16)}',
-                ),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton(
-                    onPressed: onTap,
-                    child: Text(s.insightExplanation),
+                    ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

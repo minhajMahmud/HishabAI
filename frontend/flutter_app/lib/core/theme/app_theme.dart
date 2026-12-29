@@ -2,21 +2,37 @@ import 'package:material_ui/material_ui.dart';
 
 /// Design tokens: docs/ui/panel_architecture.md §4 and docs/ui/design_system.md.
 abstract final class AppColors {
-  // Crimson brand. Green (`success`) is reserved for small receivable/positive indicators only.
-  static const primary = Color(0xFFC8102E);
-  static const primaryDark = Color(0xFF990B22);
-  static const primaryDeep = Color(0xFF7F091C);
-  static const primaryLight = Color(0xFFFFF1F2);
-  static const due = Color(0xFFDC2626);
+  // Violet brand + warm orange for speaking. Green (`success`) only for receivable/positive amounts;
+  // rose (`due`) only for dues/errors.
+  static const primary = Color(0xFF5B25D9);
+  static const primaryDark = Color(0xFF4A1FC3);
+  static const primaryDeep = Color(0xFF21125F);
+  static const primaryLight = Color(0xFFEDE5FF);
+
+  /// Filled buttons, selected tabs and chips.
+  static const brandGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF7F45F0), Color(0xFF491FC3)],
+  );
+  static const heroGradient = LinearGradient(
+    begin: Alignment.bottomLeft,
+    end: Alignment.topRight,
+    colors: [Color(0xFF2A1A8A), Color(0xFF5427D6), Color(0xFF9A3CF8)],
+  );
+  static const accent = Color(0xFFF97316);
+  static const accentDark = Color(0xFFEA580C);
+  static const due = Color(0xFFE11D48);
   static const warning = Color(0xFFD97706);
-  static const success = Color(0xFF16A34A);
+  static const success = Color(0xFF059669);
   static const info = Color(0xFF0284C7);
-  static const background = Color(0xFFF8FAFC);
+  static const scan = Color(0xFF2563EB);
+  static const background = Color(0xFFF5F3FE);
   static const surface = Colors.white;
-  static const surfaceAlt = Color(0xFFF1F5F9);
-  static const outline = Color(0xFFE2E8F0);
-  static const text = Color(0xFF0F172A);
-  static const textMuted = Color(0xFF64748B);
+  static const surfaceAlt = Color(0xFFEFEAFD);
+  static const outline = Color(0xFFE2DBF5);
+  static const text = Color(0xFF0F0A3C);
+  static const textMuted = Color(0xFF5F5A78);
 }
 
 abstract final class AppSpacing {
@@ -43,8 +59,13 @@ abstract final class AppElevation {
   static const high = 6.0;
 }
 
-/// Soft elevation shadows used only for primary summary cards and floating controls.
 abstract final class AppShadows {
+  /// Faint violet lift under white cards.
+  static const card = [
+    BoxShadow(color: Color(0x124A1FC3), blurRadius: 10, offset: Offset(0, 3)),
+  ];
+
+  /// Primary summary cards and floating controls.
   static const soft = [
     BoxShadow(color: Color(0x140F172A), blurRadius: 24, offset: Offset(0, 10)),
   ];
@@ -119,8 +140,24 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
+class _BackSquare extends StatelessWidget {
+  const _BackSquare();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: const BoxDecoration(
+      color: AppColors.primaryLight,
+      shape: BoxShape.circle,
+    ),
+    child: const Icon(Icons.arrow_back, size: 22, color: AppColors.text),
+  );
+}
+
 ThemeData buildAppTheme() {
-  final radius = BorderRadius.circular(AppRadius.m);
+  final radius = BorderRadius.circular(14);
+  final cardRadius = BorderRadius.circular(AppRadius.l);
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.primary,
     primary: AppColors.primary,
@@ -160,20 +197,27 @@ ThemeData buildAppTheme() {
         TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
       },
     ),
+    // Figma page header: on-page title (19/700) beside a white r12 back square.
     appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.primary,
-      foregroundColor: Colors.white,
+      backgroundColor: AppColors.background,
+      foregroundColor: AppColors.text,
+      surfaceTintColor: Colors.transparent,
       elevation: AppElevation.none,
-      scrolledUnderElevation: AppElevation.medium,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleSpacing: 4,
       titleTextStyle: TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        color: Colors.white,
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+        color: AppColors.text,
         fontFamilyFallback: _bangla,
       ),
     ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const _BackSquare(),
+    ),
     navigationBarTheme: NavigationBarThemeData(
-      height: 72,
+      height: 64,
       backgroundColor: AppColors.surface,
       indicatorColor: AppColors.primaryLight,
       surfaceTintColor: Colors.transparent,
@@ -213,22 +257,39 @@ ThemeData buildAppTheme() {
         fontFamilyFallback: _bangla,
       ),
     ),
+    // Figma field: white r12 box, small label pinned inside the top, 15/500 value.
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.surface,
-      border: OutlineInputBorder(borderRadius: radius),
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      labelStyle: const TextStyle(
+        fontSize: 14,
+        color: AppColors.textMuted,
+        fontFamilyFallback: _bangla,
+      ),
+      floatingLabelStyle: const TextStyle(
+        fontSize: 14,
+        color: AppColors.textMuted,
+        fontFamilyFallback: _bangla,
+      ),
+      hintStyle: const TextStyle(
+        color: Color(0xFF7D7896),
+        fontFamilyFallback: _bangla,
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(15, 14, 15, 12),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: radius,
-        borderSide: const BorderSide(color: AppColors.outline),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFC9BDEB)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: radius,
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
+        minimumSize: const Size.fromHeight(48),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: radius),
@@ -237,7 +298,7 @@ ThemeData buildAppTheme() {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
+        minimumSize: const Size.fromHeight(48),
         shape: RoundedRectangleBorder(borderRadius: radius),
         side: const BorderSide(color: AppColors.outline),
         textStyle: buttonText.copyWith(fontWeight: FontWeight.w500),
@@ -261,10 +322,8 @@ ThemeData buildAppTheme() {
       color: AppColors.surface,
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: const BorderSide(color: AppColors.outline),
-      ),
+      // Design cards are borderless white on the page tint.
+      shape: RoundedRectangleBorder(borderRadius: cardRadius),
     ),
     listTileTheme: const ListTileThemeData(
       iconColor: AppColors.primary,

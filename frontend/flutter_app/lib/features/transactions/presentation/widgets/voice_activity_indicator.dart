@@ -6,7 +6,9 @@ import '../../../../core/theme/app_theme.dart';
 
 enum VoiceActivity { idle, listening, processing }
 
-/// Microphone with pulse rings and a live waveform while listening, and a spinner while processing.
+const _restingBars = <double>[22, 30, 40, 26, 14, 30, 18, 8];
+
+/// Microphone between two waveforms: pulse rings and live bars while listening, a spinner while processing.
 /// The animation controller runs only in the listening state.
 class VoiceActivityIndicator extends StatefulWidget {
   const VoiceActivityIndicator({
@@ -80,18 +82,60 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
   Widget build(BuildContext context) {
     final listening = widget.activity == VoiceActivity.listening;
     final processing = widget.activity == VoiceActivity.processing;
-    final color = listening ? AppColors.due : AppColors.primary;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    final color = listening ? AppColors.due : AppColors.accent;
+    // Bars on both sides of the microphone: still while idle, moving with the voice while listening.
+    Widget wave({required bool mirrored}) => Expanded(
+      child: ExcludeSemantics(
+        child: LayoutBuilder(
+          // Narrow phones show fewer bars.
+          builder: (context, constraints) => AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final bars = [
+                for (final (i, rest)
+                    in _restingBars.take(constraints.maxWidth ~/ 8).indexed)
+                  Container(
+                    width: 4,
+                    height: listening ? 5 + 34 * _barHeight(i) : rest,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 1 - i * 0.1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+              ];
+              return Row(
+                mainAxisAlignment: mirrored
+                    ? MainAxisAlignment.end
+                    : MainAxisAlignment.start,
+                spacing: 4,
+                children: mirrored ? bars.reversed.toList() : bars,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    return Row(
       children: [
+        wave(mirrored: true),
         SizedBox(
-          width: 168,
-          height: 168,
+          width: 180,
+          height: 180,
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, child) => Stack(
               alignment: Alignment.center,
               children: [
+                if (!listening)
+                  for (final (size, alpha) in [(172.0, 0.08), (146.0, 0.14)])
+                    Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: color.withValues(alpha: alpha),
+                      ),
+                    ),
                 if (listening)
                   for (final phase in [0.0, 0.5])
                     _Ring(
@@ -112,8 +156,8 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                   customBorder: const CircleBorder(),
                   onTap: processing ? null : widget.onTap,
                   child: SizedBox(
-                    width: 96,
-                    height: 96,
+                    width: 120,
+                    height: 120,
                     child: AnimatedSwitcher(
                       duration: AppMotion.medium,
                       transitionBuilder: (child, animation) =>
@@ -121,7 +165,7 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                       child: processing
                           ? const Padding(
                               key: ValueKey('busy'),
-                              padding: EdgeInsets.all(30),
+                              padding: EdgeInsets.all(40),
                               child: CircularProgressIndicator(
                                 color: Colors.white,
                                 strokeWidth: 3,
@@ -131,7 +175,7 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
                               listening ? Icons.stop_rounded : Icons.mic,
                               key: ValueKey(listening),
                               color: Colors.white,
-                              size: 44,
+                              size: 52,
                             ),
                     ),
                   ),
@@ -140,33 +184,7 @@ class _VoiceActivityIndicatorState extends State<VoiceActivityIndicator>
             ),
           ),
         ),
-        AnimatedSize(
-          duration: AppMotion.medium,
-          curve: AppMotion.standard,
-          child: listening
-              ? SizedBox(
-                  height: 36,
-                  child: AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, _) => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < 9; i++)
-                          Container(
-                            width: 5,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            height: 8 + 24 * _barHeight(i),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.75),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
+        wave(mirrored: false),
       ],
     );
   }
@@ -180,7 +198,7 @@ class _Ring extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = 96 + 72 * progress;
+    final size = 120 + 60 * progress;
     return Container(
       width: size,
       height: size,

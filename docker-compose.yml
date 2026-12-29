@@ -1,70 +1,70 @@
 services:
   db:
-    image: postgres:16
+    image: postgres:16-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-hishabai}
-      POSTGRES_USER: ${POSTGRES_USER:-hishab}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hishab_dev}
+      POSTGRES_DB: hishabai
+      POSTGRES_USER: hishab
+      POSTGRES_PASSWORD: hishabai_dev_password
+    ports:
+      - "127.0.0.1:5432:5432"  # host only; never reachable from LAN devices
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U hishab -d hishabai"]
       interval: 5s
       timeout: 5s
       retries: 10
-    restart: unless-stopped
 
-  api:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"  # host only: Ollama has no authentication
+    volumes:
+      - ollama_data:/root/.ollama
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:1.5b"]
+    restart: "no"
+
+  backend:
     build:
       context: .
       dockerfile: Dockerfile
-    environment:
-      APP_ENV: development
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hishab}:${POSTGRES_PASSWORD:-hishab_dev}@db:5432/${POSTGRES_DB:-hishabai}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env to a random value of at least 32 characters}
-      UPLOAD_DIR: /app/backend/uploads
-      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5050"]}
-      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
-    ports:
-      - "${API_PORT:-8000}:8000"
-    volumes:
-      - uploads:/app/backend/uploads
-      - whisper_cache:/home/app/.cache/huggingface
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
-  web:
-    build:
-      context: ./frontend/flutter_app
-      dockerfile: Dockerfile
-      args:
-        API_BASE_URL: http://localhost:${API_PORT:-8000}
+      ollama:
+        condition: service_started
     ports:
-      - "${WEB_PORT:-5050}:80"
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
+      - "8000:8000"
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://hishab:hishabai_dev_password@db:5432/hishabai
+      JWT_SECRET: hishabai_local_dev_secret_key_9f8e7d6c5b4a3210abcdef1234567890
+      JWT_EXPIRE_MINUTES: 60
+      SESSION_IDLE_MINUTES: 30
+      UPLOAD_DIR: uploads
+      WHISPER_MODEL: tiny
+      WHISPER_DEVICE: auto
+      TESSERACT_CMD: tesseract
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:1.5b
+      OLLAMA_ENABLED: "true"
+      CORS_ORIGINS: '["http://localhost:5050","http://127.0.0.1:5050","http://localhost:8080","*"]'
+    volumes:
+      - backend_uploads:/app/backend/uploads
+      - whisper_cache:/root/.cache
 
 volumes:
   postgres_data:
-  uploads:
+  ollama_data:
+  backend_uploads:
   whisper_cache:

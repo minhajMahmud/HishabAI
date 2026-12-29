@@ -9,7 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.time import as_utc, utcnow
-from app.models import Customer, InventoryMovement, LedgerEntry, Payment, Product, Supplier, Transaction
+from app.models import Customer, InventoryMovement, LedgerEntry, Payment, PriceHistory, Product, Supplier, Transaction
+from app.services import inventory
 
 
 def _iso(value) -> str:
@@ -47,8 +48,13 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                       for s in db.scalars(in_shop(Supplier))],
         "products": [{"id": p.id, "name": p.name, "category": p.category, "unit": p.unit,
                       "purchase_price_paisa": p.purchase_price_paisa, "selling_price_paisa": p.selling_price_paisa,
-                      "minimum_stock": float(p.minimum_stock), "active": p.active, "created_at": _iso(p.created_at)}
+                      "minimum_stock": float(p.minimum_stock), "active": p.active, "created_at": _iso(p.created_at),
+                      "supplier_id": p.supplier_id, "image_id": p.image_id, **inventory.variant_fields(p)}
                      for p in db.scalars(in_shop(Product))],
+        # Whole history (one row per price change, small): the product page lists every change.
+        "price_history": [{"id": h.id, "product_id": h.product_id, "purchase_price_paisa": h.purchase_price_paisa,
+                           "selling_price_paisa": h.selling_price_paisa, "effective_at": _iso(h.effective_at)}
+                          for h in db.scalars(in_shop(PriceHistory))],
         "opening_balances": opening_balances,
         "opening_stock": opening_stock,
         "ledger_entries": [{"id": e.id, "party_type": "customer" if e.customer_id else "supplier",
@@ -64,6 +70,7 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                           "party_name": t.party_name, "total_paisa": t.total_paisa, "paid_paisa": t.paid_paisa,
                           "due_paisa": t.due_paisa, "occurred_at": _iso(t.occurred_at), "note": t.note,
                           "payment_method": t.payment_method, "cancelled": t.status == "CANCELLED",
+                          "returns_id": t.returns_id,
                           "items": [{"id": i.id, "product_id": i.product_id, "quantity": float(i.quantity),
                                      "unit_price_paisa": i.unit_price_paisa, "total_paisa": i.total_paisa}
                                     for i in t.items]}

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hishab_ai/app.dart';
 import 'package:hishab_ai/core/localization/app_strings.dart';
 import 'package:hishab_ai/core/routing/role_navigation.dart';
+import 'package:hishab_ai/core/widgets/hishab_ui.dart';
 import 'package:hishab_ai/features/authentication/data/repositories/mock_auth_repository.dart';
 import 'package:hishab_ai/features/customer_portal/data/repositories/customer_portal_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,7 @@ const bn = AppStrings.bn;
 Future<void> registerCustomer(WidgetTester tester) async {
   await tester.tap(find.text(bn.createAccount));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(bn.iAmACustomer));
+  await tester.tap(find.text(bn.customerRole));
   await tester.pumpAndSettle();
   final fields = find.byType(TextFormField);
   await tester.enterText(fields.at(0), 'Karim');
@@ -23,19 +24,8 @@ Future<void> registerCustomer(WidgetTester tester) async {
   await tester.enterText(fields.at(4), 'Karim@123');
   await tester.ensureVisible(find.byType(Checkbox));
   await tester.tap(find.byType(Checkbox));
-  await tester.ensureVisible(find.text(bn.register));
-  await tester.tap(find.text(bn.register));
-  await tester.pumpAndSettle();
-}
-
-Future<void> verifyPhone(WidgetTester tester) async {
-  await tester.tap(find.text(bn.sendCode));
-  await tester.pumpAndSettle();
-  await tester.enterText(
-    find.byType(TextFormField),
-    MockAuthRepository.resetCode,
-  );
-  await tester.tap(find.text(bn.verify));
+  await tester.ensureVisible(find.text(bn.signupAsCustomer));
+  await tester.tap(find.text(bn.signupAsCustomer));
   await tester.pumpAndSettle();
 }
 
@@ -54,41 +44,40 @@ void main() {
   });
 
   testWidgets(
-    'customer registers, must verify phone, then sees own shop data',
+    // Phone verification gate is off until SMS delivery exists (app_router.dart shortcut).
+    'customer registers, then sees own shop data',
     (tester) async {
       await tester.pumpWidget(app());
       await registerCustomer(tester);
 
-      // Nothing is shown before the number is verified.
-      expect(find.text(bn.verifyPhoneTitle), findsOneWidget);
-      expect(find.text('Rahim Store'), findsNothing);
-      await tester.tap(find.text(bn.sendCode));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), '000000');
-      await tester.tap(find.text(bn.verify));
-      await tester.pumpAndSettle();
-      expect(find.text(bn.error('ERR-PHONE-002')), findsOneWidget);
-      await tester.enterText(
-        find.byType(TextFormField),
-        MockAuthRepository.resetCode,
-      );
-      await tester.tap(find.text(bn.verify));
-      await tester.pumpAndSettle();
+      expect(find.text(bn.verifyPhoneTitle), findsNothing);
 
       // Home: greeting, amount owed, actions, recent purchase.
       expect(find.text(bn.greeting('Karim')), findsOneWidget);
       expect(find.text(bn.yourDue), findsOneWidget);
-      expect(find.text('৳500.00'), findsWidgets);
+      expect(find.text('৳ 500'), findsWidgets);
+      // Shop details and the total owed in every linked shop sit above the purchases.
+      expect(find.text(bn.dueInAllShops(2)), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('Soybean oil'),
+        find.byType(ListView).first,
+        const Offset(0, -200),
+      );
       expect(find.text('Soybean oil'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
+      await tester.pumpAndSettle();
       // Online payment is visible but disabled.
+      await tester.ensureVisible(find.text(bn.payOnline));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(bn.payOnline));
       await tester.pumpAndSettle();
-      expect(find.text(bn.greeting('Karim')), findsOneWidget);
+      expect(find.text(bn.payOnline), findsOneWidget); // still home
 
       // Switch shop from the app bar.
       await tester.tap(find.byTooltip(bn.chooseShop));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Maa Pharmacy'));
+      await tester.tap(find.text('Maa Pharmacy').last); // in the sheet
       await tester.pumpAndSettle();
       expect(find.text(bn.nothingDue), findsOneWidget);
       expect(find.text(bn.noPurchasesYet), findsOneWidget);
@@ -113,7 +102,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextFormField).at(0), '01822222222');
     await tester.enterText(find.byType(TextFormField).at(1), 'Staff@123');
-    await tester.tap(find.text(bn.login));
+    await tester.tap(find.text(bn.loginAsOwner));
     await tester.pumpAndSettle();
 
     // Not yet added by an owner: told who to ask, never offered shop setup.
@@ -127,16 +116,15 @@ void main() {
       final portal = sampleCustomerPortal();
       await tester.pumpWidget(app(portal: portal));
       await registerCustomer(tester);
-      await verifyPhone(tester);
 
       await tester.tap(find.text(bn.purchases).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Soybean oil'));
       await tester.pumpAndSettle();
       expect(find.text(bn.purchaseDetails), findsOneWidget);
-      expect(find.text('5 litre × ৳180.00'), findsOneWidget);
+      expect(find.text('5 litre × ৳ 180'), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
-      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text(bn.myLedger).last);
@@ -161,9 +149,9 @@ void main() {
       expect(find.text(bn.verifiedNumber), findsOneWidget);
       await tester.tap(find.text(bn.logout));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, bn.logout));
+      await tester.tap(find.widgetWithText(HxButton, bn.logout).last);
       await tester.pumpAndSettle();
-      expect(find.text(bn.login), findsWidgets);
+      expect(find.text(bn.loginAsOwner), findsWidgets);
     },
   );
 
@@ -172,7 +160,6 @@ void main() {
   ) async {
     await tester.pumpWidget(app(portal: FakeCustomerPortalRepository()));
     await registerCustomer(tester);
-    await verifyPhone(tester);
     expect(find.text(bn.noLinkedShops('01811111111')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -180,7 +167,6 @@ void main() {
       app(portal: FakeCustomerPortalRepository(failWith: 'ERR-SYNC-002')),
     );
     await registerCustomer(tester);
-    await verifyPhone(tester);
     expect(find.text(bn.error('ERR-SYNC-002')), findsOneWidget);
     expect(find.text(bn.retry), findsOneWidget);
   });

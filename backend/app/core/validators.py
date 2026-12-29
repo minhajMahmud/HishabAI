@@ -50,3 +50,13 @@ def check_password(password: str) -> None:
 def check_payment_method(method: str, error_id: str) -> None:
     if method not in PAYMENT_METHODS:
         raise AppError(error_id)
+
+
+def sniff_image(data: bytes) -> tuple[str, str] | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    return None

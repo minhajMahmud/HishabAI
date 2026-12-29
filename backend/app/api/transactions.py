@@ -11,6 +11,7 @@ from app.schemas.business import (
     LedgerOut,
     PaymentIn,
     PaymentOut,
+    ReturnIn,
     TransactionIn,
     TransactionOut,
 )
@@ -33,7 +34,7 @@ def create_transaction(data: TransactionIn, ctx: CurrentStaffShop, db: DB, respo
 
 
 @router.get("", response_model=list[TransactionOut])
-def list_transactions(ctx: CurrentStaffShop, db: DB, kind: Literal["sale", "purchase", "expense"] | None = None,
+def list_transactions(ctx: CurrentStaffShop, db: DB, kind: Literal["sale", "purchase", "expense", "saleReturn", "purchaseReturn"] | None = None,
                       status: Literal["CONFIRMED", "CANCELLED"] | None = None, customer_id: str | None = None,
                       supplier_id: str | None = None, start: datetime | None = None, end: datetime | None = None,
                       limit: int = 100, offset: int = 0):
@@ -52,6 +53,15 @@ def cancel_transaction(transaction_id: str, data: CancelIn, ctx: CanCorrect, db:
     transaction = transactions.cancel(db, ctx, transaction_id, data.reason)
     db.commit()
     return transactions.to_out(transaction)
+
+
+@router.post("/{transaction_id}/return", response_model=TransactionOut, status_code=201)
+def return_transaction(transaction_id: str, data: ReturnIn, ctx: CanCorrect, db: DB, response: Response):
+    returned, duplicate = transactions.return_(db, ctx, transaction_id, data)
+    db.commit()
+    if duplicate:
+        response.status_code = 200
+    return transactions.to_out(returned, duplicate)
 
 
 @router.post("/{transaction_id}/correct", response_model=TransactionOut, status_code=201)

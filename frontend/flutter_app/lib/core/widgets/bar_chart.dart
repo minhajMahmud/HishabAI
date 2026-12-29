@@ -23,8 +23,9 @@ class BarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(values.length == labels.length, 'one label per bar');
-    final style = Theme.of(context).textTheme.labelSmall
-        ?.copyWith(color: AppColors.textMuted);
+    final style = Theme.of(
+      context,
+    ).textTheme.labelSmall?.copyWith(color: AppColors.textMuted);
     return Semantics(
       label: semanticSummary,
       excludeSemantics: true,

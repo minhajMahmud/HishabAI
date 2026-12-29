@@ -90,3 +90,9 @@
 - **Context:** `ApiClient` used `dart:io` `HttpClient`, which throws `Unsupported operation: Platform._version` in the browser. In a Flutter web build with `API_BASE_URL` set, registration and login therefore never reached the backend.
 - **Decision:** Build `ApiClient` on `package:http` (`http.Client`), which uses `dart:io` on devices and XHR in the browser. The package was already in `pubspec.lock` as a transitive dependency at 1.6.0; it is now a direct dependency at the same version, with no new download or upgrade.
 - **Consequences:** The public `ApiClient` API is unchanged apart from the optional injected client type (`http.Client` instead of `HttpClient`). Network, TLS and CORS failures all map to `ERR-SYNC-002`. `upload()` still takes a `dart:io` `File`, so invoice and voice uploads stay device-only. The local SQLite store (`sqflite`) still has no web implementation.
+
+## ADR-012: `file_picker` for PDF and file selection in the Flutter app
+- **Status:** Accepted (owner approved, 2026-12-22)
+- **Context:** Invoices often arrive as PDFs (WhatsApp, email). `image_picker` only returns photos, and the server already reads native and scanned PDFs.
+- **Decision:** Add `file_picker` (^13.6.3) and use `FilePicker.pickFile(type: custom, allowedExtensions: pdf/jpg/jpeg/png/webp)` on the invoice capture screen; the picked file's `XFile` goes through the existing type and 10 MB checks. Considered: platform channels per OS (more code), drag-and-drop on web only (no mobile).
+- **Consequences:** New direct dependency plus its platform packages (`file_picker_*`, `win32`, `dbus`, `xml`, `petitparser`, `ffi_leak_tracker`) in `pubspec.lock`; no existing package was upgraded.

@@ -66,12 +66,6 @@ def decode_audio(path: str, timeout: int = 60):
     return np.frombuffer(done.stdout, np.int16).astype(np.float32) / 32768.0
 
 
-_BN_INITIAL_PROMPT = (
-    "বাংলাদেশী দোকানের হিসাব: রহিমকে ২ কেজি চাল ১৫০ টাকা দরে বিক্রি করলাম, "
-    "১০০ টাকা নগদ দিছে বাকি ৫০ টাকা। করিম ৫০০ টাকা জমা দিছে। বিদ্যুৎ বিল ৫০০ টাকা।"
-)
-
-
 def _devanagari_to_bengali(text: str) -> str:
     """Whisper small occasionally emits Devanagari for Bangla speech; shift U+0901..U+097F -> Bengali."""
     out = []
@@ -86,45 +80,45 @@ def _devanagari_to_bengali(text: str) -> str:
     return "".join(out)
 
 
-def _transcribe_google_bn(samples) -> dict | None:
-    """Fast Bangladeshi Bangla STT via Google Speech API (<1s, high accuracy) when online."""
-    try:
-        import numpy as np
-        import speech_recognition as sr
-    except ImportError:
-        return None
-    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-    audio = sr.AudioData(pcm, 16000, 2)
-    recognizer = sr.Recognizer()
-    try:
-        result = recognizer.recognize_google(audio, language="bn-BD", show_all=True)
-        if not isinstance(result, dict) or not result.get("alternative"):
-            return None
-        best = result["alternative"][0]
-        text = str(best.get("transcript") or "").strip()
-        if not text:
-            return None
-        conf = float(best.get("confidence") or 0.9)
-        return {"text": text, "confidence": round(conf, 3), "language": "bn",
-                "duration_s": round(len(samples) / 16000, 2), "model": "google-stt/bn-BD"}
-    except Exception:
-        return None
+class AudioRejected(Exception):
+    """The audio itself is unusable (too short, silent, too long); carries the user-facing error id."""
+
+    def __init__(self, error_id: str):
+        super().__init__(error_id)
+        self.error_id = error_id
+
+
+MIN_SECONDS, MAX_SECONDS = 0.5, 120  # one spoken transaction; longer clips are conversations, not commands
+SILENCE_PEAK = 0.01  # about -40 dBFS: nothing above this is room noise, not speech
+
+
+def check_audio(samples) -> None:
+    import numpy as np
+
+    seconds = len(samples) / 16000
+    if seconds < MIN_SECONDS:
+        raise AudioRejected("ERR-VOICE-012")
+    if seconds > MAX_SECONDS:
+        raise AudioRejected("ERR-VOICE-014")
+    if float(np.max(np.abs(samples))) < SILENCE_PEAK:
+        raise AudioRejected("ERR-VOICE-013")
 
 
 def transcribe(path: str, model_name: str = "small", device: str = "auto") -> dict:
+    # Local only: shop audio never leaves this server (no cloud STT).
     samples = decode_audio(path)
-    google = _transcribe_google_bn(samples)
-    if google is not None:
-        return google
+    check_audio(samples)  # reject before Whisper can hallucinate text from silence
     model = _load(model_name, device)
     try:
         segments, info = model.transcribe(
             samples,
             language="bn",
-            initial_prompt=_BN_INITIAL_PROMPT,
+            # No initial_prompt: a Bangla prompt overflows Whisper's 223-token prompt window and is cut
+            # mid-character, which produced garbage. without_timestamps: the Bangla fine-tune drops the
+            # first word otherwise. beam 5 stops the repeated-syllable loops beam 1 fell into.
             vad_filter=True,
-            beam_size=1,
-            best_of=1,
+            beam_size=5,
+            without_timestamps=True,
             condition_on_previous_text=False,
         )
         segments = list(segments)

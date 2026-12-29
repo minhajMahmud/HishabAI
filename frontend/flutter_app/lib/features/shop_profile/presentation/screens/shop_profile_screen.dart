@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
-import '../../../../core/widgets/form_body.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../domain/entities/shop.dart';
 import '../providers/shop_controller.dart';
 import '../widgets/shop_form.dart';
@@ -17,20 +17,29 @@ class ShopProfileScreen extends StatelessWidget {
     final s = AppStrings.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(s.shopProfile)),
-      body: FormBody(
-        maxWidth: 600,
-        child: ShopForm(
-          initial: shops.shop!,
-          submitLabel: s.saveChanges,
-          onSubmit: (Shop shop) async {
-            final error = await shops.save(shop);
-            if (error == null && context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(s.saved)));
-            }
-            return error;
-          },
-        ),
+      body: HxPage(
+        children: [
+          // Design header: large shop initial and name over the form.
+          Column(
+            children: [
+              HxAvatar(shops.shop!.shopName, size: 72),
+              const SizedBox(height: 8),
+              Text(shops.shop!.shopName, style: Hx.title),
+              const SizedBox(height: 16),
+            ],
+          ),
+          ShopForm(
+            initial: shops.shop!,
+            submitLabel: s.saveChanges,
+            onSubmit: (Shop shop) async {
+              final error = await shops.save(shop);
+              if (error == null && context.mounted) {
+                showHxToast(context, s.saved);
+              }
+              return error;
+            },
+          ),
+        ],
       ),
     );
   }

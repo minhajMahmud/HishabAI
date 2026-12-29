@@ -295,9 +295,11 @@ class ApiAdminRepository implements AdminRepository {
     String reason,
   ) async => AdminUser.fromJson(
     ((await _client.post('/admin/users/$userId/status', {
-      'active': active,
-      'reason': reason,
-    })) as Map).cast<String, dynamic>(),
+              'active': active,
+              'reason': reason,
+            }))
+            as Map)
+        .cast<String, dynamic>(),
   );
 
   @override
@@ -333,9 +335,11 @@ class ApiAdminRepository implements AdminRepository {
     String reason,
   ) async => AdminShop.fromJson(
     ((await _client.post('/admin/shops/$shopId/status', {
-      'active': active,
-      'reason': reason,
-    })) as Map).cast<String, dynamic>(),
+              'active': active,
+              'reason': reason,
+            }))
+            as Map)
+        .cast<String, dynamic>(),
   );
 
   @override

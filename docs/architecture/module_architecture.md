@@ -39,7 +39,7 @@ Naming: `snake_case.dart` files, `*_screen.dart`, `*_repository.dart`, `*_model.
 
 ## Backend layout
 
-`api/` (routers) → `services/` (business rules) → `repositories/` (DB access) → `models/` (SQLAlchemy). `schemas/` holds Pydantic request/response models. `integrations/` wraps calls to `ai_services`.
+`api/` (routers) → `services/` (business rules and DB access) → `models/` (SQLAlchemy). `schemas/` holds Pydantic request/response models. `integrations/` wraps calls to `ai_services`.
 
 ## AI services
 

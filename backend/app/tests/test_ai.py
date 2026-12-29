@@ -1,9 +1,10 @@
 import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from ai_services.ocr import tesseract
-from app.tests.conftest import API, uid
+from app.tests.conftest import API, fake_ocr, uid
 from app.tests.test_bookkeeping import make_customer, make_product, make_supplier, sale
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -44,8 +45,11 @@ def test_voice_audio_reports_unavailable_model_explicitly(client, merchant, monk
 
 
 def test_invoice_upload_validation(client, merchant):
-    r = client.post(f"{API}/invoices", files={"image": ("x.png", b"%PDF-1.4", "image/png")}, headers=merchant)
+    r = client.post(f"{API}/invoices", files={"image": ("x.png", b"GIF89a....", "image/png")}, headers=merchant)
     assert r.status_code == 415 and r.json()["error"]["id"] == "ERR-OCR-002"
+    r = client.post(f"{API}/invoices", files={"image": ("x.pdf", b"%PDF-1.4 broken", "application/pdf")},
+                    headers=merchant)
+    assert r.status_code == 422 and r.json()["error"]["id"] == "ERR-OCR-004"
     big = PNG + b"\x00" * (10 * 1024 * 1024)
     r = client.post(f"{API}/invoices", files={"image": ("x.png", big, "image/png")}, headers=merchant)
     assert r.status_code == 413 and r.json()["error"]["id"] == "ERR-OCR-003"
@@ -56,7 +60,7 @@ def test_invoice_ocr_requires_confirmation_before_purchase(client, merchant, mon
     p = make_product(client, merchant, name="Sugar", stock=0)
     lines = ["Dhaka Traders", "Invoice No: INV-778", "Date: 28/11/2026", "Sugar 10 95 950", "Total 950"]
     from app.services import invoices
-    monkeypatch.setattr(invoices, "read_lines", lambda *a, **k: (lines, 0.91))
+    monkeypatch.setattr(invoices, "ocr_image", fake_ocr(lines, 0.91))
     r = client.post(f"{API}/invoices", files={"image": ("inv.png", PNG, "image/png")}, headers=merchant)
     assert r.status_code == 201, r.text
     inv = r.json()
@@ -78,7 +82,7 @@ def test_invoice_ocr_requires_confirmation_before_purchase(client, merchant, mon
 
 def test_invoice_reject_saves_nothing(client, merchant, monkeypatch):
     from app.services import invoices
-    monkeypatch.setattr(invoices, "read_lines", lambda *a, **k: (["Shop", "Invoice 12", "Rice 1 50"], 0.5))
+    monkeypatch.setattr(invoices, "ocr_image", fake_ocr(["Shop", "Invoice 12", "Rice 1 50"], 0.5))
     inv = client.post(f"{API}/invoices", files={"image": ("i.png", PNG, "image/png")}, headers=merchant).json()
     assert client.post(f"{API}/invoices/{inv['id']}/reject", headers=merchant).json()["status"] == "REJECTED"
     assert client.get(f"{API}/transactions", headers=merchant).json() == []
@@ -107,6 +111,23 @@ def test_notifications_from_records(client, merchant):
     assert len(client.get(f"{API}/notifications", headers=merchant).json()) == 2  # no duplicates on refresh
     read = client.post(f"{API}/notifications/{rows[0]['id']}/read", headers=merchant).json()
     assert read["read_at"] is not None
+
+
+def test_sync_snapshot_stores_notifications(client, merchant):
+    c = make_customer(client, merchant, due=5000)
+    client.get(f"{API}/sync/snapshot", headers=merchant)
+    client.get(f"{API}/sync/snapshot", headers=merchant)  # no duplicates on the next sync
+    rows = client.get(f"{API}/notifications", params={"refresh": False}, headers=merchant).json()
+    assert [(n["type"], n["target_id"]) for n in rows] == [("customer_due", c["id"])]
+
+
+def test_resolved_notifications_are_removed(client, merchant):
+    p = make_product(client, merchant, stock=1, minimum=2)
+    assert [n["type"] for n in client.get(f"{API}/notifications", headers=merchant).json()] == ["low_stock"]
+    r = client.post(f"{API}/products/stock-adjustments", json={"product_id": p["id"], "quantity_change": 5,
+                                                     "reason": "restock"}, headers=merchant)
+    assert r.status_code == 201
+    assert client.get(f"{API}/notifications", headers=merchant).json() == []
 
 
 def test_ocr_field_extraction_rules():
@@ -162,3 +183,34 @@ def test_voice_supports_customer_payment_supplier_payment_and_stock_adjust(clien
     assert r4["extracted_data"]["customer"]["id"] == c["id"]
     assert r4["extracted_data"]["product"]["id"] == p["id"]
     assert (r4["extracted_data"]["quantity"], r4["extracted_data"]["total_paisa"], r4["extracted_data"]["paid_paisa"]) == (1, 6000, 6000)
+
+
+def test_insights_that_need_history(client, merchant):
+    """Sales and expense trends, unsold products and the cash shortfall appear once older records exist."""
+    def record(days_ago, **body):
+        at = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+        r = client.post(f"{API}/transactions", json={"id": uid(), "occurred_at": at, **body}, headers=merchant)
+        assert r.status_code == 201, r.text
+
+    def sell(days_ago, product, price):
+        record(days_ago, kind="sale", paid_paisa=price,
+               items=[{"product_id": product["id"], "quantity": 1, "unit_price_paisa": price}])
+
+    def spend(days_ago, amount):
+        record(days_ago, kind="expense", expense_category="Rent", expense_amount_paisa=amount, paid_paisa=amount)
+
+    rice, soap = make_product(client, merchant), make_product(client, merchant, name="Soap")
+    sell(1, rice, 6000)
+    spend(1, 5000)
+    # One day of records: nothing to compare with yet.
+    assert client.get(f"{API}/insights", headers=merchant).json()["error"]["id"] == "ERR-AI-002"
+
+    sell(25, soap, 6000)
+    sell(10, rice, 12000)
+    spend(10, 2000)
+    spend(20, 115000)  # opening cash is 100000: almost nothing is left
+    items = {i["id"]: i for i in client.get(f"{API}/insights", params={"lang": "en"}, headers=merchant).json()}
+    assert items["sales_trend"]["supporting_metric"] == "-50%"
+    assert "50.00" in items["expense_trend"]["description"]
+    assert items["dead_stock"]["description"] == "Soap"
+    assert items["cash_flow"]["is_estimate"] is True

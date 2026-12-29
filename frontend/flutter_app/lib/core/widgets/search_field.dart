@@ -31,8 +31,8 @@ class _AppSearchFieldState extends State<AppSearchField> {
       controller: _controller,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        labelText: widget.label ?? s.search,
-        prefixIcon: const Icon(Icons.search),
+        hintText: widget.label ?? s.search,
+        prefixIcon: const Icon(Icons.search, size: 26),
         suffixIcon: ValueListenableBuilder(
           valueListenable: _controller,
           builder: (context, value, _) => value.text.isEmpty

@@ -7,6 +7,8 @@ import 'package:hishab_ai/features/transactions/data/models/voice_transaction_re
 import 'package:hishab_ai/features/transactions/data/services/voice_recorder.dart';
 import 'package:hishab_ai/features/transactions/presentation/providers/merchant_operations_controller.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/voice_review_screen.dart';
+import 'package:hishab_ai/features/transactions/presentation/screens/manual_transaction_screen.dart';
+import 'package:hishab_ai/core/widgets/money_text.dart';
 import 'package:hishab_ai/features/transactions/presentation/screens/voice_transaction_screen.dart';
 import 'package:hishab_ai/shared/models/merchant_records.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,6 +139,65 @@ void main() {
     expect(draft.paidPaisa, 0);
     expect(draft.confidence, 0.55);
     expect(draft.missingFields, ['product', 'unit_price']);
+    expect(draft.paymentMethod, isNull);
+    expect(draft.customerCandidates, isEmpty);
+    expect(draft.occurredAt, isNull);
+  });
+
+  test('spoken method, past day and candidates reach the review model', () {
+    final draft = voiceDraftFromJson({
+      'processing_id': 'p2',
+      'transcription': 'গতকাল রহিম বিকাশে ৫০০ টাকা দিয়েছে',
+      'transcription_confidence': 0.9,
+      'extraction_confidence': 0.5,
+      'extracted_data': {
+        'kind': 'customer_payment',
+        'customer': null,
+        'product': null,
+        'quantity': null,
+        'unit': null,
+        'unit_price_paisa': null,
+        'total_paisa': 50000,
+        'paid_paisa': 50000,
+        'due_paisa': 0,
+        'payment_method': 'MOBILE_BANKING',
+        'occurred_on': '2020-01-05',
+        'customer_candidates': [
+          {'id': 'c1', 'name': 'আব্দুর রহিম', 'matched': false},
+          {'id': 'c2', 'name': 'রহিম উদ্দিন', 'matched': false},
+        ],
+        'product_candidates': [],
+      },
+      'validation': {
+        'is_valid': false,
+        'requires_clarification': true,
+        'missing_fields': ['customer'],
+        'warnings': ['ambiguous_customer'],
+        'error_ids': ['ERR-VOICE-011'],
+      },
+    });
+    expect(draft.paymentMethod, 'MOBILE_BANKING');
+    expect(draft.customerCandidates, ['আব্দুর রহিম', 'রহিম উদ্দিন']);
+    expect(
+      (draft.occurredAt!.year, draft.occurredAt!.month, draft.occurredAt!.day),
+      (2020, 1, 5),
+    );
+  });
+
+  test('a new spoken customer name reaches the review model', () {
+    final draft = voiceDraftFromJson({
+      'transcription': 'রহিমকে ৫০০ টাকা বাকি দিলাম',
+      'extraction_confidence': 0.5,
+      'extracted_data': {
+        'kind': 'sale',
+        'customer': null,
+        'product': null,
+        'spoken_customer_name': 'রহিম',
+      },
+      'validation': {'missing_fields': <String>[]},
+    });
+    expect(draft.customerName, isNull);
+    expect(draft.spokenCustomerName, 'রহিম');
   });
 
   testWidgets(
@@ -146,12 +207,16 @@ void main() {
       await pumpVoice(tester, source);
       expect(find.text(en.startDemoRecording), findsNothing);
 
+      await tester.ensureVisible(find.text(en.makeDraft));
+      await tester.pump();
       await tester.tap(find.text(en.makeDraft));
       await tester.pump();
       expect(find.text(en.typeTransactionRequired), findsOneWidget);
       expect(source.parsed, isNull);
 
       await tester.enterText(find.byType(TextField), 'Sold rice to Rahim');
+      await tester.ensureVisible(find.text(en.makeDraft));
+      await tester.pump();
       await tester.tap(find.text(en.makeDraft));
       await tester.pumpAndSettle();
       expect(source.parsed, 'Sold rice to Rahim');
@@ -159,10 +224,172 @@ void main() {
     },
   );
 
+  testWidgets('a spoken expense opens the review and saves as an expense', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'Electricity bill 500',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.expense,
+            rawKind: 'expense',
+            paidPaisa: 50000,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text(en.expenseCategory), findsOneWidget);
+    expect(find.text(en.productName), findsNothing);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.saveTransaction));
+    await tester.pumpAndSettle();
+    final draft = repository.transactionDrafts.single;
+    expect(draft.kind, TransactionKind.expense);
+    expect(draft.expenseCategory, 'Electricity bill 500');
+    expect((draft.totalPaisa, draft.paidPaisa), (50000, 50000));
+    expect(draft.items, isEmpty);
+  });
+
+  testWidgets('spoken new customer and product are added on continue', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'বিকি ২ কেজি মিনিকেট চাল ৮০ টাকা করে কিনেছে',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            quantity: 2,
+            unit: 'kg',
+            unitPricePaisa: 8000,
+            spokenCustomerName: 'বিকি',
+            spokenProductName: 'মিনিকেট চাল',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(en.newProductWillBeAdded('মিনিকেট চাল')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('মিনিকেট চাল'), findsWidgets);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(repository.savedCustomers.single.name, 'বিকি');
+    final product = repository.savedProducts.single;
+    expect(
+      (product.name, product.unit, product.sellingPricePaisa),
+      ('মিনিকেট চাল', 'kg', 8000),
+    );
+    // Sold before it was ever entered: the sold quantity becomes its opening stock.
+    expect(repository.openingStocks[product.id], 2);
+
+    await tester.tap(find.text(en.saveTransaction));
+    await tester.pumpAndSettle();
+    final draft = repository.transactionDrafts.single;
+    expect(draft.customerId, repository.savedCustomers.single.id);
+    expect(draft.items.single.productId, product.id);
+    expect((draft.totalPaisa, draft.paidPaisa), (16000, 16000));
+  });
+
+  testWidgets('several products said at once open one bill at stock prices', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Product shampoo(String id, String name, int sell) => Product(
+      id: id,
+      name: name,
+      category: 'Cosmetics',
+      unit: 'পিস',
+      purchasePricePaisa: 100,
+      sellingPricePaisa: sell,
+      minimumStock: 0,
+      stock: 50,
+    );
+    final repository = FakeMerchantOperationsRepository(
+      products: [
+        shampoo('dv', 'Dove Shampoo', 400),
+        shampoo('s', 'Sunsilk Shampoo', 300),
+      ],
+    );
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'দুই পিস ডাব শ্যাম্পু আর তিন পিস সানসিল্ক শ্যাম্পু',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            items: [
+              VoiceItem(productId: 'dv', quantity: 2, unit: 'piece'),
+              VoiceItem(productId: 's', quantity: 3, unit: 'piece'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(en.itemsInBill(2)), findsOneWidget);
+    // No price said: each line takes the product's selling price.
+    expect(find.text(formatMoney(800)), findsOneWidget);
+    expect(find.text(formatMoney(900)), findsOneWidget);
+
+    await tester.tap(find.text(en.continueLabel));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ManualTransactionScreen), findsOneWidget);
+    expect(find.text('Dove Shampoo'), findsWidgets);
+    expect(find.text('Sunsilk Shampoo'), findsWidgets);
+  });
+
   testWidgets('offline demo cannot parse text and says so', (tester) async {
     await pumpVoice(tester, const DemoVoiceTransactionDataSource());
     expect(find.text(en.startDemoRecording), findsWidgets);
     await tester.enterText(find.byType(TextField), 'Sold rice');
+    await tester.ensureVisible(find.text(en.makeDraft));
+    await tester.pump();
     await tester.tap(find.text(en.makeDraft));
     await tester.pumpAndSettle();
     expect(find.byType(VoiceReviewScreen), findsNothing);
@@ -184,7 +411,7 @@ void main() {
       expect(find.text(en.recordingInProgress), findsOneWidget);
 
       await tester.runAsync(() async {
-        await tester.tap(find.widgetWithText(FilledButton, en.stopRecording));
+        await tester.tap(find.text(en.stopRecording));
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pumpAndSettle();

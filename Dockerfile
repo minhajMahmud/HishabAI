@@ -1,28 +1,27 @@
-FROM python:3.11-slim-bookworm
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    HF_HOME=/home/app/.cache/huggingface
+    PYTHONUNBUFFERED=1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libgomp1 tesseract-ocr tesseract-ocr-ben \
+# System dependencies: Bengali + English Tesseract OCR and ffmpeg for audio decoding.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr \
+    poppler-utils \
+    tesseract-ocr-ben \
+    tesseract-ocr-eng \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app/backend
+WORKDIR /app
 
-COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip install --no-cache-dir --default-timeout=120 --retries=10 --resume-retries=10 -r /app/backend/requirements.txt
 
-COPY backend /app/backend
 COPY ai_services /app/ai_services
+COPY backend /app/backend
 COPY database /app/database
 
-RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /home/app app \
-    && mkdir -p /app/backend/uploads /home/app/.cache/huggingface \
-    && chown -R app:app /app/backend/uploads /home/app
-
-USER app
+WORKDIR /app/backend
 
 EXPOSE 8000
 

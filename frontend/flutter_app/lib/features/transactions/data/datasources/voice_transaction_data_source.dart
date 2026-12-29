@@ -110,6 +110,13 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
   final data = (json['extracted_data'] as Map).cast<String, dynamic>();
   final validation = (json['validation'] as Map).cast<String, dynamic>();
   String? name(Object? match) => (match as Map?)?['name'] as String?;
+  final day = DateTime.tryParse(data['occurred_on'] as String? ?? '');
+  final now = DateTime.now();
+  final isToday =
+      day != null &&
+      day.year == now.year &&
+      day.month == now.month &&
+      day.day == now.day;
   return VoiceTransactionResponse(
     transcript: json['transcription'] as String,
     audioClear: true,
@@ -121,6 +128,37 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
     quantity: (data['quantity'] as num?)?.toDouble(),
     unitPricePaisa: data['unit_price_paisa'] as int?,
     paidPaisa: data['paid_paisa'] as int?,
+    // A spoken past day keeps the current time of day; "today" means now.
+    occurredAt: day == null || isToday
+        ? null
+        : DateTime(day.year, day.month, day.day, now.hour, now.minute),
+    paymentMethod: data['payment_method'] as String?,
+    customerCandidates: [
+      for (final c in (data['customer_candidates'] as List? ?? const []))
+        (c as Map)['name'] as String,
+    ],
+    spokenCustomerName: data['spoken_customer_name'] as String?,
+    spokenProductName: data['spoken_product_name'] as String?,
+    unit: data['unit'] as String?,
+    priceFromTotal: data['price_from_total'] as bool? ?? false,
+    items: [
+      for (final i in (data['items'] as List? ?? const []).cast<Map>())
+        VoiceItem(
+          productId: (i['product'] as Map?)?['id'] as String?,
+          candidateIds: [
+            for (final c in (i['product_candidates'] as List? ?? const []))
+              (c as Map)['id'] as String,
+          ],
+          spokenProductName: i['spoken_product_name'] as String?,
+          quantity: (i['quantity'] as num).toDouble(),
+          unit: i['unit'] as String?,
+          unitPricePaisa: i['unit_price_paisa'] as int?,
+        ),
+    ],
+    productCandidates: [
+      for (final c in (data['product_candidates'] as List? ?? const []))
+        (id: (c as Map)['id'] as String, name: c['name'] as String),
+    ],
     missingFields: (validation['missing_fields'] as List).cast<String>(),
   );
 }

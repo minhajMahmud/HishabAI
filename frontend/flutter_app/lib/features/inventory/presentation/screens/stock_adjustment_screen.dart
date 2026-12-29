@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/utils/money_parser.dart';
-import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../shared/models/merchant_records.dart';
+import '../widgets/product_row.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-INV-05 — FR-INV-05. Records the physical count as a signed inventory movement.
@@ -13,10 +14,14 @@ class StockAdjustmentScreen extends StatefulWidget {
     super.key,
     required this.product,
     required this.operations,
+    this.restock = false,
   });
 
   final Product product;
   final MerchantOperationsController operations;
+
+  /// "স্টক যোগ করুন": the field takes the quantity that arrived, added to the current stock.
+  final bool restock;
 
   @override
   State<StockAdjustmentScreen> createState() => _StockAdjustmentScreenState();
@@ -26,13 +31,13 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
   final _formKey = GlobalKey<FormState>();
   final _count = TextEditingController();
   final _note = TextEditingController();
-  String? _reason;
+  late String? _reason = widget.restock ? 'restock' : null;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _count.text = widget.product.stock.toString();
+    if (!widget.restock) _count.text = widget.product.stock.toString();
   }
 
   @override
@@ -46,6 +51,7 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final reasons = {
+      'restock': s.restockReason,
       'damaged': s.damaged,
       'expired': s.expired,
       'lost': s.lost,
@@ -53,24 +59,34 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
       'other': s.other,
     };
     return Scaffold(
-      appBar: AppBar(title: Text(s.adjustStock)),
+      appBar: AppBar(title: Text(widget.restock ? s.addStock : s.adjustStock)),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: HxPage(
+          spacing: 14,
           children: [
-            ListTile(
-              title: Text(widget.product.name),
-              subtitle: Text('${s.currentStock}: ${widget.product.stock}'),
+            HxCard(
+              children: [
+                HxRow(
+                  leading: ProductThumb(widget.product, size: 44),
+                  title: widget.product.name,
+                  subtitle: '${s.currentStock}: ${widget.product.stock}',
+                ),
+              ],
             ),
             TextFormField(
               controller: _count,
-              decoration: InputDecoration(labelText: s.currentStock),
+              decoration: InputDecoration(
+                labelText: widget.restock ? s.quantityToAdd : s.currentStock,
+              ),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
               validator: (value) {
                 final count = parseQuantity(value ?? '');
+                if (widget.restock) {
+                  return count == null || count <= 0 ? s.quantityToAdd : null;
+                }
                 return count == null || count < 0 ? s.currentStock : null;
               },
             ),
@@ -92,8 +108,12 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
               controller: _note,
               decoration: InputDecoration(labelText: s.noteOptional),
             ),
-            const SizedBox(height: 12),
-            AppButton(label: s.save, busy: _busy, onPressed: _save),
+            HxButton(
+              kind: HxButtonKind.filled,
+              label: s.save,
+              busy: _busy,
+              onPressed: _save,
+            ),
           ],
         ),
       ),
@@ -104,7 +124,9 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
     if (!_formKey.currentState!.validate()) return;
     final confirmed = await showConfirmDialog(
       context,
-      message: AppStrings.of(context).adjustStock,
+      message: widget.restock
+          ? AppStrings.of(context).addStock
+          : AppStrings.of(context).adjustStock,
       confirmLabel: AppStrings.of(context).save,
     );
     if (!confirmed) return;
@@ -112,7 +134,9 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
     try {
       await widget.operations.adjustStock(
         widget.product.id,
-        actualStock: parseQuantity(_count.text)!,
+        actualStock: widget.restock
+            ? widget.product.stock + parseQuantity(_count.text)!
+            : parseQuantity(_count.text)!,
         reason: _reason!,
         note: _note.text.trim(),
       );
@@ -128,7 +152,5 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => showHxToast(context, message, error: true);
 }

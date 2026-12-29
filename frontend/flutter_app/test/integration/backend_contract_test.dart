@@ -1,4 +1,5 @@
 // Runs only against a live backend: HISHAB_API_URL=http://127.0.0.1:8000 flutter test test/integration
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,17 @@ class _MemoryOutbox implements SyncOutbox {
   }
 
   Map<String, dynamic>? snapshot;
+
+  @override
+  Future<List<String>> productsMissingPhoto(String shopId) async => const [];
+
+  @override
+  Future<void> savePhoto(
+    String shopId,
+    String productId,
+    String imageId,
+    Uint8List image,
+  ) async {}
 
   @override
   Future<bool> applySnapshot(
@@ -136,16 +148,18 @@ void main() {
       final customer = await client.get('/customers/$customerId') as Map;
       expect(customer['due_paisa'], 15000);
 
-      final insights = await ApiInsightDataSource(client)
-          .loadDemonstrations(isBangla: false);
+      final insights = await ApiInsightDataSource(
+        client,
+      ).loadDemonstrations(isBangla: false);
       expect(
         insights.map((i) => i.id),
         containsAll(['low_stock', 'customer_dues']),
       );
 
       final image = File('../../backend/app/tests/fixtures/invoice_bn_en.png');
-      final extraction = await ApiInvoiceOcrDataSource(client)
-          .loadDemonstration(imagePath: image.path);
+      final extraction = await ApiInvoiceOcrDataSource(
+        client,
+      ).loadDemonstration(imagePath: image.path);
       expect(extraction.invoiceNumber, 'INV-42');
       expect(extraction.lines.map((l) => l.productName), ['Sugar', 'চিনি']);
 

@@ -2,6 +2,7 @@
 import difflib
 import re
 import unicodedata
+from decimal import Decimal
 
 BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
@@ -13,6 +14,110 @@ NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
     "ten": 10, "twenty": 20, "fifty": 50, "hundred": 100, "thousand": 1000,
 }
+
+
+_BN_1_99 = (
+    "এক দুই তিন চার পাঁচ ছয় সাত আট নয় দশ এগারো বারো তেরো চৌদ্দ পনেরো ষোলো সতেরো আঠারো উনিশ বিশ "
+    "একুশ বাইশ তেইশ চব্বিশ পঁচিশ ছাব্বিশ সাতাশ আটাশ ঊনত্রিশ ত্রিশ একত্রিশ বত্রিশ তেত্রিশ চৌত্রিশ পঁয়ত্রিশ "
+    "ছত্রিশ সাঁইত্রিশ আটত্রিশ ঊনচল্লিশ চল্লিশ একচল্লিশ বিয়াল্লিশ তেতাল্লিশ চুয়াল্লিশ পঁয়তাল্লিশ ছেচল্লিশ "
+    "সাতচল্লিশ আটচল্লিশ ঊনপঞ্চাশ পঞ্চাশ একান্ন বাহান্ন তিপ্পান্ন চুয়ান্ন পঞ্চান্ন ছাপ্পান্ন সাতান্ন আটান্ন ঊনষাট "
+    "ষাট একষট্টি বাষট্টি তেষট্টি চৌষট্টি পঁয়ষট্টি ছেষট্টি সাতষট্টি আটষট্টি ঊনসত্তর সত্তর একাত্তর বাহাত্তর "
+    "তিয়াত্তর চুয়াত্তর পঁচাত্তর ছিয়াত্তর সাতাত্তর আটাত্তর ঊনআশি আশি একাশি বিরাশি তিরাশি চুরাশি পঁচাশি "
+    "ছিয়াশি সাতাশি অষ্টাশি ঊননব্বই নব্বই একানব্বই বিরানব্বই তিরানব্বই চুরানব্বই পঁচানব্বই ছিয়ানব্বই "
+    "সাতানব্বই আটানব্বই নিরানব্বই"
+).split()
+# Spoken number words -> Decimal. Spelling variants (উন/ঊন, দু/দুই, Banglish) map to the same value.
+_UNITS: dict[str, Decimal] = {w: Decimal(i) for i, w in enumerate(_BN_1_99, 1)}
+_UNITS.update({w.replace("ঊন", "উন"): v for w, v in _UNITS.items() if w.startswith("ঊন")})
+_UNITS.update({k: Decimal(v) for k, v in {
+    "দু": 2, "ছ": 6, "এগার": 11, "বার": 12, "তের": 13, "পনের": 15, "ষোল": 16, "সতের": 17, "আঠার": 18,
+    "ek": 1, "dui": 2, "du": 2, "tin": 3, "char": 4, "panch": 5, "pach": 5, "choy": 6, "chhoy": 6, "sat": 7,
+    "aat": 8, "at": 8, "noy": 9, "dosh": 10, "bish": 20, "tirish": 30, "chollish": 40, "ponchash": 50,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}.items()})
+_FRACTIONS = {"দেড়": Decimal("1.5"), "আড়াই": Decimal("2.5"), "dedh": Decimal("1.5"), "der": Decimal("1.5"),
+              "arai": Decimal("2.5"), "half": Decimal("0.5")}
+# Words that adjust the next number: সাড়ে তিন = 3.5, সোয়া দুই = 2.25, পৌনে দুই = 1.75.
+_ADJUST = {"সাড়ে": Decimal("0.5"), "সোয়া": Decimal("0.25"), "পৌনে": Decimal("-0.25"), "sare": Decimal("0.5")}
+_HUNDRED = ("শ", "শো", "শত", "sho", "hundred")
+_BIG = {"হাজার": 1000, "hajar": 1000, "hazar": 1000, "thousand": 1000, "k": 1000,
+        "লাখ": 100000, "লক্ষ": 100000, "lakh": 100000, "lac": 100000, "lakhs": 100000,
+        "কোটি": 10000000, "koti": 10000000, "crore": 10000000}
+_COUNTERS = ("টা", "টি", "খানা")  # পাঁচটা packet -> 5
+# Also ordinary words ("not", "times", English "at"/"sat"/"tin"): numbers only right before হাজার/লাখ/শ.
+_AMBIGUOUS = {unicodedata.normalize("NFC", w) for w in ("নয়", "noy", "বার", "ছ", "at", "sat", "tin", "du")}
+
+
+def _nfc_keys(table: dict) -> dict:
+    return {unicodedata.normalize("NFC", k): v for k, v in table.items()}
+
+
+_UNITS, _FRACTIONS, _ADJUST, _BIG = map(_nfc_keys, (_UNITS, _FRACTIONS, _ADJUST, _BIG))
+_HUNDRED = tuple(unicodedata.normalize("NFC", h) for h in _HUNDRED)
+_COUNTERS = tuple(unicodedata.normalize("NFC", c) for c in _COUNTERS)
+
+
+def _small_number(token: str) -> Decimal | None:
+    """One token worth < 1000: digits, a 1..99 word, দেড়/আড়াই, '<n>শ' (পাঁচশ = 500) or '<n>টা' (পাঁচটা = 5)."""
+    if re.fullmatch(r"\d+(?:\.\d+)?", token):
+        return Decimal(token)
+    if token in _UNITS:
+        return _UNITS[token]
+    if token in _FRACTIONS:
+        return _FRACTIONS[token]
+    for suffix in _COUNTERS:
+        if token.endswith(suffix) and token[: -len(suffix)] in _UNITS:
+            return _UNITS[token[: -len(suffix)]]
+    for suffix in sorted(_HUNDRED, key=len, reverse=True):
+        head = token[: -len(suffix)]
+        if token.endswith(suffix) and head in _UNITS:
+            return (_UNITS.get(head) or Decimal(1)) * 100
+    return None
+
+
+def merge_numbers(words: list[str]) -> list[str]:
+    """Collapse spoken/written number phrases into one digit token, Indian system (Decimal, never float):
+    '১ লাখ ২৫ হাজার' -> '125000', 'দেড় লাখ' -> '150000', '5 k' -> '5000', 'এক হাজার পাঁচশ' -> '1500'.
+    Two plain numbers with no multiplier between them stay separate ('১০ ৭০' is two numbers)."""
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        total, current, last_big, used, adjust = Decimal(0), None, None, 0, Decimal(0)
+        j = i
+        while j < len(words):
+            w = words[j]
+            if w in _ADJUST and current is None and j + 1 < len(words) and _small_number(words[j + 1]) is not None:
+                adjust = _ADJUST[w]
+                j += 1
+                continue
+            small = _small_number(w)
+            nxt = words[j + 1] if j + 1 < len(words) else ""
+            if w in _AMBIGUOUS and nxt not in _BIG and nxt not in _HUNDRED:
+                small = None  # "পাঁচ হাজার নয়, চার হাজার": নয় is "not" here, not 9
+            if small is not None:
+                if current is not None:
+                    break  # "১০ ৭০": a second plain number starts a new phrase
+                current = small + adjust
+                adjust = Decimal(0)
+            elif w in _HUNDRED and current is not None and current < 100:
+                current *= 100
+            elif w in _BIG and current is not None and (last_big is None or _BIG[w] < last_big):
+                total += current * _BIG[w]
+                current, last_big = None, _BIG[w]
+            else:
+                break
+            j += 1
+            used += 1
+        if used == 0:
+            out.append(words[i])
+            i += 1
+            continue
+        value = total + (current or 0)
+        out.append(f"{value.normalize():f}")
+        i = j
+    return out
 
 
 def normalize(text: str) -> str:
@@ -60,3 +165,88 @@ def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: f
                 if score >= threshold and (best is None or score > best[2]):
                     best = (cid, name, round(score, 3))
     return best
+
+
+# Cross-script matching: products and customers are often saved in Banglish ("Soyabin Oil", "Fatama") while
+# speech arrives in Bangla script. Both sides reduce to a consonant skeleton ("সায়াবিন" and "soyabin" -> "sybn").
+_BN_SKELETON = {**dict.fromkeys("কখ", "k"), **dict.fromkeys("গঘ", "g"), **dict.fromkeys("চছ", "c"),
+                **dict.fromkeys("জঝয", "j"), **dict.fromkeys("টঠতথৎ", "t"), **dict.fromkeys("ডঢদধ", "d"),
+                **dict.fromkeys("ঙঞণনং", "n"), "প": "p", "ফ": "f", **dict.fromkeys("বভ", "b"), "ম": "m",
+                "র": "r", "ল": "l", **dict.fromkeys("শষস", "s"), "হ": "h"}
+_NUKTA = {"য": "y", "ড": "r", "ঢ": "r"}  # য়, ড়, ঢ় are a base letter plus nukta after NFC
+_LATIN_DIGRAPHS = (("ch", "c"), ("sh", "s"), ("kh", "k"), ("gh", "g"), ("th", "t"), ("dh", "d"), ("ph", "f"),
+                   ("bh", "b"), ("jh", "j"), ("ck", "k"), ("q", "k"), ("c", "k"), ("v", "b"), ("w", ""), ("z", "j"),
+                   ("x", "ks"))
+# Common goods spoken in Bangla but saved in English.
+_BN_TO_EN = {"তেল": "oil", "চাল": "rice", "চিনি": "sugar", "লবণ": "salt", "লবন": "salt", "আটা": "flour",
+             "ময়দা": "flour", "আলু": "potato", "পেঁয়াজ": "onion", "রসুন": "garlic", "ডিম": "egg", "দুধ": "milk",
+             "সাবান": "soap", "বিস্কুট": "biscuit", "খাবার": "food"}
+_BN_TO_EN = {unicodedata.normalize("NFC", k): v for k, v in _BN_TO_EN.items()}
+
+
+def _is_bangla(text: str) -> bool:
+    return any("\u0980" <= ch <= "\u09ff" for ch in text)
+
+
+def skeleton(word: str) -> str:
+    """Consonant outline of one word in either script; vowels and vowel signs are dropped."""
+    word = _BN_TO_EN.get(word, word)
+    if _is_bangla(word):
+        out = []
+        for i, ch in enumerate(word):
+            after = word[i + 1] if i + 1 < len(word) else ""
+            if ch == "য" and i and word[i - 1] == "\u09cd":
+                continue  # য-ফলা (ক্যাট) is a vowel sound, not a consonant
+            out.append(_NUKTA[ch] if after == "\u09bc" and ch in _NUKTA else _BN_SKELETON.get(ch, ""))
+        return "".join(out)
+    word = word.lower()
+    for latin, key in _LATIN_DIGRAPHS:
+        word = word.replace(latin, key)
+    return re.sub(r"[^bcdfghjklmnprsty]", "", word)
+
+
+def _cross_script_score(window: str, target: list[str]) -> float:
+    """Skeleton similarity, only between Bangla speech and a Latin name (same-script names already compare
+    directly; skeletons there would merge রহিম and রহমান). Scaled by 0.9 so a near-miss stays below auto-pick."""
+    if _is_bangla(window) == _is_bangla(" ".join(target)):
+        return 0.0
+    spoken, saved = " ".join(map(skeleton, window.split())), " ".join(map(skeleton, target))
+    if len(spoken.replace(" ", "")) < 3:
+        return 0.0
+    return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio()
+
+
+def _shares_word_sound(words: list[str], target: list[str]) -> bool:
+    """A Bangla word sounding like one word of a Latin name ("শ্যাম্পু" ~ "shampoo"): offered, never picked."""
+    if not any(map(_is_bangla, words)) or _is_bangla(" ".join(target)):
+        return False
+    said = {skeleton(w) for w in words if _is_bangla(w)}
+    return any(len(k) >= 3 and k in said for k in map(skeleton, target))
+
+
+def match_candidates(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
+    """Every (id, name, score) the words could refer to, best first. A full-name match scores its similarity;
+    a spoken word equal to one word of a longer name ('রহিম' -> 'আব্দুর রহিম') scores 0.7, below every auto-pick
+    threshold, so it is offered for selection but never chosen silently."""
+    expanded = [name_variants(normalize(w)) for w in words]
+    spoken = {v for variants in expanded for v in variants if len(v) >= 3}
+    spoken |= {_BN_TO_EN[w] for w in map(normalize, words) if w in _BN_TO_EN}  # 'চাল' offers 'Test Rice'
+    found = []
+    for cid, name in candidates:
+        target = normalize(name).split()
+        if not target:
+            continue
+        size, score = len(target), 0.0
+        for i in range(len(words) - size + 1):
+            for first in expanded[i]:
+                window = " ".join([first, *words[i + 1 : i + size]])
+                score = max(score, difflib.SequenceMatcher(None, window, " ".join(target)).ratio())
+                score = max(score, _cross_script_score(window, target))
+        if size > 1:  # speech run together: "ডাবসিম্পু" for "Dove Shampoo"
+            for word in words:
+                score = max(score, _cross_script_score(word, ["".join(target)]))
+        if score >= threshold:
+            found.append((cid, name, round(score, 3)))
+        elif size > 1 and (spoken & set(target) or _shares_word_sound(words, target)):
+            found.append((cid, name, 0.7))
+    return sorted(found, key=lambda m: -m[2])

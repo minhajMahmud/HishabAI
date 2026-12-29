@@ -41,6 +41,7 @@ abstract final class ProfitLossCalculator {
     var expenses = 0;
     var costsComplete = true;
     final productById = {for (final product in products) product.id: product};
+    final byId = {for (final t in transactions) t.id: t};
 
     for (final transaction in transactions) {
       if (transaction.isCancelled ||
@@ -49,22 +50,26 @@ abstract final class ProfitLossCalculator {
         continue;
       }
       switch (transaction.kind) {
-        case TransactionKind.sale:
-          revenue += transaction.totalPaisa;
+        case TransactionKind.sale || TransactionKind.saleReturn:
+          final sign = transaction.kind == TransactionKind.sale ? 1 : -1;
+          // A returned item comes back at the cost it left with: the original sale's time.
+          final soldAt =
+              byId[transaction.returnsId]?.occurredAt ?? transaction.occurredAt;
+          revenue += sign * transaction.totalPaisa;
           for (final item in transaction.items) {
             final price = _purchasePriceAt(
               priceHistory[item.productId] ?? const [],
-              transaction.occurredAt,
+              soldAt,
             );
             if (price == null || !productById.containsKey(item.productId)) {
               costsComplete = false;
             } else {
-              cogs += (item.quantity * price).round();
+              cogs += sign * (item.quantity * price).round();
             }
           }
         case TransactionKind.expense:
           expenses += transaction.totalPaisa;
-        case TransactionKind.purchase:
+        case TransactionKind.purchase || TransactionKind.purchaseReturn:
           break;
       }
     }

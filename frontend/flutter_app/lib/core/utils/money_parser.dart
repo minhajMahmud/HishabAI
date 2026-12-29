@@ -16,3 +16,7 @@ double? parseQuantity(String value) {
   if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(normalized)) return null;
   return double.tryParse(normalized);
 }
+
+/// Text for an editable amount box: `500`, or `12.50` when there are paisa.
+String moneyInput(int paisa) =>
+    paisa % 100 == 0 ? '${paisa ~/ 100}' : (paisa / 100).toStringAsFixed(2);

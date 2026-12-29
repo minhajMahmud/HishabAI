@@ -32,3 +32,12 @@ build/
 .idea/
 .vscode/
 *.log
+
+# Local databases hold real user data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# LAN mode self-signed certificate (scripts/start-lan.sh --https)
+backend/.lan-cert/
