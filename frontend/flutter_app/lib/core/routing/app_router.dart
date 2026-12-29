@@ -80,6 +80,9 @@ class AppRouter {
     listenable: Listenable.merge([auth, shops]),
     builder: (context, _) {
       final user = auth.user;
+      if (user == null && auth.restoring) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
       if (user == null) return LoginScreen(auth: auth);
       if (user.role == AppRole.admin) {
         return AdminShell(

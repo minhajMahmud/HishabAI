@@ -107,6 +107,12 @@ class ApiAuthRepository implements AuthRepository {
   );
 
   @override
+  Future<AppUser?> restore() async {
+    final session = await _client.resumeSession();
+    return session == null ? null : _user(session['user']);
+  }
+
+  @override
   Future<void> logout() async {
     try {
       if (_client.hasSession) await _client.post('/auth/logout');

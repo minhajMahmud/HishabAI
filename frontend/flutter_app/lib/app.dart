@@ -62,7 +62,9 @@ class HishabApp extends StatefulWidget {
 
 class _HishabAppState extends State<HishabApp> {
   late final ApiClient? _api =
-      widget.apiClient ?? (apiBaseUrl.isEmpty ? null : ApiClient(apiBaseUrl))
+      widget.apiClient ?? (apiBaseUrl.isEmpty
+              ? null
+              : ApiClient(apiBaseUrl, persistSession: true))
         ?..onSessionExpired = _onServerSessionExpired;
   late final _auth = AuthController(
     widget.authRepository ??
@@ -122,6 +124,7 @@ class _HishabAppState extends State<HishabApp> {
   void initState() {
     super.initState();
     _auth.addListener(_onAuthChanged);
+    if (_api?.persistSession ?? false) _auth.restore();
   }
 
   String? _lastUserId;

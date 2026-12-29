@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'session_store_io.dart'
+    if (dart.library.js_interop) 'session_store_web.dart';
+
 /// Backend base URL, set at build time: `flutter run --dart-define=API_BASE_URL=https://api.example.com`.
 /// Empty means no backend: the app keeps its local mock/demo implementations.
 const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
@@ -20,16 +23,20 @@ class ApiException implements Exception {
   String toString() => 'ApiException($errorId, $statusCode)';
 }
 
-/// JSON-over-HTTPS client on `package:http`, so it works in the browser as well as on devices (ADR-011). Holds the session tokens in memory only:
-/// a restart requires a new login until secure storage is added.
+/// JSON-over-HTTPS client on `package:http`, so it works in the browser as well as on devices (ADR-011). The access token lives in memory;
+/// with [persistSession] the refresh token is also stored, so a reload or restart resumes the session ([resumeSession]).
 class ApiClient {
-  ApiClient(String baseUrl, {http.Client? httpClient})
-    // Uri.base: in the browser `API_BASE_URL=/` means "the server this page came from" (LAN mode).
-    : _base = Uri.base.resolve(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
-      _http = httpClient ?? http.Client();
+  ApiClient(
+    String baseUrl, {
+    http.Client? httpClient,
+    this.persistSession = false,
+  }) // Uri.base: in the browser `API_BASE_URL=/` means "the server this page came from" (LAN mode).
+  : _base = Uri.base.resolve(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
+       _http = httpClient ?? http.Client();
 
   final Uri _base;
   final http.Client _http;
+  final bool persistSession;
   String? _accessToken;
   String? _refreshToken;
 
@@ -41,9 +48,47 @@ class ApiClient {
   void setSession(Map<String, dynamic> session) {
     _accessToken = session['access_token'] as String?;
     _refreshToken = session['refresh_token'] as String?;
+    _store(_refreshToken);
   }
 
-  void clearSession() => _accessToken = _refreshToken = null;
+  void clearSession() {
+    _accessToken = _refreshToken = null;
+    _store(null);
+  }
+
+  // Storage failure only costs a re-login after reload, so it never breaks the request.
+  void _store(String? token) {
+    if (persistSession) writeRefreshToken(token).catchError((_) {});
+  }
+
+  /// Resumes the stored session after a reload or restart; null when there is none,
+  /// the server ended it (token removed) or the server is unreachable (token kept for next time).
+  Future<Map<String, dynamic>?> resumeSession() async {
+    if (!persistSession) return null;
+    try {
+      _refreshToken = await readRefreshToken();
+    } catch (_) {
+      return null;
+    }
+    if (_refreshToken == null) return null;
+    try {
+      final session = ((await _send(
+        'POST',
+        '/auth/refresh',
+        body: {'refresh_token': _refreshToken},
+        retry: false,
+      )) as Map).cast<String, dynamic>();
+      setSession(session);
+      return session;
+    } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        _refreshToken = null;
+      } else {
+        clearSession();
+      }
+      return null;
+    }
+  }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) =>
       _send('GET', path, query: query);

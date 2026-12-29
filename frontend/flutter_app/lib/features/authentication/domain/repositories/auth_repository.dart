@@ -38,6 +38,9 @@ abstract class AuthRepository {
 
   Future<void> logout();
 
+  /// The session kept from before a reload or restart, or null (log in again).
+  Future<AppUser?> restore();
+
   /// Customer portal: sends a code to the account's mobile number (SMS provider pending, Q-05).
   Future<void> requestPhoneVerification();
 

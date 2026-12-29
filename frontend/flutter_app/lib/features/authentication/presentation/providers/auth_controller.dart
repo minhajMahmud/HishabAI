@@ -83,6 +83,22 @@ class AuthController extends ChangeNotifier {
     ),
   );
 
+  /// True until [restore] finishes, so a reload shows a spinner instead of the login screen.
+  bool restoring = false;
+
+  Future<void> restore() async {
+    restoring = true;
+    notifyListeners();
+    try {
+      _user ??= await _repository.restore();
+    } catch (_) {
+      // No saved session: the user logs in as usual.
+    } finally {
+      restoring = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     await _repository.logout();
     _user = null;

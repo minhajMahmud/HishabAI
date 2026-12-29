@@ -86,6 +86,9 @@ class MockAuthRepository implements AuthRepository {
   @override
   Future<void> logout() async => _current = null;
 
+  @override
+  Future<AppUser?> restore() async => null;
+
   int? _current;
 
   @override

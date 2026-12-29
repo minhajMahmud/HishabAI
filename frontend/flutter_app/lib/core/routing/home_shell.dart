@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../network/session_store_io.dart'
+    if (dart.library.js_interop) '../network/session_store_web.dart';
+
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
 import '../../features/customers/presentation/screens/customer_details_screen.dart';
 import '../../features/customers/presentation/screens/customer_list_screen.dart';
@@ -114,6 +117,10 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    final saved = RoleNavigation.sectionsFor(
+      widget.role,
+    ).indexWhere((section) => section.name == readLastSection());
+    if (saved >= 0) _index = saved;
     widget.operations.load(widget.shopId);
     widget.operations.addListener(_uploadNewEntries);
     _syncAndReload();
@@ -206,7 +213,7 @@ class _HomeShellState extends State<HomeShell> {
           : null,
       child: AdaptiveNavigationScaffold(
         selectedIndex: index,
-        onSelected: (i) => setState(() => i == index ? _resets++ : _index = i),
+        onSelected: (i) => i == index ? setState(() => _resets++) : _open(i),
         onGenerateRoute: widget.onGenerateRoute,
         brandLabel: widget.shopName,
         destinations: [
@@ -231,7 +238,12 @@ class _HomeShellState extends State<HomeShell> {
 
   void _selectSection(AppSection section) {
     final i = RoleNavigation.sectionsFor(widget.role).indexOf(section);
-    if (i >= 0) setState(() => _index = i);
+    if (i >= 0) _open(i);
+  }
+
+  void _open(int i) {
+    setState(() => _index = i);
+    writeLastSection(RoleNavigation.sectionsFor(widget.role)[i].name);
   }
 
   Widget _sectionBody(BuildContext context, AppSection section) {
