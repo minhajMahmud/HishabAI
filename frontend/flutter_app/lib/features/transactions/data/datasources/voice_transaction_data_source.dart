@@ -141,13 +141,15 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
     spokenProductName: data['spoken_product_name'] as String?,
     unit: data['unit'] as String?,
     priceFromTotal: data['price_from_total'] as bool? ?? false,
+    totalFromPaid: data['total_from_paid'] as bool? ?? false,
     items: [
       for (final i in (data['items'] as List? ?? const []).cast<Map>())
         VoiceItem(
           productId: (i['product'] as Map?)?['id'] as String?,
+          // A product that only shares a word with what was said ("ডাল" ~ "Mug Dal") is not this line.
           candidateIds: [
             for (final c in (i['product_candidates'] as List? ?? const []))
-              (c as Map)['id'] as String,
+              if ((c as Map)['partial'] != true) c['id'] as String,
           ],
           spokenProductName: i['spoken_product_name'] as String?,
           quantity: (i['quantity'] as num).toDouble(),
@@ -157,7 +159,8 @@ VoiceTransactionResponse voiceDraftFromJson(Map<String, dynamic> json) {
     ],
     productCandidates: [
       for (final c in (data['product_candidates'] as List? ?? const []))
-        (id: (c as Map)['id'] as String, name: c['name'] as String),
+        if ((c as Map)['partial'] != true)
+          (id: c['id'] as String, name: c['name'] as String),
     ],
     missingFields: (validation['missing_fields'] as List).cast<String>(),
   );

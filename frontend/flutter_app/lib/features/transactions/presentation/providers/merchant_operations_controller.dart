@@ -104,7 +104,8 @@ class MerchantOperationsController extends ChangeNotifier {
       openingStock: openingStock,
     );
     await refresh();
-    return stored;
+    // The reloaded record carries the opening stock; the saved one still says 0 in stock.
+    return products.where((p) => p.id == stored.id).firstOrNull ?? stored;
   }
 
   Future<List<ProductPriceChange>> priceHistory(String productId) =>

@@ -384,6 +384,134 @@ void main() {
     expect(find.text('Sunsilk Shampoo'), findsWidgets);
   });
 
+  testWidgets('only the money handed over was said: stock price, then change', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository(
+      products: [
+        const Product(
+          id: 'r',
+          name: 'Rice',
+          category: 'Grocery',
+          unit: 'kg',
+          purchasePricePaisa: 6000,
+          sellingPricePaisa: 8000,
+          minimumStock: 0,
+          stock: 10,
+        ),
+      ],
+    );
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'দুই কেজি চাল নিল দুইশ টাকা দিল',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            productName: 'Rice',
+            quantity: 2,
+            unit: 'kg',
+            unitPricePaisa: 10000,
+            paidPaisa: 20000,
+            priceFromTotal: true,
+            totalFromPaid: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 2 kg at the stock price ৳80 is ৳160; of the ৳200 handed over, ৳40 goes back.
+    expect(find.text(formatMoney(16000)), findsWidgets);
+    expect(find.text(en.changeToReturn), findsOneWidget);
+    expect(find.text(formatMoney(4000)), findsOneWidget);
+  });
+
+  testWidgets('a bill of several products prices from stock and gives change', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Product item(String id, String unit, int sell) => Product(
+      id: id,
+      name: id,
+      category: 'Grocery',
+      unit: unit,
+      purchasePricePaisa: 100,
+      sellingPricePaisa: sell,
+      minimumStock: 0,
+      stock: 14,
+    );
+    final repository = FakeMerchantOperationsRepository(
+      products: [item('Rice', 'kg', 8000), item('Dal', 'kg', 10000), item('Oil', 'বস্তা', 90000)],
+    );
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    Future<void> open(List<VoiceItem> items) => tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: VoiceTransactionResponse(
+            transcript: 'bill',
+            audioClear: true,
+            confidence: 1,
+            kind: TransactionKind.sale,
+            rawKind: 'sale',
+            paidPaisa: 20000,
+            totalFromPaid: true,
+            items: items,
+          ),
+        ),
+      ),
+    );
+    await open(const [
+      VoiceItem(productId: 'Rice', quantity: 1, unit: 'kg'),
+      VoiceItem(productId: 'Dal', quantity: 1, unit: 'kg'),
+    ]);
+    await tester.pumpAndSettle();
+    // ৳80 + ৳100 at stock prices; ৳200 handed over, ৳20 back.
+    expect(find.text(formatMoney(18000)), findsOneWidget);
+    expect(find.text(en.changeToReturn), findsOneWidget);
+    expect(find.text(formatMoney(2000)), findsOneWidget);
+
+    // A new product has no price: typed on its line, then the bill totals and shows the change.
+    await open(const [
+      VoiceItem(productId: 'Rice', quantity: 1, unit: 'kg'),
+      VoiceItem(spokenProductName: 'ডাল', quantity: 1, unit: 'kg'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text(en.changeToReturn), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, '${en.sellingPrice} (${en.pricePerUnit('kg')})'),
+      '100',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(formatMoney(18000)), findsOneWidget);
+    expect(find.text(formatMoney(2000)), findsOneWidget);
+
+    // Oil is counted in sacks: a litre cannot be priced, and the bill says why.
+    await open(const [
+      VoiceItem(productId: 'Oil', quantity: 1, unit: 'litre'),
+      VoiceItem(productId: 'Rice', quantity: 1, unit: 'kg'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Oil: This product is counted in বস্তা'), findsOneWidget);
+  });
+
   testWidgets('offline demo cannot parse text and says so', (tester) async {
     await pumpVoice(tester, const DemoVoiceTransactionDataSource());
     expect(find.text(en.startDemoRecording), findsWidgets);

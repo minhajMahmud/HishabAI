@@ -70,6 +70,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   // Spoken unit (code or label); shown and billed in it, converted to the stock unit on save.
   late String? _unit = widget.response.unit;
   bool _priceChecked = false;
+  late bool _totalFromPaid = widget.response.totalFromPaid;
   bool _lowConfidenceReviewed = false;
   bool _reverifying = false;
   bool _savingDirect = false;
@@ -89,6 +90,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     _unitPrice.dispose();
     _paid.dispose();
     _expenseCategory.dispose();
+    for (final c in _linePrices.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -111,6 +115,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         ? null
         : (quantity * unitPrice).round();
     final due = total == null || paid == null ? null : total - paid;
+    // More handed over than the goods cost: the rest goes back to the customer, nothing is due.
+    final change = due != null && due < 0 ? -due : 0;
     final isPaymentCmd =
         _rawKind == 'customer_payment' || _rawKind == 'supplier_payment';
     final isStockCmd = _rawKind == 'stock_adjust';
@@ -136,8 +142,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               unitPrice > 0 &&
               paid != null &&
               total != null &&
-              paid >= 0 &&
-              paid <= total);
+              paid >= 0);
     final lowConfidence = _confidence < 0.7;
     final needsProduct = !isPaymentCmd && !isExpense;
     final isTrade = _rawKind == 'sale' || _rawKind == 'purchase';
@@ -271,7 +276,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             HxSection(s.itemsInBill(widget.response.items.length)),
             HxCard(
               children: [
-                for (final item in widget.response.items)
+                for (final item in widget.response.items) ...[
                   HxRow(
                     title:
                         _itemProduct(item)?.name ??
@@ -285,9 +290,61 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                             (item.quantity * _itemPrice(item)!).round(),
                           ),
                   ),
+                  // No price said and none in stock (a new product): asked here, so the bill can total.
+                  if (_canTypePrice(item))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TextField(
+                        controller: _linePriceCtrl(item),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText:
+                              '${isPurchase ? s.purchasePrice : s.sellingPrice} '
+                              '(${s.pricePerUnit(_labelFor(null, item.unit))})',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                ],
               ],
             ),
             Hx.gap,
+            // Lines the bill cannot price, or that sell more than the shelf holds, are named here.
+            for (final item in widget.response.items)
+              if (_itemNote(s, item) case final note?)
+                _warning(
+                  context,
+                  '${_itemProduct(item)!.name}: ${note.$1}',
+                  note.$2 ? s.notSavedPick : s.lowStock,
+                  danger: note.$2,
+                ),
+            if (_multiTotal() case final billTotal? when billTotal > 0) ...[
+              HxCard(
+                children: [
+                  HxKeyValue(s.total, formatMoney(billTotal)),
+                  if (paid != null) ...[
+                    HxKeyValue(s.cash, formatMoney(paid)),
+                    if (paid > billTotal)
+                      HxKeyValue(
+                        s.changeToReturn,
+                        formatMoney(paid - billTotal),
+                        valueColor: AppColors.due,
+                      )
+                    else
+                      HxKeyValue(
+                        s.due,
+                        formatMoney(billTotal - paid),
+                        valueColor: billTotal > paid
+                            ? AppColors.due
+                            : AppColors.success,
+                      ),
+                  ],
+                ],
+              ),
+              Hx.gap,
+            ],
           ],
           if (!_multi && (newProduct || newParty))
             Padding(
@@ -639,6 +696,12 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
               children: [
                 HxKeyValue(s.total, formatMoney(total)),
                 if (paid != null) HxKeyValue(s.cash, formatMoney(paid)),
+                if (change > 0)
+                  HxKeyValue(
+                    s.changeToReturn,
+                    formatMoney(change),
+                    valueColor: AppColors.due,
+                  ),
                 if (due != null && due >= 0)
                   HxKeyValue(
                     s.due,
@@ -833,8 +896,54 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     return widget.operations.products.where((p) => p.id == id).firstOrNull;
   }
 
-  /// Spoken price, else the stock price in the spoken unit (বিক্রয় মূল্য for a sale, ক্রয় মূল্য for a purchase).
+  /// Sum of the priced lines; null while any line still has no price.
+  int? _multiTotal() {
+    var sum = 0;
+    for (final item in widget.response.items) {
+      final price = _itemPrice(item);
+      if (price == null) return null;
+      sum += (item.quantity * price).round();
+    }
+    return sum;
+  }
+
+  /// (message, blocks saving): the spoken unit cannot be converted to the stock unit, or a sale needs
+  /// more than is in stock.
+  (String, bool)? _itemNote(AppStrings s, VoiceItem item) {
+    final product = _itemProduct(item);
+    if (product == null) return null;
+    final spoken = _labelFor(product, item.unit);
+    final factor = unitFactor(product, spoken);
+    if (factor == null) return (s.unitMismatch(product.unit, spoken), true);
+    if (_rawKind == 'sale' && item.quantity * factor > product.stock) {
+      return (s.lowStockBody('${formatQuantity(product.stock)} ${product.unit}'), false);
+    }
+    return null;
+  }
+
+  /// Typed prices for bill lines that have none, by line.
+  final Map<VoiceItem, TextEditingController> _linePrices = {};
+
+  TextEditingController _linePriceCtrl(VoiceItem item) =>
+      _linePrices.putIfAbsent(item, TextEditingController.new);
+
+  /// A line can take a typed price when it has none and its unit is not the blocking mismatch.
+  bool _canTypePrice(VoiceItem item) {
+    if (_spokenOrStockPrice(item) != null) return false;
+    final product = _itemProduct(item);
+    return product == null || unitFactor(product, item.unit ?? product.unit) != null;
+  }
+
+  /// Spoken price, else the stock price, else what the shopkeeper typed on the line.
   int? _itemPrice(VoiceItem item) {
+    final known = _spokenOrStockPrice(item);
+    if (known != null) return known;
+    final typed = parseMoneyPaisa(_linePrices[item]?.text ?? '');
+    return _canTypePrice(item) && (typed ?? 0) > 0 ? typed : null;
+  }
+
+  /// Spoken price, else the stock price in the spoken unit (বিক্রয় মূল্য for a sale, ক্রয় মূল্য for a purchase).
+  int? _spokenOrStockPrice(VoiceItem item) {
     if ((item.unitPricePaisa ?? 0) > 0) return item.unitPricePaisa;
     final product = _itemProduct(item);
     if (product == null) return null;
@@ -859,6 +968,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                   factor)
               .round();
     if (known > 0 && _unitPrice.text.trim().isEmpty) {
+      _unitPrice.text = (known / 100).toStringAsFixed(2);
+    }
+    // "২ কেজি চাল নিল ২০০ টাকা দিল": 200 is the money handed over; the goods cost the stock price.
+    if (!_priceChecked && known > 0 && _totalFromPaid) {
+      _priceChecked = true;
       _unitPrice.text = (known / 100).toStringAsFixed(2);
     }
     final quantity = parseQuantity(_quantity.text);
@@ -1028,6 +1142,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
         _spokenProduct = parsed.spokenProductName;
         _unit = parsed.unit;
         _priceChecked = false;
+        _totalFromPaid = parsed.totalFromPaid;
         _productId =
             _findProductId(parsed.productName) ?? _soleCandidate(parsed);
         _quantity.text = parsed.quantity?.toString() ?? '';
@@ -1165,7 +1280,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
           initialSupplierId: _kind == TransactionKind.purchase
               ? _supplierId
               : null,
-          initialPaidPaisa: parseMoneyPaisa(_paid.text) ?? total,
+          // Change handed back is not income: at most the bill total counts as paid; less leaves a due.
+          initialPaidPaisa: (parseMoneyPaisa(_paid.text) ?? total).clamp(0, total),
           initialPaymentMethod: _paymentMethod,
           initialLines: lines,
         ),
@@ -1182,7 +1298,13 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     }
     if (!mounted) return;
     final isExpense = _rawKind == 'expense';
-    final paid = parseMoneyPaisa(_paid.text)!;
+    final handed = parseMoneyPaisa(_paid.text)!;
+    final quantity = parseQuantity(_quantity.text);
+    final price = parseMoneyPaisa(_unitPrice.text);
+    // Change given back is not income: only the goods' value is recorded as paid.
+    final paid = isExpense || quantity == null || price == null
+        ? handed
+        : handed.clamp(0, (quantity * price).round());
     final draft = TransactionDraft(
       clientId: _clientId,
       kind: _kind,

@@ -20,6 +20,7 @@ class VoiceTransactionResponse {
     this.unit,
     this.productCandidates = const [],
     this.priceFromTotal = false,
+    this.totalFromPaid = false,
     this.items = const [],
     this.missingFields = const [],
   });
@@ -56,6 +57,9 @@ class VoiceTransactionResponse {
 
   /// The unit price was worked out from a spoken amount ("৫ কেজি ১০০ টাকায়"), which may instead be the price of one.
   final bool priceFromTotal;
+
+  /// Only the money handed over was said ("২০০ টাকা দিল"): price the goods from stock, then change or due.
+  final bool totalFromPaid;
 
   /// Two or more products said in one entry; empty for a single product.
   final List<VoiceItem> items;
