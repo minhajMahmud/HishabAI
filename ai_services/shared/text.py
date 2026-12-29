@@ -72,8 +72,8 @@ def _small_number(token: str) -> Decimal | None:
             return _UNITS[token[: -len(suffix)]]
     for suffix in sorted(_HUNDRED, key=len, reverse=True):
         head = token[: -len(suffix)]
-        if token.endswith(suffix) and head in _UNITS:
-            return (_UNITS.get(head) or Decimal(1)) * 100
+        if token.endswith(suffix) and (head in _UNITS or head in _FRACTIONS):  # দেড়শো = 150
+            return _UNITS.get(head, _FRACTIONS.get(head)) * 100
     return None
 
 
@@ -85,6 +85,7 @@ def merge_numbers(words: list[str]) -> list[str]:
     i = 0
     while i < len(words):
         total, current, last_big, used, adjust = Decimal(0), None, None, 0, Decimal(0)
+        hundreds = False  # current is a spoken "<n>শো": a following 1..99 word adds to it (একশো দশ = 110)
         j = i
         while j < len(words):
             w = words[j]
@@ -97,15 +98,23 @@ def merge_numbers(words: list[str]) -> list[str]:
             if w in _AMBIGUOUS and nxt not in _BIG and nxt not in _HUNDRED:
                 small = None  # "পাঁচ হাজার নয়, চার হাজার": নয় is "not" here, not 9
             if small is not None:
-                if current is not None:
+                if hundreds and small < 100 and not w.isdigit():
+                    current += small
+                    hundreds = False
+                elif current is not None:
                     break  # "১০ ৭০": a second plain number starts a new phrase
-                current = small + adjust
+                else:
+                    said_hundreds = small >= 100 and not w.isdigit()
+                    # সাড়ে তিনশো = 3.5 hundreds = 350, not 300.5.
+                    current = small + adjust * (100 if said_hundreds else 1)
+                    hundreds = said_hundreds and current % 100 == 0
                 adjust = Decimal(0)
             elif w in _HUNDRED and current is not None and current < 100:
                 current *= 100
+                hundreds = current % 100 == 0
             elif w in _BIG and current is not None and (last_big is None or _BIG[w] < last_big):
                 total += current * _BIG[w]
-                current, last_big = None, _BIG[w]
+                current, last_big, hundreds = None, _BIG[w], False
             else:
                 break
             j += 1
@@ -149,6 +158,14 @@ def name_variants(token: str) -> set[str]:
     return variants
 
 
+# Long and short i/u are one spelling choice in names: আলী = আলি, রুবী = রুবি.
+_VOWEL_FOLD = str.maketrans("ীূঈঊ", "িুইউ")
+
+
+def _fold(text: str) -> str:
+    return text.translate(_VOWEL_FOLD)
+
+
 def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
     """Return (id, name, score) of the candidate whose name best matches a word window, or None."""
     best = None
@@ -161,7 +178,7 @@ def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: f
         for i in range(len(words) - size + 1):
             for first in expanded[i]:
                 window = " ".join([first, *words[i + 1 : i + size]])
-                score = difflib.SequenceMatcher(None, window, " ".join(target)).ratio()
+                score = difflib.SequenceMatcher(None, _fold(window), _fold(" ".join(target))).ratio()
                 if score >= threshold and (best is None or score > best[2]):
                     best = (cid, name, round(score, 3))
     return best
@@ -172,15 +189,29 @@ def best_match(words: list[str], candidates: list[tuple[str, str]], threshold: f
 _BN_SKELETON = {**dict.fromkeys("কখ", "k"), **dict.fromkeys("গঘ", "g"), **dict.fromkeys("চছ", "c"),
                 **dict.fromkeys("জঝয", "j"), **dict.fromkeys("টঠতথৎ", "t"), **dict.fromkeys("ডঢদধ", "d"),
                 **dict.fromkeys("ঙঞণনং", "n"), "প": "p", "ফ": "f", **dict.fromkeys("বভ", "b"), "ম": "m",
-                "র": "r", "ল": "l", **dict.fromkeys("শষস", "s"), "হ": "h"}
-_NUKTA = {"য": "y", "ড": "r", "ঢ": "r"}  # য়, ড়, ঢ় are a base letter plus nukta after NFC
-_LATIN_DIGRAPHS = (("ch", "c"), ("sh", "s"), ("kh", "k"), ("gh", "g"), ("th", "t"), ("dh", "d"), ("ph", "f"),
-                   ("bh", "b"), ("jh", "j"), ("ck", "k"), ("q", "k"), ("c", "k"), ("v", "b"), ("w", ""), ("z", "j"),
-                   ("x", "ks"))
+                "র": "r", "ল": "l", **dict.fromkeys("শষস", "s"), "হ": "h",
+                "ঁ": "n"}  # চাঁদা is spelled "chanda" in Banglish
+_NUKTA = {"য": "", "ড": "r", "ঢ": "r"}  # য়, ড়, ঢ় are a base letter plus nukta after NFC; য় is a glide like y
+# Vowels for short names, where consonants alone say too little ("মিতু" ~ "Mitu"). e~i and o~u merge:
+# Bangla speech and Banglish spelling swap them freely (ফাতেমা / Fatima, রুপ / Roop).
+_BN_VOWELS = {**dict.fromkeys("আা", "a"), **dict.fromkeys("ইঈিীএে", "i"), **dict.fromkeys("উঊুূওো", "u"),
+              "অ": "u", "ঐ": "ui", "ৈ": "ui", "ঔ": "uu", "ৌ": "uu"}
+# Latin spelling -> the sound classes above. Order matters: "ch" before "c", soft c/g before hard.
+_LATIN_RULES = ((r"ch", "C"), (r"c(?=[eiy])", "s"), (r"(?<!g)g(?=[ei])", "j"), (r"sh", "s"), (r"kh", "k"),
+                (r"gh", "g"), (r"th", "t"), (r"dh", "d"), (r"ph", "f"), (r"bh", "b"), (r"jh", "j"), (r"ck", "k"),
+                (r"q", "k"), (r"c", "k"), (r"C", "c"), (r"v", "b"), (r"w", ""), (r"z", "j"), (r"x", "ks"),
+                (r"ee", "i"), (r"oo", "u"), (r"y", ""))
+_LATIN_ALIASES = {"md": "mohammad", "mohd": "mohammad", "mst": "mosammat", "mrs": "mises", "mr": "mister"}
+_DIGIT_WORDS = dict(zip("0123456789", "zero one two three four five six seven eight nine".split()))
+# Capital letters as spoken: "ACI" is said এসিআই.
+_LETTER_NAMES = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ("e bi si di i ef ji eich ai je ke el em en o pi kiu ar es "
+                                                        "ti iu bhi dablu eks oai jed").split()))
 # Common goods spoken in Bangla but saved in English.
 _BN_TO_EN = {"তেল": "oil", "চাল": "rice", "চিনি": "sugar", "লবণ": "salt", "লবন": "salt", "আটা": "flour",
              "ময়দা": "flour", "আলু": "potato", "পেঁয়াজ": "onion", "রসুন": "garlic", "ডিম": "egg", "দুধ": "milk",
-             "সাবান": "soap", "বিস্কুট": "biscuit", "খাবার": "food"}
+             "সাবান": "soap", "বিস্কুট": "biscuit", "খাবার": "food", "আদা": "ginger", "হলুদ": "turmeric",
+             "মরিচ": "chili", "মসলা": "spice", "চা": "tea", "পানি": "water", "মধু": "honey", "মাছ": "fish",
+             "মাংস": "meat", "মুরগি": "chicken", "কলা": "banana", "ডাল": "dal", "সুজি": "suji", "সেমাই": "semai"}
 _BN_TO_EN = {unicodedata.normalize("NFC", k): v for k, v in _BN_TO_EN.items()}
 
 
@@ -188,32 +219,70 @@ def _is_bangla(text: str) -> bool:
     return any("\u0980" <= ch <= "\u09ff" for ch in text)
 
 
+def _latin_sounds(word: str) -> str:
+    word = word.lower()
+    word = _LATIN_ALIASES.get(word, word)
+    word = "".join(_DIGIT_WORDS.get(ch, ch) for ch in word)  # "7 up" is said সেভেন আপ
+    for pattern, key in _LATIN_RULES:
+        word = re.sub(pattern, key, word)
+    if len(word) > 3:
+        word = re.sub(r"(?<=[^aeiou])e$", "", word)  # silent final e: Colgate is said কোলগেট
+    return re.sub(r"(.)\1+", r"\1", word)  # Atta, Hossain, Maggi: a double letter is one sound
+
+
+def _bangla_sounds(word: str, vowels: bool) -> str:
+    out = []
+    for i, ch in enumerate(word):
+        after = word[i + 1] if i + 1 < len(word) else ""
+        if ch == "য" and i and word[i - 1] == "\u09cd":
+            continue  # য-ফলা (ক্যাট) is a vowel sound, not a consonant
+        if after == "\u09bc" and ch in _NUKTA:
+            out.append(_NUKTA[ch])
+        else:
+            out.append(_BN_SKELETON.get(ch, _BN_VOWELS.get(ch, "") if vowels else ""))
+    return re.sub(r"(.)\1+", r"\1", "".join(out))
+
+
+def _as_latin(word: str) -> str:
+    """Goods words in English ("তেল" -> "oil") and number words as digits ("এক" -> "1", said "one" in a name)."""
+    if word in _UNITS and _UNITS[word] == int(_UNITS[word]):
+        return str(int(_UNITS[word]))
+    return _BN_TO_EN.get(word, word)
+
+
 def skeleton(word: str) -> str:
     """Consonant outline of one word in either script; vowels and vowel signs are dropped."""
-    word = _BN_TO_EN.get(word, word)
+    word = _as_latin(word)
     if _is_bangla(word):
-        out = []
-        for i, ch in enumerate(word):
-            after = word[i + 1] if i + 1 < len(word) else ""
-            if ch == "য" and i and word[i - 1] == "\u09cd":
-                continue  # য-ফলা (ক্যাট) is a vowel sound, not a consonant
-            out.append(_NUKTA[ch] if after == "\u09bc" and ch in _NUKTA else _BN_SKELETON.get(ch, ""))
-        return "".join(out)
-    word = word.lower()
-    for latin, key in _LATIN_DIGRAPHS:
-        word = word.replace(latin, key)
-    return re.sub(r"[^bcdfghjklmnprsty]", "", word)
+        return _bangla_sounds(word, vowels=False)
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[^bcdfghjklmnprst]", "", _latin_sounds(word)))
+
+
+def _sounds(word: str) -> str:
+    """Consonants and vowels in order, for short names."""
+    word = _as_latin(word)
+    if _is_bangla(word):
+        return _bangla_sounds(word, vowels=True)
+    return re.sub(r"[^a-z]", "", _latin_sounds(word).replace("e", "i").replace("o", "u"))
 
 
 def _cross_script_score(window: str, target: list[str]) -> float:
-    """Skeleton similarity, only between Bangla speech and a Latin name (same-script names already compare
+    """Sound similarity, only between Bangla speech and a Latin name (same-script names already compare
     directly; skeletons there would merge রহিম and রহমান). Scaled by 0.9 so a near-miss stays below auto-pick."""
     if _is_bangla(window) == _is_bangla(" ".join(target)):
         return 0.0
     spoken, saved = " ".join(map(skeleton, window.split())), " ".join(map(skeleton, target))
+    # Bangla speech often devoices a Latin d ("food" heard as ফুট), so t/d count as one sound here.
+    spoken, saved = spoken.replace("d", "t"), saved.replace("d", "t")
     if len(spoken.replace(" ", "")) < 3:
-        return 0.0
-    return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio()
+        # Two consonants say little: compare with the vowels too, and only near-exact counts (মিতু = Mitu).
+        said, kept = "".join(map(_sounds, window.split())), "".join(map(_sounds, target))
+        if spoken.replace(" ", "") != saved.replace(" ", "") or len(said) < 3:
+            return 0.0
+        return 0.9 * difflib.SequenceMatcher(None, said, kept).ratio()
+    # Vowels break ties between names with the same consonants: হাসান is Hasan, হোসেন is Hossain.
+    vowels = difflib.SequenceMatcher(None, " ".join(map(_sounds, window.split())), " ".join(map(_sounds, target)))
+    return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio() * (0.85 + 0.15 * vowels.ratio())
 
 
 def _shares_word_sound(words: list[str], target: list[str]) -> bool:
@@ -224,29 +293,64 @@ def _shares_word_sound(words: list[str], target: list[str]) -> bool:
     return any(len(k) >= 3 and k in said for k in map(skeleton, target))
 
 
+def _spelled(name: str) -> str:
+    """'ACI Salt' -> 'e si ai Salt': a short all-capitals word is said letter by letter."""
+    return " ".join("".join(_LETTER_NAMES[c] for c in w) if 2 <= len(w) <= 4 and w.isascii() and w.isalpha()
+                    and w.isupper() else w for w in name.split())
+
+
+# Score of a name that only shares a word with what was said ("ডাল" in "Mug Dal"): offered for choice,
+# never picked by itself. A near miss of the whole name ("ক্যাটফোর্ড" ~ "cat food") scores 0.7.
+PARTIAL = 0.6
+
+
 def match_candidates(words: list[str], candidates: list[tuple[str, str]], threshold: float = 0.82):
     """Every (id, name, score) the words could refer to, best first. A full-name match scores its similarity;
-    a spoken word equal to one word of a longer name ('রহিম' -> 'আব্দুর রহিম') scores 0.7, below every auto-pick
+    a spoken word equal to one word of a longer name ('রহিম' -> 'আব্দুর রহিম') scores PARTIAL, below every auto-pick
     threshold, so it is offered for selection but never chosen silently."""
     expanded = [name_variants(normalize(w)) for w in words]
     spoken = {v for variants in expanded for v in variants if len(v) >= 3}
     spoken |= {_BN_TO_EN[w] for w in map(normalize, words) if w in _BN_TO_EN}  # 'চাল' offers 'Test Rice'
     found = []
     for cid, name in candidates:
-        target = normalize(name).split()
+        target = normalize(_spelled(name)).split()
         if not target:
             continue
         size, score = len(target), 0.0
+        joined = " ".join(target)
         for i in range(len(words) - size + 1):
             for first in expanded[i]:
                 window = " ".join([first, *words[i + 1 : i + size]])
-                score = max(score, difflib.SequenceMatcher(None, window, " ".join(target)).ratio())
+                score = max(score, difflib.SequenceMatcher(None, _fold(window), _fold(joined)).ratio())
                 score = max(score, _cross_script_score(window, target))
-        if size > 1:  # speech run together: "ডাবসিম্পু" for "Dove Shampoo"
+        if size > 1:  # speech run together: "ডাবসিম্পু" for "Dove Shampoo", "এসিআই" for "ACI"
             for word in words:
-                score = max(score, _cross_script_score(word, ["".join(target)]))
+                score = max(score, _cross_script_score(word, ["".join(target)]),
+                            difflib.SequenceMatcher(None, _fold(word), _fold("".join(target))).ratio())
+        for i in range(len(words) - 1):  # one name heard as two words: "মুন তাহা" for "Muntaha"
+            for first in name_variants(normalize(words[i + 1])):
+                pair = words[i] + first
+                score = max(score, _cross_script_score(pair, ["".join(target)]),
+                            difflib.SequenceMatcher(None, _fold(pair), _fold("".join(target))).ratio())
+        if size == 1 and any(_BN_TO_EN.get(normalize(w)) == target[0] for w in words):
+            score = max(score, 0.9)  # "ডিম" is the product saved as "Egg"
         if score >= threshold:
             found.append((cid, name, round(score, 3)))
-        elif size > 1 and (spoken & set(target) or _shares_word_sound(words, target)):
+        elif _is_bangla(" ".join(words)) != _is_bangla(joined) and score >= 0.75:
+            # Bangla speech, Latin name, close but not sure ("ক্যাটফোর্ড" ~ "cat food"): offered, not picked.
+            # Same-script names stay strict: রহিম is not করিম.
             found.append((cid, name, 0.7))
+        elif size > 1 and (spoken & set(target) or _shares_word_sound(words, target) or _part_of(words, target)):
+            found.append((cid, name, PARTIAL))
     return sorted(found, key=lambda m: -m[2])
+
+
+def _part_of(words: list[str], target: list[str]) -> bool:
+    """Spoken words sounding like consecutive words of a longer name ("কিউট ক্যাট" ~ "dry food Cute cat")."""
+    for size in range(1, len(target)):
+        for j in range(len(target) - size + 1):
+            part = target[j : j + size]
+            for i in range(len(words) - size + 1):
+                if _cross_script_score(" ".join(words[i : i + size]), part) >= 0.82:
+                    return True
+    return False
