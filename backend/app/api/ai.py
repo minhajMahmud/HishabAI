@@ -29,16 +29,18 @@ CanInsights = staff_with("insights")
 CanFinance = staff_with("finance")
 
 
-async def _read_limited(upload: UploadFile, limit: int, too_large: str) -> bytes:
-    data = await upload.read(limit + 1)
+def _read_limited(upload: UploadFile, limit: int, too_large: str) -> bytes:
+    # Sync on purpose: the endpoints below are plain `def` so FastAPI runs them (Whisper/OCR, many seconds)
+    # in its thread pool instead of blocking the event loop for every other request.
+    data = upload.file.read(limit + 1)
     if len(data) > limit:
         raise AppError(too_large, 413)
     return data
 
 
 @router.post("/voice/transcriptions", response_model=VoiceDraftOut, tags=["voice"])
-async def voice_from_audio(ctx: CanVoice, db: DB, settings: Config, audio: UploadFile = File(...)):
-    data = await _read_limited(audio, settings.max_audio_bytes, "ERR-API-413")
+def voice_from_audio(ctx: CanVoice, db: DB, settings: Config, audio: UploadFile = File(...)):
+    data = _read_limited(audio, settings.max_audio_bytes, "ERR-API-413")
     try:
         draft = voice.draft_from_audio(db, ctx, data, Path(audio.filename or "").suffix.lower(), settings)
     finally:
@@ -54,10 +56,10 @@ def voice_from_text(data: VoiceParseIn, ctx: CanVoice, db: DB):
 
 
 @router.post("/invoices/{invoice_id}/voice", response_model=InvoiceOut, tags=["invoices"])
-async def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
+def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
                           audio: UploadFile | None = File(None), text: str | None = Form(None)):
     """Voice (or typed words) about an uploaded document; returned conflicts must be settled before saving."""
-    data = await _read_limited(audio, settings.max_audio_bytes, "ERR-API-413") if audio else None
+    data = _read_limited(audio, settings.max_audio_bytes, "ERR-API-413") if audio else None
     try:
         record = invoices.explain(db, ctx, invoice_id, settings, text=text, audio=data,
                                   suffix=Path(audio.filename or "").suffix.lower() if audio else "")
@@ -67,8 +69,8 @@ async def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: C
 
 
 @router.post("/invoices", response_model=InvoiceOut, status_code=201, tags=["invoices"])
-async def upload_invoice(ctx: CanInvoices, db: DB, settings: Config, image: UploadFile = File(...)):
-    data = await _read_limited(image, settings.max_invoice_bytes, "ERR-OCR-003")
+def upload_invoice(ctx: CanInvoices, db: DB, settings: Config, image: UploadFile = File(...)):
+    data = _read_limited(image, settings.max_invoice_bytes, "ERR-OCR-003")
     record = invoices.upload(db, ctx, data, settings)
     db.commit()
     if record.status == "FAILED":

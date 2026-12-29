@@ -16,7 +16,12 @@ def run(db: Session, *, shop_id: str, kind: str, model_name: str, input_ref: str
         work: Callable[[], dict], timeout: int, unavailable_error: str,
         unavailable: tuple[type[Exception], ...] = ()) -> dict:
     started = time.monotonic()
-    record = AIProcessingRecord(shop_id=shop_id, kind=kind, model_name=model_name, input_ref=input_ref, status="FAILED")
+    # model_name is String(60): PostgreSQL rejects longer values (SQLite only ignored it).
+    record = AIProcessingRecord(shop_id=shop_id, kind=kind, model_name=model_name[:60], input_ref=input_ref,
+                                status="FAILED")
+    # End the open transaction first: on SQLite every transaction holds the write lock (BEGIN IMMEDIATE),
+    # and a model run of many seconds would block every other request of every shop meanwhile.
+    db.commit()
     try:
         output = _pool.submit(work).result(timeout=timeout)
     except concurrent.futures.TimeoutError:

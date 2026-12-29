@@ -61,6 +61,8 @@ def decode_audio(path: str, timeout: int = 60):
     try:
         done = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-i", path, "-f", "s16le", "-ac", "1",
                                "-ar", "16000", "-"], capture_output=True, timeout=timeout, check=True)
+    except subprocess.CalledProcessError:
+        raise AudioRejected("ERR-VOICE-002") from None  # not audio, or a broken file: the client's fault (422)
     except (subprocess.SubprocessError, OSError) as exc:
         raise TranscriptionUnavailable(f"audio could not be decoded: {exc}") from exc
     return np.frombuffer(done.stdout, np.int16).astype(np.float32) / 32768.0

@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import MESSAGES, AppError
@@ -138,6 +139,16 @@ def apply_batch(db: Session, ctx: Ctx, operations: list[SyncOperationIn], *,
             _log(db, ctx, op, digest, "APPLIED", None)
             db.commit()
             results.append(SyncResultOut(op_id=op.op_id, status="DUPLICATE" if duplicate else "SYNCED"))
+        except IntegrityError:
+            # The same op arrived twice at once (PostgreSQL): the other request won the insert.
+            db.rollback()
+            won = db.scalar(select(SyncOperation.payload_hash).where(SyncOperation.shop_id == ctx.shop_id,
+                                                                     SyncOperation.op_id == op.op_id,
+                                                                     SyncOperation.status == "APPLIED"))
+            db.commit()
+            results.append(SyncResultOut(op_id=op.op_id, status="DUPLICATE") if won == digest else
+                           SyncResultOut(op_id=op.op_id, status="FAILED", error_id="ERR-SEC-005",
+                                         message=MESSAGES["ERR-SEC-005"], retryable=True))
         except AppError as error:
             db.rollback()
             _log(db, ctx, op, digest, "FAILED", error.error_id)
