@@ -1629,9 +1629,11 @@ class SqfliteMerchantOperationsRepository
         (snapshot[key] as List? ?? const []).cast<Map<String, dynamic>>();
     final since = local(snapshot['since']);
     return db.transaction((txn) async {
+      // Only entries still waiting to upload block the download. One the server refused for good (FAILED)
+      // stays in the outbox with its payload, but no longer freezes this device on old data forever.
       final unsent = Sqflite.firstIntValue(
         await txn.rawQuery(
-          "SELECT COUNT(*) FROM sync_outbox WHERE shop_id = ? AND status IN ('PENDING', 'FAILED')",
+          "SELECT COUNT(*) FROM sync_outbox WHERE shop_id = ? AND status = 'PENDING'",
           [shopId],
         ),
       );

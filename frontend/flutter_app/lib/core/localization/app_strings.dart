@@ -26,6 +26,12 @@ class AppStrings {
 
   String? errorOrNull(String? id) => id == null ? null : error(id);
 
+  /// Bangla for the app's own English validation messages; any other text is returned unchanged.
+  String localMessage(String message) {
+    final m = message.startsWith('Exception: ') ? message.substring(11) : message;
+    return isBn ? (_localMessages[m] ?? m) : m;
+  }
+
   // App
   String get appTitle => _t('হিসাব এআই', 'HishabAI');
   String get appTagline =>
@@ -242,6 +248,7 @@ class AppStrings {
   String get paySupplier => _t('সাপ্লায়ারকে পেমেন্ট', 'Pay supplier');
   String get paymentMethod => _t('পেমেন্ট পদ্ধতি', 'Payment method');
   String get cash => _t('নগদ', 'Cash');
+  String get changeToReturn => _t('ফেরত দিন', 'Change to return');
   String get bank => _t('ব্যাংক', 'Bank');
   String get mobileBanking => _t('মোবাইল ব্যাংকিং', 'Mobile banking');
   String paymentMethodLabel(String method) => switch (method) {
@@ -2033,4 +2040,85 @@ const _errors = <String, (String, String)>{
     'ব্যাকআপের অবস্থা পাওয়া যায়নি।',
     'Backup status is unavailable.',
   ),
+};
+
+const _localMessages = <String, String>{
+  'A cancellation reason is required.':
+      'বাতিলের কারণ লিখুন।',
+  'A customer with outstanding due cannot be deactivated.':
+      'বাকি থাকা কাস্টমারকে বন্ধ করা যাবে না।',
+  'A non-negative counted stock and adjustment reason are required.':
+      'গণনা করা স্টক (শূন্য বা বেশি) ও সমন্বয়ের কারণ দিন।',
+  'A reason, items and a valid refund are required.':
+      'কারণ, পণ্য ও সঠিক ফেরতের টাকা দিন।',
+  'A sale or purchase requires valid product quantities and prices.':
+      'বিক্রি বা কেনায় সঠিক পরিমাণ ও দাম দিন।',
+  'A selected product is unavailable.':
+      'বাছাই করা একটি পণ্য আর পাওয়া যাচ্ছে না।',
+  'A walk-in return must be refunded in full.':
+      'অচেনা কাস্টমারের ফেরতে পুরো টাকা ফেরত দিতে হবে।',
+  'Add valid products and quantities.':
+      'সঠিক পণ্য ও পরিমাণ দিন।',
+  'Adjustment cannot make the due negative.':
+      'সমন্বয়ে বাকি শূন্যের নিচে যেতে পারবে না।',
+  'Choose a customer or supplier for an unpaid balance.':
+      'বাকি রাখতে হলে কাস্টমার বা সাপ্লায়ার বাছাই করুন।',
+  'Choose a supplier for a purchase.':
+      'কেনার জন্য সাপ্লায়ার বাছাই করুন।',
+  'Choose a valid payment method.':
+      'সঠিক পেমেন্ট পদ্ধতি বাছাই করুন।',
+  'Customer name and a non-negative opening due are required.':
+      'কাস্টমারের নাম ও শুরুর বাকি (শূন্য বা বেশি) দিন।',
+  'Customer not found.':
+      'কাস্টমার পাওয়া যায়নি।',
+  'Discount, VAT and charges apply to sales and purchases only and must leave a positive total.':
+      'ছাড়, ভ্যাট ও চার্জ শুধু বিক্রি ও কেনায় চলে, আর মোট শূন্যের বেশি থাকতে হবে।',
+  'Enter a non-zero adjustment and reason.':
+      'শূন্য ছাড়া সমন্বয়ের পরিমাণ ও কারণ দিন।',
+  'Enter a positive amount and method.':
+      'শূন্যের বেশি টাকা ও পদ্ধতি দিন।',
+  'Enter an expense amount and category.':
+      'খরচের টাকা ও ধরন দিন।',
+  'Enter valid product details and non-negative opening stock.':
+      'পণ্যের সঠিক তথ্য ও শুরুর স্টক (শূন্য বা বেশি) দিন।',
+  'Expense requires a positive amount and category, not product items.':
+      'খরচে পণ্য নয়, টাকা ও ধরন দিন।',
+  'Expenses must be paid in full.':
+      'খরচ পুরোটা পরিশোধ করতে হবে।',
+  'Expenses must be paid in full; purchases require a supplier, and credit sales require a customer.':
+      'খরচ পুরো পরিশোধ করতে হবে; কেনায় সাপ্লায়ার আর বাকি বিক্রিতে কাস্টমার লাগবে।',
+  'Ledger balance cannot be negative.':
+      'খাতার ব্যালেন্স শূন্যের নিচে যেতে পারবে না।',
+  'Merchant data has not been loaded.':
+      'দোকানের তথ্য এখনো লোড হয়নি।',
+  'Paid amount must be between zero and the total.':
+      'পরিশোধ শূন্য থেকে মোটের মধ্যে হতে হবে।',
+  'Paid amount must be between zero and transaction total.':
+      'পরিশোধ শূন্য থেকে মোটের মধ্যে হতে হবে।',
+  'Payment cannot exceed the current outstanding due.':
+      'পেমেন্ট বর্তমান বাকির বেশি হতে পারবে না।',
+  'Product not found or inactive.':
+      'পণ্য পাওয়া যায়নি বা বন্ধ আছে।',
+  'Selected customer or supplier is unavailable.':
+      'বাছাই করা কাস্টমার বা সাপ্লায়ার পাওয়া যাচ্ছে না।',
+  'Supplier name is required.':
+      'সাপ্লায়ারের নাম দিন।',
+  'The existing transaction could not be loaded.':
+      'লেনদেনটি লোড করা যায়নি।',
+  'The refund cannot exceed the value of the return.':
+      'ফেরতের টাকা ফেরত পণ্যের দামের বেশি হতে পারবে না।',
+  'The return quantity is more than what is left.':
+      'ফেরতের পরিমাণ বাকি পরিমাণের বেশি।',
+  'The return would make stock negative.':
+      'এই ফেরতে স্টক শূন্যের নিচে চলে যাবে।',
+  'The transaction would make stock negative.':
+      'এই লেনদেনে স্টক শূন্যের নিচে চলে যাবে।',
+  'This transaction cannot be cancelled because stock would become negative.':
+      'স্টক শূন্যের নিচে যাবে, তাই এই লেনদেন বাতিল করা যাবে না।',
+  'This transaction cannot be returned.':
+      'এই লেনদেন ফেরত নেওয়া যাবে না।',
+  'This transaction has returns. Cancel the returns first.':
+      'এই লেনদেনে ফেরত আছে। আগে ফেরতগুলো বাতিল করুন।',
+  'Transaction not found.':
+      'লেনদেন পাওয়া যায়নি।',
 };

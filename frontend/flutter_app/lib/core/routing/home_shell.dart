@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
@@ -115,10 +117,19 @@ class _HomeShellState extends State<HomeShell> {
     widget.operations.load(widget.shopId);
     widget.operations.addListener(_uploadNewEntries);
     _syncAndReload();
+    // Retries what an offline device queued and pulls entries made on other devices (worker sales).
+    _periodicSync = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_syncing || widget.operations.isLoading) return;
+      _tried.clear();
+      _syncAndReload();
+    });
   }
+
+  Timer? _periodicSync;
 
   @override
   void dispose() {
+    _periodicSync?.cancel();
     widget.operations.removeListener(_uploadNewEntries);
     super.dispose();
   }

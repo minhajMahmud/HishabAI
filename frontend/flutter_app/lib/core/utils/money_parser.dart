@@ -1,5 +1,11 @@
+/// Bangla digits (৫০০) as typed on a Bangla keyboard -> ASCII (500).
+String latinDigits(String value) => value.replaceAllMapped(
+  RegExp('[০-৯]'),
+  (m) => '${m[0]!.codeUnitAt(0) - 0x09E6}',
+);
+
 int? parseMoneyPaisa(String value) {
-  final normalized = value.trim().replaceAll(',', '');
+  final normalized = latinDigits(value).trim().replaceAll(',', '');
   if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(normalized)) return null;
   final parts = normalized.split('.');
   if (parts.first.length > 10) return null;
@@ -12,7 +18,7 @@ int? parseMoneyPaisa(String value) {
 }
 
 double? parseQuantity(String value) {
-  final normalized = value.trim();
+  final normalized = latinDigits(value).trim();
   if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(normalized)) return null;
   return double.tryParse(normalized);
 }

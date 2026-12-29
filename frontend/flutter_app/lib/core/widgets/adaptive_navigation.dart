@@ -82,7 +82,9 @@ class AdaptiveNavigationScaffold extends StatelessWidget {
                 onSelected: onSelected,
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: content),
+              // Own semantics container: a page's BlockSemantics (e.g. under a dialog or the route's
+              // scope) must not hide the sidebar from screen readers.
+              Expanded(child: Semantics(container: true, child: content)),
             ],
           ),
         );

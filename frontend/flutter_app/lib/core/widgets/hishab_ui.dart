@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../localization/app_strings.dart';
 import '../theme/app_theme.dart';
 
 /// Building blocks of the HiSHAB AI Figma screens (390-wide phone frames):
@@ -1107,6 +1108,7 @@ class HxSegments<T> extends StatelessWidget {
 
 /// Floating confirmation: green (rose for errors) with a close button.
 void showHxToast(BuildContext context, String message, {bool error = false}) {
+  if (error) message = AppStrings.of(context).localMessage(message);
   final color = error ? AppColors.due : const Color(0xFF05603A);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
