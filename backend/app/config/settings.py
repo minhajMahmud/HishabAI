@@ -2,12 +2,18 @@
 from functools import lru_cache
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+# ai_services read os.environ (OLLAMA_*, OCR_*), so backend/.env must reach the process environment too.
+# override=False: real environment variables (systemd, Docker, tests) still win over the file.
+load_dotenv(ENV_FILE, override=False)
 
 
 class Settings(BaseSettings):
     # Anchored to backend/ so the server finds .env whatever directory it is started from.
-    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://hishab:change_me@localhost:5432/hishabai"
