@@ -15,3 +15,8 @@ ctranslate2==4.9.2
 huggingface_hub==2.6.0
 numpy==2.5.5
 imageio-ffmpeg==0.8.2
+
+# Whisper model (not a pip package; pip cannot install it). Set WHISPER_MODEL in backend/.env.
+#   SayedShaun/bengali-whisper-medium-ct2  (~775 MB, Bangla speech to text)
+# It downloads from Hugging Face on the first voice request. To download it ahead of time, after pip install:
+#   python -c "from huggingface_hub import snapshot_download; snapshot_download('SayedShaun/bengali-whisper-medium-ct2')"
