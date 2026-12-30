@@ -52,6 +52,32 @@ class SupplierOut(BaseModel):
     outstanding_paisa: int
 
 
+class UnitIn(BaseModel):
+    """One owner-defined unit of a product: 1 name = factor stock units (1 হালি = 4 পিস)."""
+    name: str = Field(min_length=1, max_length=20)
+    name_bn: str = Field(default="", max_length=20)
+    factor: Decimal
+    # Shown only ("1 কার্টন = 12 ট্রে"); factor is the truth, in stock units.
+    of: str = Field(default="", max_length=20)
+    # Selling price of one, independent of factor (৳58 a হালি while a পিস is ৳15); 0 = calculated.
+    price_paisa: Money = 0
+    fractional: bool = False
+    purchase: bool = True
+    sale: bool = True
+    active: bool = True
+    # A closed package whose count is kept (বস্তা ২৫ কেজি): sold whole, opened, or broken for loose sales.
+    sealed: bool = False
+
+
+class UnitConfig(BaseModel):
+    units: list[UnitIn] = Field(default=[], max_length=30)
+    # The stock unit sells only whole (no 0.5 egg).
+    whole: bool = False
+    display_unit: str = Field(default="", max_length=20)
+    default_sale_unit: str = Field(default="", max_length=20)
+    default_purchase_unit: str = Field(default="", max_length=20)
+
+
 class ProductIn(BaseModel):
     id: str | None = ClientId
     name: str
@@ -72,6 +98,10 @@ class ProductIn(BaseModel):
     brand: str = Field(default="", max_length=60)
     pack_unit: str = Field(default="", max_length=20)
     pack_quantity: Decimal = Decimal("0")
+    pack_selling_price_paisa: Money = 0
+    unit_config: UnitConfig | None = None
+    # New products only: closed packs inside opening_stock ({"বস্তা ২৫": 4} of 113 কেজি = 100 sealed + 13 loose).
+    opening_packs: dict[str, Decimal] = Field(default={}, max_length=30)
 
 
 class ProductOut(BaseModel):
@@ -94,6 +124,12 @@ class ProductOut(BaseModel):
     brand: str = ""
     pack_unit: str = ""
     pack_quantity: float = 0
+    pack_selling_price_paisa: int = 0
+    # Unopened packs on hand; the rest of `stock` is loose. 0 when the product has no pack.
+    sealed_packs: float = 0
+    unit_config: dict = {}
+    # Closed packs per owner pack size on hand: {"বস্তা ২৫": 4, "বস্তা ১০": 2}.
+    sealed_units: dict[str, float] = {}
 
 
 class ProductImageOut(BaseModel):
@@ -110,6 +146,9 @@ class StockAdjustIn(BaseModel):
     reason: str
     note: str = ""
     occurred_at: datetime | None = None
+    # Optional, with quantity_change: counted in a pack ("+4 বস্তা ২৫"), so those packs stay sealed.
+    entered_quantity: Decimal | None = None
+    entered_unit: str = Field(default="", max_length=20)
 
 
 class MovementOut(BaseModel):
@@ -121,6 +160,24 @@ class MovementOut(BaseModel):
     reason: str
     note: str
     occurred_at: datetime
+    pack_change: float = 0
+    unit_packs: dict[str, float] = {}
+    # As typed on the bill line ("1 বস্তা"); empty when typed in the stock unit or not from a bill.
+    entered_quantity: float | None = None
+    entered_unit: str = ""
+    stock_before: float = 0
+    stock_after: float = 0
+    user_name: str = ""
+
+
+class PackOpenIn(BaseModel):
+    id: str | None = ClientId
+    product_id: str
+    packs: Decimal
+    # Which pack size; '' = the product's pack (pack_unit).
+    unit: str = Field(default="", max_length=20)
+    note: str = Field(default="", max_length=500)
+    occurred_at: datetime | None = None
 
 
 class PriceOut(BaseModel):
@@ -136,6 +193,11 @@ class ItemIn(BaseModel):
     unit_price_paisa: Money
     # Purchases only: optional new selling price, recorded in price history.
     selling_price_paisa: Money | None = None
+    # Optional: what was typed when not in the stock unit ("1 বস্তা", factor 25 -> quantity 25 কেজি).
+    entered_quantity: Decimal | None = None
+    entered_unit: str = Field(default="", max_length=20)
+    unit_factor: Decimal | None = None
+    entered_price_paisa: Money | None = None
 
 
 class TransactionIn(BaseModel):
@@ -161,6 +223,10 @@ class ItemOut(BaseModel):
     quantity: float
     unit_price_paisa: int
     total_paisa: int
+    entered_quantity: float | None = None
+    entered_unit: str = ""
+    unit_factor: float | None = None
+    entered_price_paisa: int | None = None
 
 
 class TransactionOut(BaseModel):

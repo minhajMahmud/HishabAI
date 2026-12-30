@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
 import '../../features/ai_insights/data/datasources/insight_data_source.dart';
 import '../../features/authentication/presentation/providers/auth_controller.dart';
+import '../../features/finance/presentation/screens/journal_screen.dart';
 import '../../features/finance/data/datasources/cash_flow_forecast_data_source.dart';
 import '../../features/invoices/data/datasources/invoice_ocr_data_source.dart';
 import '../../features/admin/data/admin_repository.dart';
@@ -41,6 +42,7 @@ class AppRouter {
     this.cashFlowDataSource = const DemoCashFlowForecastDataSource(),
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
     this.syncNow,
+    this.journal,
     this.customerPortal = const UnavailableCustomerPortalRepository(),
     this.adminRepository = const UnavailableAdminRepository(),
   });
@@ -55,6 +57,9 @@ class AppRouter {
   final CashFlowForecastDataSource cashFlowDataSource;
   final InvoiceOcrDataSource invoiceOcrDataSource;
   final Future<String?> Function(String shopId)? syncNow;
+
+  /// Server-built double-entry journal; null without a backend (demo mode).
+  final JournalLoader? journal;
 
   final CustomerPortalRepository customerPortal;
   final AdminRepository adminRepository;
@@ -170,6 +175,7 @@ class AppRouter {
         cashFlowDataSource: cashFlowDataSource,
         invoiceOcrDataSource: invoiceOcrDataSource,
         syncNow: syncNow,
+        journal: journal,
         role: role,
         userName: user.fullName,
         shopRepository: shops.repository,

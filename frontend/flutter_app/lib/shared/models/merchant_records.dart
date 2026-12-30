@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 enum TransactionKind {
@@ -59,6 +60,131 @@ class Supplier {
   final bool isActive;
 }
 
+/// One owner-defined unit of a product: 1 [name] = [factor] stock units (1 হালি = 4 পিস).
+/// A selling/buying unit only: stock stays one number in the stock unit.
+class ProductUnit {
+  const ProductUnit({
+    required this.name,
+    required this.factor,
+    this.nameBn = '',
+    this.of = '',
+    this.pricePaisa = 0,
+    this.fractional = false,
+    this.purchase = true,
+    this.sale = true,
+    this.active = true,
+    this.sealed = false,
+  });
+
+  final String name;
+  final String nameBn;
+  final double factor;
+
+  /// Shown only ("1 কার্টন = 12 ট্রে"); [factor] is the truth.
+  final String of;
+
+  /// Price of one, not tied to [factor] (৳58 a হালি while a পিস is ৳15); 0 = calculated.
+  final int pricePaisa;
+  final bool fractional;
+  final bool purchase;
+  final bool sale;
+  final bool active;
+
+  /// A closed package whose count is kept (বস্তা ২৫ কেজি): sold whole, opened, or broken for loose sales.
+  final bool sealed;
+
+  String label(bool bn) => bn && nameBn.isNotEmpty ? nameBn : name;
+  bool named(String unit) {
+    final u = unit.trim().toLowerCase();
+    return u.isNotEmpty &&
+        (u == name.toLowerCase() || u == nameBn.toLowerCase());
+  }
+
+  factory ProductUnit.fromJson(Map<String, dynamic> j) => ProductUnit(
+    name: j['name'] as String? ?? '',
+    nameBn: j['name_bn'] as String? ?? '',
+    factor: double.tryParse('${j['factor']}') ?? 0,
+    of: j['of'] as String? ?? '',
+    pricePaisa: (j['price_paisa'] as num? ?? 0).toInt(),
+    fractional: j['fractional'] == true,
+    purchase: j['purchase'] != false,
+    sale: j['sale'] != false,
+    active: j['active'] != false,
+    sealed: j['sealed'] == true,
+  );
+
+  Map<String, Object> toJson() => {
+    'name': name,
+    'name_bn': nameBn,
+    'factor': factor,
+    'of': of,
+    'price_paisa': pricePaisa,
+    'fractional': fractional,
+    'purchase': purchase,
+    'sale': sale,
+    'active': active,
+    'sealed': sealed,
+  };
+}
+
+/// A product's own units and how they are used (backend schemas.business.UnitConfig).
+class UnitConfig {
+  const UnitConfig({
+    this.units = const [],
+    this.whole = false,
+    this.displayUnit = '',
+    this.defaultSaleUnit = '',
+    this.defaultPurchaseUnit = '',
+  });
+
+  final List<ProductUnit> units;
+
+  /// The stock unit sells only whole (no half egg).
+  final bool whole;
+  final String displayUnit;
+  final String defaultSaleUnit;
+  final String defaultPurchaseUnit;
+
+  bool get isEmpty =>
+      units.isEmpty &&
+      !whole &&
+      displayUnit.isEmpty &&
+      defaultSaleUnit.isEmpty &&
+      defaultPurchaseUnit.isEmpty;
+
+  ProductUnit? unit(String name) {
+    for (final u in units) {
+      if (u.named(name)) return u;
+    }
+    return null;
+  }
+
+  factory UnitConfig.fromJson(Object? raw) {
+    final j = raw is String
+        ? (raw.isEmpty ? null : jsonDecode(raw))
+        : raw;
+    if (j is! Map) return const UnitConfig();
+    return UnitConfig(
+      units: [
+        for (final u in (j['units'] as List? ?? const []))
+          ProductUnit.fromJson((u as Map).cast<String, dynamic>()),
+      ],
+      whole: j['whole'] == true,
+      displayUnit: j['display_unit'] as String? ?? '',
+      defaultSaleUnit: j['default_sale_unit'] as String? ?? '',
+      defaultPurchaseUnit: j['default_purchase_unit'] as String? ?? '',
+    );
+  }
+
+  Map<String, Object> toJson() => {
+    'units': [for (final u in units) u.toJson()],
+    'whole': whole,
+    'display_unit': displayUnit,
+    'default_sale_unit': defaultSaleUnit,
+    'default_purchase_unit': defaultPurchaseUnit,
+  };
+}
+
 class Product {
   const Product({
     this.id = '',
@@ -79,6 +205,10 @@ class Product {
     this.brand = '',
     this.packUnit = '',
     this.packQuantity = 0,
+    this.packSellingPricePaisa = 0,
+    this.sealedPacks = 0,
+    this.unitConfig = const UnitConfig(),
+    this.sealedUnits = const {},
   });
 
   final String id;
@@ -110,6 +240,30 @@ class Product {
 
   bool get hasPack => packUnit.isNotEmpty && packQuantity > 0;
 
+  /// Price of one whole pack when it is not [packQuantity] x [sellingPricePaisa]; 0 = no separate price.
+  final int packSellingPricePaisa;
+
+  /// Unopened packs on hand. They are part of [stock], not extra: the rest of [stock] is loose.
+  final double sealedPacks;
+
+  /// Not in a closed pack of any size.
+  double get looseStock {
+    final sizes = packSizes;
+    var closed = hasPack ? sealedPacks * packQuantity : 0.0;
+    sealedUnits.forEach((name, n) => closed += n * (sizes[name] ?? 0));
+    return stock - closed;
+  }
+
+  /// Owner-defined units (হালি, ডজন, ট্রে ...).
+  final UnitConfig unitConfig;
+
+  /// Closed packs per owner pack size on hand: {"Sack 25": 4, "Sack 10": 2}.
+  final Map<String, double> sealedUnits;
+
+  /// Every pack whose closed count is kept, by name: the pack and the owner's sealed units.
+  Map<String, double> get packSizes =>
+      packSizesOf(packUnit, packQuantity, unitConfig);
+
   /// Group shown on stock and price screens: the base product, or the product itself.
   String get group => baseName.isEmpty ? name : baseName;
 
@@ -136,6 +290,10 @@ class Product {
     brand: brand,
     packUnit: packUnit,
     packQuantity: packQuantity,
+    packSellingPricePaisa: packSellingPricePaisa,
+    sealedPacks: sealedPacks,
+    unitConfig: unitConfig,
+    sealedUnits: sealedUnits,
   );
 }
 
@@ -157,12 +315,32 @@ class InventoryMovement {
     required this.reason,
     required this.note,
     required this.occurredAt,
+    this.packChange = 0,
+    this.unitPacks = const {},
+    this.enteredQuantity,
+    this.enteredUnit = '',
+    this.stockAfter,
   });
 
   final double quantityChange;
   final String reason;
   final String note;
   final DateTime occurredAt;
+
+  /// Change in sealed packs (not stock): -1 when a pack is opened or sold as a pack.
+  final double packChange;
+
+  /// Same for the owner's pack sizes: {"Sack 25": -1}.
+  final Map<String, double> unitPacks;
+
+  /// As typed on the bill line ("1 বস্তা"); null when typed in the stock unit.
+  final double? enteredQuantity;
+  final String enteredUnit;
+
+  /// Stock right after this movement (null when unknown).
+  final double? stockAfter;
+  double? get stockBefore =>
+      stockAfter == null ? null : stockAfter! - quantityChange;
 }
 
 class TransactionItemDraft {
@@ -171,14 +349,30 @@ class TransactionItemDraft {
     required this.quantity,
     required this.unitPricePaisa,
     this.sellingPricePaisa,
+    this.enteredQuantity,
+    this.enteredUnit = '',
+    this.unitFactor,
+    this.enteredPricePaisa,
   });
 
   final String productId;
+
+  /// Always in the product's stock unit; [enteredQuantity] x [unitFactor] is what was typed.
   final double quantity;
   final int unitPricePaisa;
   final int? sellingPricePaisa;
 
-  int get totalPaisa => (quantity * unitPricePaisa).round();
+  /// What was typed when not in the stock unit ("1 বস্তা", factor 25); kept so history shows it as typed.
+  final double? enteredQuantity;
+  final String enteredUnit;
+  final double? unitFactor;
+
+  /// Price of one typed unit (৳58 a হালি); when set the line is [enteredQuantity] x this (as the server).
+  final int? enteredPricePaisa;
+
+  int get totalPaisa => enteredPricePaisa != null && enteredQuantity != null
+      ? (enteredQuantity! * enteredPricePaisa!).round()
+      : (quantity * unitPricePaisa).round();
 }
 
 class TransactionDraft {
@@ -340,4 +534,84 @@ class MerchantNotification {
   final DateTime? readAt;
 
   bool get isRead => readAt != null;
+}
+
+/// Pack name -> count (or change). The product's own pack is under its [Product.packUnit].
+typedef Packs = Map<String, double>;
+
+Packs packSizesOf(String packUnit, double packQuantity, UnitConfig config) => {
+  if (packUnit.isNotEmpty && packQuantity > 0) packUnit: packQuantity,
+  for (final u in config.units)
+    if (u.sealed && u.factor > 0) u.name: u.factor,
+};
+
+/// The pack a typed unit names (by name or Bangla name), when its count is kept; null otherwise.
+String? packNameFor(
+  String packUnit,
+  Packs sizes,
+  UnitConfig config,
+  String unit,
+) {
+  final key = unit.trim().toLowerCase();
+  if (key.isEmpty) return null;
+  if (packUnit.isNotEmpty &&
+      key == packUnit.toLowerCase() &&
+      sizes.containsKey(packUnit)) {
+    return packUnit;
+  }
+  final own = config.unit(unit);
+  return own != null && own.sealed ? own.name : null;
+}
+
+/// Closed packs that can really be there: together never more than the stock; bigger kept first
+/// (server: inventory.on_hand_packs).
+Packs onHandPacksFor(Packs sizes, double stock, Packs counts) {
+  var left = stock;
+  final result = <String, double>{};
+  for (final e in sizes.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value))) {
+    final fit = (left / e.value + 1e-9).floorToDouble();
+    final have = counts[e.key] ?? 0;
+    final n = have < fit ? have : fit;
+    if (n > 0) {
+      result[e.key] = n;
+      left -= n * e.value;
+    }
+  }
+  return result;
+}
+
+/// Closed-pack changes for a stock change (server: inventory.pack_plan). In: packs typed as packs stay
+/// closed. Out: packs typed as packs leave closed, the rest comes from loose, and when loose runs short
+/// whole packs are opened, smallest first.
+Packs packPlanFor(
+  Packs sizes,
+  double stock,
+  Packs counts,
+  double change, {
+  Packs typed = const {},
+}) {
+  final whole = {
+    for (final e in typed.entries)
+      if (sizes.containsKey(e.key)) e.key: (e.value + 1e-9).floorToDouble(),
+  };
+  if (change > 0) return {...whole}..removeWhere((_, v) => v == 0);
+  final closed = onHandPacksFor(sizes, stock, counts);
+  final plan = {
+    for (final e in whole.entries)
+      e.key: -(e.value < (closed[e.key] ?? 0) ? e.value : closed[e.key] ?? 0),
+  };
+  var need = -change;
+  plan.forEach((k, n) => need += n * sizes[k]!);
+  var loose = stock;
+  closed.forEach((k, n) => loose -= n * sizes[k]!);
+  for (final e in sizes.entries.toList()
+    ..sort((a, b) => a.value.compareTo(b.value))) {
+    while (need > loose + 1e-9 &&
+        (closed[e.key] ?? 0) + (plan[e.key] ?? 0) > 0) {
+      plan[e.key] = (plan[e.key] ?? 0) - 1;
+      loose += e.value;
+    }
+  }
+  return plan..removeWhere((_, v) => v == 0);
 }

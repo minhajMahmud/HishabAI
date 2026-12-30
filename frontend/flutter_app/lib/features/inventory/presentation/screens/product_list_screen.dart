@@ -26,6 +26,7 @@ class ProductListScreen extends StatefulWidget {
 
 class _ProductListScreenState extends State<ProductListScreen> {
   String _query = '';
+  bool _inPacks = false;
 
   @override
   void initState() {
@@ -49,11 +50,21 @@ class _ProductListScreenState extends State<ProductListScreen> {
       body: AnimatedBuilder(
         animation: widget.operations,
         builder: (context, _) {
+          final q = _query.toLowerCase();
           final products = widget.operations.products.where((product) {
+            // A pack name finds the products sold in it ("বস্তা ২৫").
+            final units = [
+              product.packUnit,
+              for (final u in product.unitConfig.units) ...[u.name, u.nameBn],
+            ];
             return product.isActive &&
-                (product.name.toLowerCase().contains(_query.toLowerCase()) ||
-                    product.category.toLowerCase().contains(
-                      _query.toLowerCase(),
+                (!_inPacks ||
+                    product.sealedPacks > 0 ||
+                    product.sealedUnits.isNotEmpty) &&
+                (product.name.toLowerCase().contains(q) ||
+                    product.category.toLowerCase().contains(q) ||
+                    units.any(
+                      (u) => u.isNotEmpty && u.toLowerCase().contains(q),
                     ));
           }).toList();
           if (widget.operations.isLoading && products.isEmpty) {
@@ -66,6 +77,17 @@ class _ProductListScreenState extends State<ProductListScreen> {
                 child: AppSearchField(
                   label: s.searchProduct,
                   onChanged: (value) => setState(() => _query = value),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilterChip(
+                    label: Text(s.inPacksOnly),
+                    selected: _inPacks,
+                    onSelected: (v) => setState(() => _inPacks = v),
+                  ),
                 ),
               ),
               Expanded(

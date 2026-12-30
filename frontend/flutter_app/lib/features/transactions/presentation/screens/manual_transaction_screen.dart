@@ -194,6 +194,16 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
                         _lines.remove(line);
                         line.dispose();
                       }),
+                      // Same product in another unit (1 ডজন + 2 হালি): one more line, one stock.
+                      onAddUnit: () => setState(
+                        () => _lines.insert(
+                          _lines.indexOf(line) + 1,
+                          BillLine.start(
+                            line.product,
+                            sale: _kind != TransactionKind.purchase,
+                          ),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -408,6 +418,7 @@ class _LineCard extends StatelessWidget {
     required this.purchase,
     required this.onChanged,
     required this.onRemove,
+    required this.onAddUnit,
     this.stockLimit,
   });
 
@@ -415,6 +426,7 @@ class _LineCard extends StatelessWidget {
   final bool purchase;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
+  final VoidCallback onAddUnit;
 
   /// Sales only: the most this line may sell, in the stock unit.
   final double? stockLimit;
@@ -434,6 +446,7 @@ class _LineCard extends StatelessWidget {
         validator: (value) {
           final q = parseQuantity(value ?? '');
           if (q == null || q <= 0) return s.quantity;
+          if (line.wholeOnlyBroken) return s.wholeOnly;
           final limit = stockLimit;
           if (limit != null && (line.stockQuantity ?? 0) > limit) {
             return s.stockLeft('${formatQuantity(limit)} ${p.unit}');
@@ -445,9 +458,9 @@ class _LineCard extends StatelessWidget {
     final unit = HxLabeled(
       s.unit,
       child: unitDropdown(p, line.unit, (next) {
-        line.switchUnit(next);
+        line.switchUnit(next, sale: !purchase);
         onChanged();
-      }),
+      }, purchase: purchase),
     );
     final price = HxLabeled(
       priceLabel,
@@ -526,7 +539,7 @@ class _LineCard extends StatelessWidget {
                     children: [HxPair(quantity, unit), price],
                   ),
           ),
-          if (line.inPacks)
+          if (line.converted || stockLimit != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -543,12 +556,48 @@ class _LineCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      s.packConversion(
-                        p.packUnit,
-                        formatQuantity(p.packQuantity),
-                        p.unit,
-                        formatQuantity(line.stockQuantity ?? 0),
-                      ),
+                      [
+                        if (line.converted)
+                          s.unitConversion(
+                            formatQuantity(
+                              parseQuantity(line.quantity.text) ?? 0,
+                            ),
+                            line.unit,
+                            formatQuantity(line.stockQuantity ?? 0),
+                            p.unit,
+                            purchase,
+                          ),
+                        // No price set for this unit: say the price was worked out, never pass it off as set.
+                        if (line.converted &&
+                            !purchase &&
+                            line.setPriceFor(line.unit, sale: true) == null)
+                          s.calculatedPrice,
+                        // Selling a closed sack size: how many of that size are still closed.
+                        if (!purchase)
+                          if (packNameFor(
+                                p.packUnit,
+                                p.packSizes,
+                                p.unitConfig,
+                                line.unit,
+                              )
+                              case final pack?)
+                            s.closedNow(
+                              formatQuantity(
+                                pack == p.packUnit
+                                    ? p.sealedPacks
+                                    : p.sealedUnits[pack] ?? 0,
+                              ),
+                              line.unit,
+                            ),
+                        if (stockLimit != null)
+                          s.stockAfterSale(
+                            stockText(
+                              s,
+                              p,
+                              stockLimit! - (line.stockQuantity ?? 0),
+                            ),
+                          ),
+                      ].join('\n'),
                       style: Hx.body.copyWith(
                         color: AppColors.primary,
                         fontWeight: FontWeight.w600,
@@ -556,6 +605,15 @@ class _LineCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+          if (unitChoicesFor(p, purchase: purchase).length > 1)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onAddUnit,
+                icon: const Icon(Icons.add),
+                label: Text(s.addOtherUnit),
               ),
             ),
         ],

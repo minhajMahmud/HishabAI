@@ -8,12 +8,16 @@ import '../../../../core/widgets/state_view.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../domain/usecases/profit_loss_calculator.dart';
+import 'journal_screen.dart';
 
 /// SCR-FIN-02 — FR-FIN-03, AMB-13.
 class ProfitLossScreen extends StatefulWidget {
-  const ProfitLossScreen({super.key, required this.operations});
+  const ProfitLossScreen({super.key, required this.operations, this.journal});
 
   final MerchantOperationsController operations;
+
+  /// Opens the server-built journal; null offline/demo (no button).
+  final JournalLoader? journal;
 
   @override
   State<ProfitLossScreen> createState() => _ProfitLossScreenState();
@@ -34,7 +38,22 @@ class _ProfitLossScreenState extends State<ProfitLossScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.profitLoss)),
+      appBar: AppBar(
+        title: Text(s.profitLoss),
+        actions: [
+          if (widget.journal case final load?)
+            IconButton(
+              tooltip: s.journal,
+              icon: const Icon(Icons.menu_book_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => JournalScreen(load: load),
+                ),
+              ),
+            ),
+        ],
+      ),
       body: FutureBuilder<Map<String, List<ProductPriceChange>>>(
         future: _histories,
         builder: (context, snapshot) {

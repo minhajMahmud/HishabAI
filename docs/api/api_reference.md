@@ -133,11 +133,16 @@ Stock is never written directly. It is the sum of inventory movements: opening, 
 | GET | `/products/{id}/price-history` | Shop | — | `PriceOut[]` | |
 | GET | `/products/categories`, `/products/units` | Shop | — | `string[]` | |
 | POST | `/products/stock-adjustments` | Shop | `StockAdjustIn` | 201 `MovementOut` | INV-013, INV-014 (reason required); 409 INV-015 (stock would go negative) |
+| POST | `/products/open-pack` | Shop (inventory) | `PackOpenIn {id?, product_id, packs (whole number ≠ 0; negative = repack loose stock into packs), unit ('' = the product's pack, else a sealed owner unit), note, occurred_at?}` | 201 `MovementOut` (`kind: packOpen` or `repack`, `quantity_change: 0`) | INV-013 (no pack on the product, 0, or not a whole number); 409 INV-015 (more than the sealed packs); 409 INV-019 (not enough loose stock to repack). Sync op `stock.openPack` |
 
 - `ProductIn`: `{id?, name, category, unit, purchase_price_paisa ≥ 0, selling_price_paisa > 0 (AMB-20), minimum_stock ≥ 0, active, opening_stock ≥ 0}`.
+- `ProductIn` also takes `pack_unit`, `pack_quantity` (1 pack = this many stock units) and `pack_selling_price_paisa` (price of one whole pack; 0 = pack size × unit price).
+- `ProductIn.unit_config` (left out = unchanged): `{units[{name, name_bn, factor (stock units in one, > 0), of (display only), price_paisa (0 = calculated), fractional, purchase, sale, active, sealed (closed pack whose count is kept: বস্তা ১০/২৫/৪০ কেজি)}] (max 30), whole (stock unit sold only in whole numbers), display_unit, default_sale_unit, default_purchase_unit}`. Names are unique per product (stock unit and pack included), else INV-018. Stored as data on the product; `ProductOut.unit_config` returns it. Stock stays one number in the stock unit. `ProductIn.opening_packs` (new products): `{unit: whole count}` closed packs inside `opening_stock` (sum of packs × size ≤ opening_stock, else INV-013). `ProductOut.sealed_units`: `{unit name: closed count}` per sealed unit; the rest of `stock` minus all closed packs is loose. Loose sales open the smallest closed size first. `StockAdjustIn` also takes `entered_quantity`/`entered_unit` (a sealed unit) with `quantity_change` so those packs stay closed. `MovementOut.unit_packs`: `{unit name: change}`.
 - `ProductOut`: adds `stock`, `status`, `last_sold_at` and `created_at`.
+  - `stock` is always in `unit` (the base unit). `sealed_packs` is how much of it is still in unopened packs; the rest is loose. Sealed packs are not extra stock.
   - `status` is one of `out_of_stock`, `low` (stock ≤ minimum), `dead` (no sale for 21 days) or `normal`.
 - `StockAdjustIn`: `{id?, product_id, actual_stock | quantity_change, reason, note, occurred_at?}`.
+- `MovementOut`: `{id, product_id, transaction_id, quantity_change, kind, reason, note, occurred_at, pack_change, entered_quantity, entered_unit, stock_before, stock_after, user_name}`, newest first. `pack_change` is the change in sealed packs (a sale or stock decrease opens packs automatically when loose stock runs short).
   - Send exactly one of `actual_stock` and `quantity_change`. Re-sending the same `id` is harmless.
 
 ## Transactions, payments, dues (FR-TRANS-02..05, FR-PAY-01..07)
@@ -154,7 +159,8 @@ Stock is never written directly. It is the sum of inventory movements: opening, 
 | GET | `/payments?direction=&party_id=&start=&end=` | Shop | — | `PaymentOut[]` | |
 | POST | `/payments/due-adjustments` | Shop | `DueAdjustIn` | 201 `LedgerOut` | PAY-010, PAY-011 (reason required); 409 PAY-010 (balance would go negative) |
 
-`TransactionIn`: `{id?, kind sale|purchase|expense, customer_id?, supplier_id?, items[{product_id, quantity > 0, unit_price_paisa ≥ 0, selling_price_paisa? (purchases only)}], paid_paisa, discount_paisa, tax_paisa, charges_paisa (sales and purchases; total = items − discount + tax + charges), payment_method CASH|BANK|MOBILE_BANKING|OTHER, expense_category, expense_amount_paisa, note, occurred_at?}`. Money fields are limited to ±10¹³ paisa (HTTP 422 beyond).
+`TransactionIn`: `{id?, kind sale|purchase|expense, customer_id?, supplier_id?, items[{product_id, quantity > 0, unit_price_paisa ≥ 0, selling_price_paisa? (purchases only), entered_quantity?, entered_unit?, unit_factor?, entered_price_paisa? (price of one typed unit; line total = entered_quantity × it)}], paid_paisa, discount_paisa, tax_paisa, charges_paisa (sales and purchases; total = items − discount + tax + charges), payment_method CASH|BANK|MOBILE_BANKING|OTHER, expense_category, expense_amount_paisa, note, occurred_at?}`. Money fields are limited to ±10¹³ paisa (HTTP 422 beyond). TRANS-023: a fraction of a unit the owner marked whole-only (or of the stock unit when `whole`); not checked for sync replays.
+  - `quantity` and `unit_price_paisa` are always in the product's stock unit. `entered_*` optionally record what was typed ("1 বস্তা", factor 20); all three together, and `entered_quantity × unit_factor` must equal `quantity` within 0.001, else 400 TRANS-008. A line typed in the pack unit adds/removes sealed packs. They are returned on `TransactionOut.items` and kept as typed: a later pack-size change does not rewrite them.
 
 The server calculates the totals:
 - Each line total is `round(quantity × unit_price)`, rounding halves up.
@@ -198,6 +204,7 @@ Returns (`ReturnIn`: `{id?, items[{product_id, quantity > 0}], refund_paisa ≥ 
 | Method | Path | Auth | Query | Response |
 |---|---|---|---|---|
 | GET | `/finance/dashboard` | Shop | — | Today's sales, expenses, cash received and credit sales; customer dues; supplier outstanding; cash balance; `*_known` flags |
+| GET | `/finance/journal` | Shop (finance) | `period`, `start`, `end` (as profit-loss) | `{entries[{occurred_at, ref_type, ref_id, description, lines[{account, debit_paisa, credit_paisa}]}], trial_balance[{account, label_bn, label_en, debit_paisa, credit_paisa, balance_paisa}], accounts, total_debit_paisa, total_credit_paisa, balanced}`. Derived on request from transactions, payments, due adjustments and stock movements; nothing is stored. Accounts: cash, bank, receivable, payable, inventory, sales, vat, cogs, expense, stock_change, equity. COGS uses the same cost rule as profit-loss. Cancelled transactions are left out |
 | GET | `/finance/profit-loss` | Shop | `period=daily\|weekly\|monthly\|custom`, `start`, `end` | `{revenue, cogs, gross_profit, expenses, net_profit, purchases}` in paisa |
 | GET | `/reports/{type}` | Shop | same as above | `{type, start, end, rows[]}` |
 
@@ -250,7 +257,7 @@ Each AI call is recorded in `ai_processing_records` with the model name, input h
 | GET | `/notifications?refresh=true` | Shop | `NotificationOut[]`: `{id, type, target_id, target_name, amount_paisa, created_at, read_at}` |
 | POST | `/notifications/{id}/read` | Shop | `NotificationOut` |
 
-- **Types:** `low_stock`, `customer_due`, `supplier_outstanding` (a balance reminder, since there are no due dates, Q-04) and `cash_flow` (shortfall in the 7-day estimate).
+- **Types:** `low_stock`, `customer_due`, `supplier_outstanding` (a balance reminder, since there are no due dates, Q-04) and `cash_flow` (shortfall in the 7-day estimate) and `backup_failed` (the last Google Drive backup failed; gone after the next success).
 - **Refresh:** adds a notification only when no unread one exists for the same target.
 - **Delivery:** in-app only. No push provider is integrated.
 
@@ -299,6 +306,30 @@ Every endpoint requires `role = admin` (others get 403 ERR-SEC-002). There is no
 | GET | `/admin/shops/{id}` | — | `AdminShopOut` | 404 ADMIN-404 |
 | POST | `/admin/shops/{id}/status` | `{active, reason}` | `AdminShopOut`; a suspended shop returns SHOP-403 to its owner and workers | ADMIN-002; 404 |
 | GET | `/admin/audit` | `limit`, `offset` | `[AuditOut]` for `admin.*` actions, with reason and before/after values | — |
+
+## Google Drive backup (owner only)
+
+Setup and security: [google_drive_backup.md](../deployment/google_drive_backup.md). All paths are under `/backup` and need the owner's login, except the OAuth callback.
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| GET | `/backup/status` | — | `{configured, status (disconnected\|pending\|connected\|revoked\|error), google_email, password_set, auto_enabled, frequency, last_success_at, next_due_at, last_error, last_run}` | — |
+| POST | `/backup/google/connect` | — | `{auth_url}`: open it in a browser | BAK-001 (503) |
+| GET | `/backup/google/callback` | `state`, `code` (from Google) | HTML page: connected or not | 400 |
+| POST | `/backup/google/disconnect` | — | status; revokes the tokens, keeps the files in Drive | — |
+| PUT | `/backup/password` | `{password (≥8), current_password?}` | status; a new password starts a new full backup | BAK-004, BAK-005 (403) |
+| GET/PUT | `/backup/settings` | `{auto_enabled, frequency: daily\|weekly\|monthly}` | status | BAK-004 |
+| POST | `/backup/create` | — | `202 BackupRun`; a queued or running run is returned instead of a second one | BAK-002 (409), BAK-004 |
+| GET | `/backup/runs/{id}` | — | `BackupRun {id, kind full\|incremental, trigger, status queued\|running\|succeeded\|skipped\|failed, stage preparing\|collecting\|encrypting\|uploading\|verifying\|done, attempts, error, record_counts, size_bytes, created_at, finished_at}` | 404 |
+| GET | `/backup/history` | — | last 50 `BackupRun` | — |
+| GET | `/backup/storage` | — | Drive `storageQuota` `{limit, usage, ...}` | BAK-012 (503) |
+| GET | `/backup/remote` | — | backups in the connected Drive: `[{file_id, backup_id, shop_id, kind, created_at, size_bytes, same_shop}]` | BAK-012 |
+| POST | `/backup/restore/preview` | `{file_id, password}` | `{parts, backup_id, source_shop_id, created_at, fresh_shop, summary {table: {new, identical, conflict}}, conflicts, conflict_count}`; writes nothing | BAK-005, 006, 007, 008, 009 |
+| POST | `/backup/restore` | `{file_id, password, confirm: true}` | preview plus `restored: true` | 422 without confirm; BAK-013 (a record differs), BAK-014 (stock/balances mismatch) |
+
+- `skipped`: nothing changed since the last backup, so no file was written.
+- A restore only adds missing records, in one transaction. It never changes or deletes a record that exists.
+- Another shop's backup restores only into a shop with no records (a replacement server). On the same server every id is already taken, so it is refused with BAK-013.
 
 ## Health
 

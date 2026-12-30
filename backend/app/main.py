@@ -11,8 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
-from app.api import admin, ai, auth, customer_portal, customers, products, reports, shops, transactions
-from app.config.settings import get_settings
+from app.api import admin, ai, auth, backup, customer_portal, customers, products, reports, shops, transactions
+from app.config.settings import APP_VERSION, get_settings
 from app.core.errors import install_error_handlers
 from app.middleware.security import SecurityHeadersMiddleware
 
@@ -22,7 +22,7 @@ logging.basicConfig(level=logging.INFO)
 def create_app() -> FastAPI:
     settings = get_settings()
     settings.validate_secrets()
-    app = FastAPI(title="HishabAI API", version="0.2.0",
+    app = FastAPI(title="HishabAI API", version=APP_VERSION,
                   docs_url=None if settings.is_production or settings.web_dir else "/docs", redoc_url=None)
     install_error_handlers(app)
     app.add_middleware(SecurityHeadersMiddleware, https_only=settings.is_production)
@@ -31,8 +31,16 @@ def create_app() -> FastAPI:
                            allow_headers=["Authorization", "Content-Type"])
     for router in (auth.router, shops.router, customers.customers, customers.suppliers, products.router,
                    transactions.router, transactions.payments_router, reports.router, ai.router,
-                   customer_portal.router, admin.router):
+                   customer_portal.router, admin.router, backup.router):
         app.include_router(router, prefix="/api/v1")
+
+    if settings.backup_scheduler_enabled and settings.app_env != "test":
+        @app.on_event("startup")
+        def _backups() -> None:
+            # Automatic backups run here, in the server: they do not need the app to be open.
+            from app.database.session import get_session_factory
+            from app.services.backup import start_scheduler
+            start_scheduler(get_session_factory())
 
     @app.get("/health")
     def health() -> dict:

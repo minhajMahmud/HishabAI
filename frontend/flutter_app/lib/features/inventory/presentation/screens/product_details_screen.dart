@@ -60,7 +60,7 @@ class ProductDetailsScreen extends StatelessWidget {
                           children: [
                             Text(current.name, style: Hx.title),
                             Text(
-                              '${s.currentStock}: ${formatQuantity(current.stock.toDouble())} ${current.unit}',
+                              '${s.currentStock}: ${stockText(s, current, current.stock)}',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -69,6 +69,15 @@ class ProductDetailsScreen extends StatelessWidget {
                                     : AppColors.textMuted,
                               ),
                             ),
+                            // One stock, split: sealed packs are part of it, not extra.
+                            if (sealedText(s, current) case final split?)
+                              Text(
+                                split,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -96,8 +105,67 @@ class ProductDetailsScreen extends StatelessWidget {
                         ? AppColors.success
                         : AppColors.due,
                   ),
+                  if (current.hasPack && current.packSellingPricePaisa > 0)
+                    HxKeyValue(
+                      s.packSellingPrice(current.packUnit),
+                      formatMoney(current.packSellingPricePaisa),
+                    ),
+                  HxKeyValue(
+                    s.stockValueAtCost,
+                    formatMoney(
+                      (current.stock * current.purchasePricePaisa).round(),
+                    ),
+                  ),
                 ],
               ),
+              if (stockEquivalents(s, current, current.stock)
+                  case final same when same.isNotEmpty)
+                HxCard(
+                  children: [
+                    HxKeyValue(
+                      s.sameStockAs,
+                      '${formatQuantity(_round(current.stock))} ${current.unit}',
+                    ),
+                    for (final text in same) HxKeyValue('=', text),
+                  ],
+                ),
+              if (current.unitConfig.units.isNotEmpty)
+                HxCard(
+                  children: [
+                    for (final u in current.unitConfig.units)
+                      HxKeyValue(
+                        '1 ${u.label(s.isBn)} = ${formatQuantity(u.factor)} ${current.unit}'
+                        '${u.active ? '' : ' · ${s.unitOff}'}',
+                        u.pricePaisa > 0
+                            ? formatMoney(u.pricePaisa)
+                            : '${formatMoney((u.factor * current.sellingPricePaisa).round())} (${s.calculated})',
+                      ),
+                  ],
+                ),
+              if (_soldByUnit(s, current) case final sold when sold.isNotEmpty)
+                HxCard(
+                  children: [
+                    HxKeyValue(s.soldByUnit, ''),
+                    for (final MapEntry(:key, :value) in sold.entries)
+                      HxKeyValue(
+                        '${formatQuantity(_round(value.$1))} $key',
+                        formatMoney(value.$2),
+                      ),
+                  ],
+                ),
+              if (canEdit && _packs(s, current, false).isNotEmpty)
+                HxButton(
+                  icon: Icons.unarchive_outlined,
+                  label: s.openPack,
+                  onPressed: () => _openPack(context, s, current),
+                ),
+              if (canEdit && _packs(s, current, true).isNotEmpty)
+                HxButton(
+                  icon: Icons.archive_outlined,
+                  label: s.repack(s.packWord),
+                  onPressed: () =>
+                      _openPack(context, s, current, repack: true),
+                ),
               HxPair(
                 HxButton(
                   kind: HxButtonKind.filled,
@@ -146,11 +214,38 @@ class ProductDetailsScreen extends StatelessWidget {
                     children: [
                       for (final movement in snapshot.data!)
                         HxRow(
-                          title: movement.reason,
-                          subtitle:
-                              '${formatDateTime(movement.occurredAt)}${movement.note.isEmpty ? '' : ' · ${movement.note}'}',
+                          title: switch (movement.reason) {
+                            'Pack opened' => s.openPack,
+                            'Repacked' => s.repack(s.packWord),
+                            _ => movement.reason,
+                          },
+                          subtitle: [
+                            formatDateTime(movement.occurredAt),
+                            if (movement.enteredQuantity != null)
+                              s.typedAs(
+                                formatQuantity(movement.enteredQuantity!),
+                                movement.enteredUnit,
+                              ),
+                            if (movement.packChange != 0)
+                              s.packsChanged(
+                                '${movement.packChange > 0 ? '+' : ''}${formatQuantity(movement.packChange)}',
+                                current.packUnit,
+                              ),
+                            for (final e in movement.unitPacks.entries)
+                              s.packsChanged(
+                                '${e.value > 0 ? '+' : ''}${formatQuantity(e.value)}',
+                                current.unitConfig.unit(e.key)?.label(s.isBn) ??
+                                    e.key,
+                              ),
+                            if (movement.stockAfter != null)
+                              s.stockBeforeAfter(
+                                formatQuantity(_round(movement.stockBefore!)),
+                                formatQuantity(_round(movement.stockAfter!)),
+                              ),
+                            if (movement.note.isNotEmpty) movement.note,
+                          ].join(' · '),
                           trailingText:
-                              '${movement.quantityChange > 0 ? '+' : ''}${movement.quantityChange}',
+                              '${movement.quantityChange > 0 ? '+' : ''}${formatQuantity(_round(movement.quantityChange))} ${current.unit}',
                           trailingColor: movement.quantityChange < 0
                               ? AppColors.due
                               : AppColors.success,
@@ -188,5 +283,140 @@ class ProductDetailsScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  static double _round(double value) => (value * 1000).roundToDouble() / 1000;
+
+  /// Sales of this product by the unit they were typed in: {"হালি": (12, ৳696)}. Cancelled left out.
+  Map<String, (double, int)> _soldByUnit(AppStrings s, Product p) {
+    final sold = <String, (double, int)>{};
+    for (final t in operations.transactions) {
+      if (t.kind != TransactionKind.sale || t.isCancelled) continue;
+      for (final i in t.items.where((i) => i.productId == p.id)) {
+        final typed = i.enteredQuantity != null && i.enteredUnit.isNotEmpty;
+        final unit = typed ? i.enteredUnit : p.unit;
+        final was = sold[unit] ?? (0.0, 0);
+        sold[unit] = (
+          was.$1 + (typed ? i.enteredQuantity! : i.quantity),
+          was.$2 + i.totalPaisa,
+        );
+      }
+    }
+    return sold;
+  }
+
+  /// Pack sizes that can be opened (closed ones on hand) or, with [repack], filled from loose stock:
+  /// (name for the server, label, size, closed on hand, most possible).
+  List<(String, String, double, double, int)> _packs(
+    AppStrings s,
+    Product p,
+    bool repack,
+  ) {
+    final result = <(String, String, double, double, int)>[];
+    for (final e in p.packSizes.entries) {
+      final own = e.key == p.packUnit;
+      final closed = own ? p.sealedPacks : p.sealedUnits[e.key] ?? 0.0;
+      final label = own
+          ? p.packUnit
+          : p.unitConfig.unit(e.key)?.label(s.isBn) ?? e.key;
+      final max = repack
+          ? (p.looseStock / e.value + 1e-9).floor()
+          : closed.floor();
+      if (max > 0) result.add((own ? '' : e.key, label, e.value, closed, max));
+    }
+    return result;
+  }
+
+  /// Opens whole packs into loose stock, or with [repack] puts loose stock back into whole packs,
+  /// after a confirmation; total stock stays the same either way. Several sizes: pick one first.
+  Future<void> _openPack(
+    BuildContext context,
+    AppStrings s,
+    Product p, {
+    bool repack = false,
+  }) async {
+    final packs = _packs(s, p, repack);
+    final sign = repack ? -1 : 1;
+    var count = 1;
+    var pick = 0;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) {
+          final (_, label, size, closed, max) = packs[pick];
+          return AlertDialog(
+          title: Text(repack ? s.repack(label) : s.openPack),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              if (packs.length > 1)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (i, pack) in packs.indexed)
+                      ChoiceChip(
+                        label: Text(pack.$2),
+                        selected: i == pick,
+                        onSelected: (_) => setState(() {
+                          pick = i;
+                          count = 1;
+                        }),
+                      ),
+                  ],
+                ),
+              Text(s.openPackHelp(label, formatQuantity(size), p.unit)),
+              Text(s.howManyPacks(label, formatQuantity(max.toDouble()))),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: '-1',
+                    onPressed: count > 1 ? () => setState(() => count--) : null,
+                    icon: const Icon(Icons.remove_circle_outline),
+                  ),
+                  Text('$count $label', style: Hx.section),
+                  IconButton(
+                    tooltip: '+1',
+                    onPressed: count < max
+                        ? () => setState(() => count++)
+                        : null,
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
+              ),
+              Text(
+                s.sealedLoose(
+                  formatQuantity(closed - sign * count),
+                  label,
+                  formatQuantity(_round(p.looseStock + sign * count * size)),
+                  p.unit,
+                ),
+                style: const TextStyle(color: AppColors.primary),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.confirmAction),
+            ),
+          ],
+        );
+        },
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await operations.openPack(p.id, sign * count, unit: packs[pick].$1);
+      if (context.mounted) showHxToast(context, s.saved);
+    } catch (error) {
+      if (context.mounted) showHxToast(context, s.localMessage('$error'), error: true);
+    }
   }
 }

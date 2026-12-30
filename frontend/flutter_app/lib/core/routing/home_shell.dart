@@ -12,6 +12,7 @@ import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/dashboard/presentation/screens/worker_home_screen.dart';
 import '../../features/data_management/presentation/screens/data_backup_screen.dart';
 import '../../features/finance/presentation/screens/cash_flow_forecast_screen.dart';
+import '../../features/finance/presentation/screens/journal_screen.dart';
 import '../../features/finance/presentation/screens/profit_loss_screen.dart';
 import '../../features/ai_insights/data/datasources/insight_data_source.dart';
 import '../../features/ai_insights/presentation/screens/insights_screen.dart';
@@ -62,6 +63,7 @@ class HomeShell extends StatefulWidget {
     this.cashFlowDataSource = const DemoCashFlowForecastDataSource(),
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
     this.syncNow,
+    this.journal,
     this.role = AppRole.shopOwner,
     this.userName = '',
     this.shopRepository,
@@ -77,6 +79,7 @@ class HomeShell extends StatefulWidget {
   final VoiceTransactionDataSource voiceDataSource;
   final CashFlowForecastDataSource cashFlowDataSource;
   final InvoiceOcrDataSource invoiceOcrDataSource;
+  final JournalLoader? journal;
 
   /// Uploads pending offline records; null when no backend is configured.
   final Future<String?> Function(String shopId)? syncNow;
@@ -268,7 +271,10 @@ class _HomeShellState extends State<HomeShell> {
         onNotifications: () => _openNotifications(context),
         onInsights: () => _push(
           context,
-          InsightsScreen(dataSource: widget.insightDataSource),
+          InsightsScreen(
+            dataSource: widget.insightDataSource,
+            syncFirst: _syncAndReload,
+          ),
         ),
         onReports: () =>
             _push(context, ReportsScreen(operations: widget.operations)),
@@ -515,7 +521,13 @@ class _HomeShellState extends State<HomeShell> {
       color: AppColors.success,
       title: s.finance,
       onTap: () =>
-          _push(context, ProfitLossScreen(operations: widget.operations)),
+          _push(
+            context,
+            ProfitLossScreen(
+              operations: widget.operations,
+              journal: widget.journal,
+            ),
+          ),
     ),
     MenuEntry.reports => _MoreRow(
       icon: Icons.bar_chart,
@@ -528,7 +540,10 @@ class _HomeShellState extends State<HomeShell> {
       color: AppColors.primary,
       title: s.insights,
       onTap: () =>
-          _push(context, InsightsScreen(dataSource: widget.insightDataSource)),
+          _push(context, InsightsScreen(
+            dataSource: widget.insightDataSource,
+            syncFirst: _syncAndReload,
+          )),
     ),
     MenuEntry.cashFlowForecast => _MoreRow(
       icon: Icons.trending_up,

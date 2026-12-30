@@ -175,5 +175,6 @@ With `--https`, the browser warns about the certificate once: tap *Advanced* > *
 - [Role Analysis & RBAC](file:///data2/HishabAI/docs/requirements/role_analysis_and_access_control.md)
 - [API Reference](file:///data2/HishabAI/docs/api/api_reference.md)
 - [Database Schema](file:///data2/HishabAI/docs/database/schema.md)
+- [Google Drive Backup](file:///data2/HishabAI/docs/deployment/google_drive_backup.md)
 - [UI Design System](file:///data2/HishabAI/docs/ui/design_system.md)
 - [Implementation Roadmap](file:///data2/HishabAI/docs/development/implementation_roadmap.md)

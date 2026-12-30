@@ -3,6 +3,7 @@
 Balances and stock stay derived: entries before the window are folded into one opening row per party or
 product, so a device sums the same ledger and movements the server does. Read access is open to every
 active member (sales need the customer and product lists); writes stay permission-gated."""
+import json
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -30,13 +31,22 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
             .group_by(LedgerEntry.customer_id, LedgerEntry.supplier_id))
         if total
     ]
+    # Sized packs (JSON per movement) are summed here, not in SQL.
+    sized: dict[str, dict[str, float]] = {}
+    for pid, raw in db.execute(select(InventoryMovement.product_id, InventoryMovement.unit_packs).where(
+            InventoryMovement.shop_id == shop_id, InventoryMovement.occurred_at < since,
+            InventoryMovement.unit_packs != "")):
+        for name, n in json.loads(raw).items():
+            sized.setdefault(pid, {})[name] = sized.get(pid, {}).get(name, 0) + float(n)
     opening_stock = [
-        {"product_id": product_id, "quantity": float(total)}
-        for product_id, total in db.execute(
-            select(InventoryMovement.product_id, func.sum(InventoryMovement.quantity_change))
+        {"product_id": product_id, "quantity": float(total), "packs": float(packs or 0),
+         "unit_packs": sized.get(product_id, {})}
+        for product_id, total, packs in db.execute(
+            select(InventoryMovement.product_id, func.sum(InventoryMovement.quantity_change),
+                   func.sum(InventoryMovement.pack_change))
             .where(InventoryMovement.shop_id == shop_id, InventoryMovement.occurred_at < since)
             .group_by(InventoryMovement.product_id))
-        if total
+        if total or packs or sized.get(product_id)
     ]
     return {
         "server_time": _iso(now),
@@ -63,6 +73,7 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                            for e in db.scalars(in_shop(LedgerEntry).where(LedgerEntry.occurred_at >= since))],
         "inventory_movements": [{"id": m.id, "product_id": m.product_id, "transaction_id": m.transaction_id,
                                  "quantity_change": float(m.quantity_change), "reason": m.reason, "note": m.note,
+                                 "pack_change": float(m.pack_change or 0), "unit_packs": m.unit_packs or "",
                                  "occurred_at": _iso(m.occurred_at)}
                                 for m in db.scalars(in_shop(InventoryMovement)
                                                     .where(InventoryMovement.occurred_at >= since))],
@@ -72,7 +83,12 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
                           "payment_method": t.payment_method, "cancelled": t.status == "CANCELLED",
                           "returns_id": t.returns_id,
                           "items": [{"id": i.id, "product_id": i.product_id, "quantity": float(i.quantity),
-                                     "unit_price_paisa": i.unit_price_paisa, "total_paisa": i.total_paisa}
+                                     "unit_price_paisa": i.unit_price_paisa, "total_paisa": i.total_paisa,
+                                     "entered_quantity": None if i.entered_quantity is None
+                                     else float(i.entered_quantity),
+                                     "entered_unit": i.entered_unit or "",
+                                     "unit_factor": None if i.unit_factor is None else float(i.unit_factor),
+                                     "entered_price_paisa": i.entered_price_paisa}
                                     for i in t.items]}
                          for t in db.scalars(in_shop(Transaction).where(Transaction.occurred_at >= since))],
         "payments": [{"id": p.id, "direction": p.direction, "party_id": p.customer_id or p.supplier_id,

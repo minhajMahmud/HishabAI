@@ -20,7 +20,7 @@ class SqfliteMerchantOperationsRepository
     final directory = await getDatabasesPath();
     return openDatabase(
       '$directory/hishab_ai.db',
-      version: 6,
+      version: 9,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async {
         await db.execute('''
@@ -47,7 +47,9 @@ class SqfliteMerchantOperationsRepository
             supplier_id TEXT, image_id TEXT, image BLOB,
             base_name TEXT NOT NULL DEFAULT '', variant TEXT NOT NULL DEFAULT '',
             brand TEXT NOT NULL DEFAULT '', pack_unit TEXT NOT NULL DEFAULT '',
-            pack_quantity REAL NOT NULL DEFAULT 0
+            pack_quantity REAL NOT NULL DEFAULT 0,
+            pack_selling_price_paisa INTEGER NOT NULL DEFAULT 0,
+            unit_config TEXT NOT NULL DEFAULT '{}'
           )
         ''');
         await db.execute('''
@@ -65,14 +67,17 @@ class SqfliteMerchantOperationsRepository
           CREATE TABLE transaction_items (
             id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, transaction_id TEXT NOT NULL,
             product_id TEXT NOT NULL, quantity REAL NOT NULL,
-            unit_price_paisa INTEGER NOT NULL, total_paisa INTEGER NOT NULL
+            unit_price_paisa INTEGER NOT NULL, total_paisa INTEGER NOT NULL,
+            entered_quantity REAL, entered_unit TEXT NOT NULL DEFAULT '', unit_factor REAL,
+            entered_price_paisa INTEGER
           )
         ''');
         await db.execute('''
           CREATE TABLE inventory_movements (
             id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, product_id TEXT NOT NULL,
             transaction_id TEXT, quantity_change REAL NOT NULL, reason TEXT NOT NULL,
-            note TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL
+            note TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL,
+            pack_change REAL NOT NULL DEFAULT 0, unit_packs TEXT NOT NULL DEFAULT ''
           )
         ''');
         await db.execute('''
@@ -167,6 +172,33 @@ class SqfliteMerchantOperationsRepository
               }
             }
           }
+        }
+        // v7: units as typed on bill lines, sealed packs, pack selling price.
+        if (oldVersion < 7) {
+          for (final (table, column) in [
+            ('transaction_items', 'entered_quantity REAL'),
+            ('transaction_items', "entered_unit TEXT NOT NULL DEFAULT ''"),
+            ('transaction_items', 'unit_factor REAL'),
+            ('inventory_movements', 'pack_change REAL NOT NULL DEFAULT 0'),
+            ('products', 'pack_selling_price_paisa INTEGER NOT NULL DEFAULT 0'),
+          ]) {
+            await db.execute('ALTER TABLE $table ADD COLUMN $column');
+          }
+        }
+        // v8: owner-defined units per product, line price per typed unit.
+        if (oldVersion < 8) {
+          await db.execute(
+            "ALTER TABLE products ADD COLUMN unit_config TEXT NOT NULL DEFAULT '{}'",
+          );
+          await db.execute(
+            'ALTER TABLE transaction_items ADD COLUMN entered_price_paisa INTEGER',
+          );
+        }
+        // v9: closed counts per owner pack size (বস্তা ১০ / ২৫ / ৪০ কেজি).
+        if (oldVersion < 9) {
+          await db.execute(
+            "ALTER TABLE inventory_movements ADD COLUMN unit_packs TEXT NOT NULL DEFAULT ''",
+          );
         }
       },
     );
@@ -358,16 +390,18 @@ class SqfliteMerchantOperationsRepository
     final db = await _database;
     final rows = await db.rawQuery(
       '''
-      SELECT p.*, COALESCE(SUM(m.quantity_change), 0) stock
+      SELECT p.*, COALESCE(SUM(m.quantity_change), 0) stock,
+        COALESCE(SUM(m.pack_change), 0) packs
       FROM products p LEFT JOIN inventory_movements m
         ON m.shop_id = p.shop_id AND m.product_id = p.id
       WHERE p.shop_id = ? GROUP BY p.id ORDER BY p.name COLLATE NOCASE
     ''',
       [shopId],
     );
+    final counts = await _packCounts(db, shopId);
     return rows
         .map(
-          (row) => Product(
+          (row) => _withPacks(Product(
             id: row['id']! as String,
             name: row['name']! as String,
             category: row['category']! as String,
@@ -386,7 +420,9 @@ class SqfliteMerchantOperationsRepository
             brand: row['brand'] as String? ?? '',
             packUnit: row['pack_unit'] as String? ?? '',
             packQuantity: (row['pack_quantity'] as num? ?? 0).toDouble(),
-          ),
+            packSellingPricePaisa: row['pack_selling_price_paisa'] as int? ?? 0,
+            unitConfig: UnitConfig.fromJson(row['unit_config']),
+          ), counts[row['id']] ?? const {}),
         )
         .toList();
   }
@@ -420,22 +456,52 @@ class SqfliteMerchantOperationsRepository
     String productId,
   ) async {
     final db = await _database;
-    final rows = await db.query(
-      'inventory_movements',
+    // Oldest first to carry the running stock; a bill line's typed quantity comes from its item.
+    final rows = await db.rawQuery(
+      '''
+      SELECT m.* FROM inventory_movements m
+      WHERE m.shop_id = ? AND m.product_id = ?
+      ORDER BY m.occurred_at, m.rowid
+    ''',
+      [shopId, productId],
+    );
+    // One movement per bill line, in line order (1 ডজন + 2 হালি = two); a cancellation reuses them.
+    final items = <String, List<Map<String, Object?>>>{};
+    for (final i in await db.query(
+      'transaction_items',
       where: 'shop_id = ? AND product_id = ?',
       whereArgs: [shopId, productId],
-      orderBy: 'occurred_at DESC',
-    );
-    return rows
-        .map(
-          (row) => InventoryMovement(
-            quantityChange: (row['quantity_change']! as num).toDouble(),
-            reason: row['reason']! as String,
-            note: row['note']! as String,
-            occurredAt: DateTime.parse(row['occurred_at']! as String),
-          ),
-        )
-        .toList();
+      orderBy: 'rowid',
+    )) {
+      items.putIfAbsent(i['transaction_id']! as String, () => []).add(i);
+    }
+    final queues = <String, List<Map<String, Object?>>>{};
+    Map<String, Object?>? itemFor(Map<String, Object?> m) {
+      final tx = m['transaction_id'] as String?;
+      final reason = m['reason']! as String;
+      if (tx == null || reason.startsWith('Return')) return null;
+      final queue = queues.putIfAbsent(
+        '$tx ${reason.startsWith('Cancellation')}',
+        () => [...?items[tx]],
+      );
+      return queue.isEmpty ? null : queue.removeAt(0);
+    }
+
+    var running = 0.0;
+    return [
+      for (final (row, item) in [for (final r in rows) (r, itemFor(r))])
+        InventoryMovement(
+          quantityChange: (row['quantity_change']! as num).toDouble(),
+          reason: row['reason']! as String,
+          note: row['note']! as String,
+          occurredAt: DateTime.parse(row['occurred_at']! as String),
+          packChange: (row['pack_change'] as num? ?? 0).toDouble(),
+          unitPacks: _movementPacks({...row, 'pack_change': 0}),
+          enteredQuantity: (item?['entered_quantity'] as num?)?.toDouble(),
+          enteredUnit: item?['entered_unit'] as String? ?? '',
+          stockAfter: running += (row['quantity_change']! as num).toDouble(),
+        ),
+    ].reversed.toList();
   }
 
   @override
@@ -443,6 +509,7 @@ class SqfliteMerchantOperationsRepository
     String shopId,
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   }) async {
     if (product.name.trim().isEmpty ||
         product.category.trim().isEmpty ||
@@ -501,6 +568,7 @@ class SqfliteMerchantOperationsRepository
           'Opening stock',
           '',
           now,
+          typed: openingPacks,
         );
       }
       await _enqueue(txn, shopId, 'product.upsert', id, {
@@ -513,8 +581,10 @@ class SqfliteMerchantOperationsRepository
         'minimum_stock': product.minimumStock,
         'active': product.isActive,
         'opening_stock': old == null ? openingStock : 0,
+        if (old == null && openingPacks.isNotEmpty) 'opening_packs': openingPacks,
         'supplier_id': product.supplierId,
         ..._variantColumns(product),
+        'unit_config': product.unitConfig.toJson(),
         // A photo is uploaded only when it changed.
         if (old?['image_id'] != product.imageId) ...{
           'image': product.image == null ? null : base64Encode(product.image!),
@@ -541,6 +611,11 @@ class SqfliteMerchantOperationsRepository
       brand: product.brand.trim(),
       packUnit: product.hasPack ? product.packUnit.trim() : '',
       packQuantity: product.hasPack ? product.packQuantity : 0,
+      packSellingPricePaisa: product.hasPack
+          ? product.packSellingPricePaisa
+          : 0,
+      sealedPacks: product.sealedPacks,
+      unitConfig: product.unitConfig,
     );
   }
 
@@ -552,6 +627,11 @@ class SqfliteMerchantOperationsRepository
     // Half a pack (name without size) is dropped, as the server does.
     'pack_unit': product.hasPack ? product.packUnit.trim() : '',
     'pack_quantity': product.hasPack ? product.packQuantity : 0,
+    'pack_selling_price_paisa': product.hasPack
+        ? product.packSellingPricePaisa
+        : 0,
+    // Local column as JSON text; the upsert payload sends the object instead.
+    'unit_config': jsonEncode(product.unitConfig.toJson()),
   };
 
   @override
@@ -600,6 +680,67 @@ class SqfliteMerchantOperationsRepository
   }
 
   @override
+  Future<void> openPack(
+    String shopId,
+    String productId,
+    int packs, {
+    String unit = '',
+  }) async {
+    // Negative = repack loose stock into whole packs.
+    if (packs == 0) throw ArgumentError('Open at least one pack.');
+    final db = await _database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ? AND shop_id = ? AND active = 1',
+        whereArgs: [productId, shopId],
+      );
+      if (rows.isEmpty) throw StateError('Product not found or inactive.');
+      final product = _productOf(rows.first);
+      final sizes = product.packSizes;
+      final name = packNameFor(
+        product.packUnit,
+        sizes,
+        product.unitConfig,
+        unit.isEmpty ? product.packUnit : unit,
+      );
+      if (name == null) throw ArgumentError('This product has no such pack.');
+      final stock = await _stock(txn, shopId, productId);
+      final raw = await _sealed(txn, shopId, productId);
+      final closed = onHandPacksFor(sizes, stock, raw);
+      final sealed = closed[name] ?? 0;
+      var loose = stock;
+      closed.forEach((k, n) => loose -= n * sizes[k]!);
+      if (packs > sealed) throw StateError('Not that many sealed packs.');
+      if (packs < 0 && -packs * sizes[name]! > loose + 1e-9) {
+        throw StateError(
+          'There is not enough loose stock to make these packs.',
+        );
+      }
+      final now = DateTime.now();
+      final id = await _insertMovement(
+        txn,
+        shopId,
+        productId,
+        null,
+        0,
+        packs > 0 ? 'Pack opened' : 'Repacked',
+        '',
+        now,
+        // From what is really sealed, as the server does.
+        packs: {name: sealed - (raw[name] ?? 0) - packs},
+      );
+      await _enqueue(txn, shopId, 'stock.openPack', productId, {
+        'id': id,
+        'product_id': productId,
+        'packs': packs,
+        if (name != product.packUnit) 'unit': name,
+        'occurred_at': _utc(now),
+      });
+    });
+  }
+
+  @override
   Future<List<TransactionRecord>> transactions(String shopId) async {
     final db = await _database;
     final rows = await db.query(
@@ -631,6 +772,11 @@ class SqfliteMerchantOperationsRepository
                   productId: item['product_id']! as String,
                   quantity: (item['quantity']! as num).toDouble(),
                   unitPricePaisa: item['unit_price_paisa']! as int,
+                  enteredQuantity: (item['entered_quantity'] as num?)
+                      ?.toDouble(),
+                  enteredUnit: item['entered_unit'] as String? ?? '',
+                  unitFactor: (item['unit_factor'] as num?)?.toDouble(),
+                  enteredPricePaisa: item['entered_price_paisa'] as int?,
                 ),
               )
               .toList(),
@@ -734,7 +880,18 @@ class SqfliteMerchantOperationsRepository
           'quantity': item.quantity,
           'unit_price_paisa': item.unitPricePaisa,
           'total_paisa': item.totalPaisa,
+          'entered_quantity': item.enteredQuantity,
+          'entered_unit': item.enteredUnit,
+          'unit_factor': item.unitFactor,
+          'entered_price_paisa': item.enteredPricePaisa,
         });
+        final product = _productOf(productRows.first);
+        final pack = packNameFor(
+          product.packUnit,
+          product.packSizes,
+          product.unitConfig,
+          item.enteredUnit,
+        );
         await _insertMovement(
           txn,
           shopId,
@@ -744,6 +901,9 @@ class SqfliteMerchantOperationsRepository
           draft.kind.name,
           '',
           now,
+          typed: pack == null || item.enteredQuantity == null
+              ? const {}
+              : {pack: item.enteredQuantity!},
         );
         if (draft.kind == TransactionKind.purchase &&
             item.sellingPricePaisa != null) {
@@ -796,6 +956,13 @@ class SqfliteMerchantOperationsRepository
               'quantity': item.quantity,
               'unit_price_paisa': item.unitPricePaisa,
               'selling_price_paisa': item.sellingPricePaisa,
+              if (item.enteredQuantity != null && item.unitFactor != null) ...{
+                'entered_quantity': item.enteredQuantity,
+                'entered_unit': item.enteredUnit,
+                'unit_factor': item.unitFactor,
+                if (item.enteredPricePaisa != null)
+                  'entered_price_paisa': item.enteredPricePaisa,
+              },
             },
         ],
         'paid_paisa': draft.paidPaisa,
@@ -863,24 +1030,45 @@ class SqfliteMerchantOperationsRepository
         where: 'transaction_id = ? AND shop_id = ?',
         whereArgs: [transactionId, shopId],
       );
+      // Sealed packs the transaction moved, per product, so the cancellation moves them back.
+      final moved = <String, Packs>{};
+      for (final m in await txn.rawQuery(
+        'SELECT m.*, p.pack_unit FROM inventory_movements m '
+        'JOIN products p ON p.id = m.product_id '
+        'WHERE m.transaction_id = ? AND m.shop_id = ?',
+        [transactionId, shopId],
+      )) {
+        final into = moved.putIfAbsent(m['product_id']! as String, () => {});
+        _movementPacks(m).forEach((k, n) => into[k] = (into[k] ?? 0) + n);
+      }
       for (final item in itemRows) {
+        final productId = item['product_id']! as String;
         final quantity = (item['quantity']! as num).toDouble();
         final reverse = -_stockSign(kind) * quantity;
-        if (await _stock(txn, shopId, item['product_id']! as String) + reverse <
-            0) {
+        if (await _stock(txn, shopId, productId) + reverse < 0) {
           throw StateError(
             'This transaction cannot be cancelled because stock would become negative.',
           );
         }
+        // Packs the sale took go back closed; packs a purchase brought in leave.
+        final back = moved.remove(productId) ?? const {};
+        final gained = {...back}..removeWhere((_, v) => v <= 0);
         await _insertMovement(
           txn,
           shopId,
-          item['product_id']! as String,
+          productId,
           transactionId,
           reverse,
           'Cancellation: ${reason.trim()}',
           '',
           DateTime.now(),
+          packs: gained.isEmpty
+              ? {
+                  for (final e in back.entries)
+                    if (e.value < 0) e.key: -e.value,
+                }
+              : null,
+          typed: gained,
         );
       }
       final due = transaction['due_paisa']! as int;
@@ -1474,6 +1662,91 @@ class SqfliteMerchantOperationsRepository
     return (rows.first['stock']! as num).toDouble();
   }
 
+  /// A movement's closed-pack changes: the pack's under its name, sized packs from their JSON.
+  static Packs _movementPacks(Map<String, Object?> m) {
+    final raw = m['unit_packs'] as String? ?? '';
+    final packs = <String, double>{
+      if (raw.isNotEmpty)
+        for (final e in (jsonDecode(raw) as Map).entries)
+          e.key as String: double.parse('${e.value}'),
+    };
+    final legacy = m['pack_unit'] as String? ?? '';
+    final change = (m['pack_change'] as num? ?? 0).toDouble();
+    if (legacy.isNotEmpty && change != 0) {
+      packs[legacy] = (packs[legacy] ?? 0) + change;
+    }
+    return packs;
+  }
+
+  /// Raw closed-pack sums per product (may be stale: see [onHandPacksFor]).
+  static Future<Map<String, Packs>> _packCounts(
+    DatabaseExecutor db,
+    String shopId, [
+    String? productId,
+  ]) async {
+    final rows = await db.rawQuery(
+      'SELECT m.product_id, m.pack_change, m.unit_packs, p.pack_unit '
+      'FROM inventory_movements m JOIN products p ON p.id = m.product_id '
+      "WHERE m.shop_id = ? AND (m.pack_change != 0 OR m.unit_packs != '')"
+      '${productId == null ? '' : ' AND m.product_id = ?'}',
+      [shopId, ?productId],
+    );
+    final totals = <String, Packs>{};
+    for (final m in rows) {
+      final into = totals.putIfAbsent(m['product_id']! as String, () => {});
+      _movementPacks(m).forEach((k, n) => into[k] = (into[k] ?? 0) + n);
+    }
+    return totals;
+  }
+
+  Future<Packs> _sealed(
+    Transaction txn,
+    String shopId,
+    String productId,
+  ) async => (await _packCounts(txn, shopId, productId))[productId] ?? {};
+
+  /// The product with its closed packs on hand, split into its pack and its sized packs.
+  static Product _withPacks(Product p, Packs counts) {
+    final closed = onHandPacksFor(p.packSizes, p.stock, counts);
+    return Product(
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      unit: p.unit,
+      purchasePricePaisa: p.purchasePricePaisa,
+      sellingPricePaisa: p.sellingPricePaisa,
+      minimumStock: p.minimumStock,
+      stock: p.stock,
+      isActive: p.isActive,
+      createdAt: p.createdAt,
+      supplierId: p.supplierId,
+      imageId: p.imageId,
+      image: p.image,
+      baseName: p.baseName,
+      variant: p.variant,
+      brand: p.brand,
+      packUnit: p.packUnit,
+      packQuantity: p.packQuantity,
+      packSellingPricePaisa: p.packSellingPricePaisa,
+      unitConfig: p.unitConfig,
+      sealedPacks: p.hasPack ? closed.remove(p.packUnit) ?? 0 : 0,
+      sealedUnits: closed,
+    );
+  }
+
+  /// Just what the pack rules need from a products row.
+  static Product _productOf(Map<String, Object?> row) => Product(
+    name: '',
+    category: '',
+    unit: '',
+    purchasePricePaisa: 0,
+    sellingPricePaisa: 0,
+    minimumStock: 0,
+    packUnit: row['pack_unit'] as String? ?? '',
+    packQuantity: (row['pack_quantity'] as num? ?? 0).toDouble(),
+    unitConfig: UnitConfig.fromJson(row['unit_config']),
+  );
+
   Future<String> _insertMovement(
     Transaction txn,
     String shopId,
@@ -1482,10 +1755,33 @@ class SqfliteMerchantOperationsRepository
     double quantityChange,
     String reason,
     String note,
-    DateTime occurredAt,
-  ) async {
+    DateTime occurredAt, {
+    Packs? packs,
+    Packs typed = const {},
+  }) async {
     final id = _newId();
+    final rows = await txn.query(
+      'products',
+      where: 'id = ? AND shop_id = ?',
+      whereArgs: [productId, shopId],
+    );
+    final product = rows.isEmpty ? null : _productOf(rows.first);
+    final sizes = product?.packSizes ?? const {};
+    final plan = sizes.isEmpty
+        ? const <String, double>{}
+        : packs ??
+              packPlanFor(
+                sizes,
+                await _stock(txn, shopId, productId),
+                await _sealed(txn, shopId, productId),
+                quantityChange,
+                typed: typed,
+              );
+    final legacy = product != null && product.hasPack ? product.packUnit : '';
+    final rest = {...plan}..remove(legacy);
     await txn.insert('inventory_movements', {
+      'pack_change': plan[legacy] ?? 0,
+      'unit_packs': rest.isEmpty ? '' : jsonEncode(rest),
       'id': id,
       'shop_id': shopId,
       'product_id': productId,
@@ -1705,6 +2001,8 @@ class SqfliteMerchantOperationsRepository
           'brand': p['brand'] ?? '',
           'pack_unit': p['pack_unit'] ?? '',
           'pack_quantity': p['pack_quantity'] ?? 0,
+          'pack_selling_price_paisa': p['pack_selling_price_paisa'] ?? 0,
+          'unit_config': jsonEncode(p['unit_config'] ?? const {}),
         });
       }
       for (final h in rows('price_history')) {
@@ -1733,6 +2031,10 @@ class SqfliteMerchantOperationsRepository
           'id': 'opening-${b['product_id']}',
           'product_id': b['product_id'],
           'quantity_change': b['quantity'],
+          'pack_change': b['packs'] ?? 0,
+          'unit_packs': (b['unit_packs'] as Map? ?? const {}).isEmpty
+              ? ''
+              : jsonEncode(b['unit_packs']),
           'reason': 'Balance brought forward',
           'occurred_at': since,
         });
@@ -1754,6 +2056,8 @@ class SqfliteMerchantOperationsRepository
           'product_id': m['product_id'],
           'transaction_id': m['transaction_id'],
           'quantity_change': m['quantity_change'],
+          'pack_change': m['pack_change'] ?? 0,
+          'unit_packs': m['unit_packs'] ?? '',
           'reason': m['reason'],
           'note': m['note'] ?? '',
           'occurred_at': local(m['occurred_at']),
@@ -1783,6 +2087,10 @@ class SqfliteMerchantOperationsRepository
             'quantity': i['quantity'],
             'unit_price_paisa': i['unit_price_paisa'],
             'total_paisa': i['total_paisa'],
+            'entered_quantity': i['entered_quantity'],
+            'entered_unit': i['entered_unit'] ?? '',
+            'unit_factor': i['unit_factor'],
+            'entered_price_paisa': i['entered_price_paisa'],
           });
         }
       }

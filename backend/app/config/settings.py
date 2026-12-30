@@ -11,6 +11,9 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 load_dotenv(ENV_FILE, override=False)
 
 
+APP_VERSION = "0.2.0"
+
+
 class Settings(BaseSettings):
     # Anchored to backend/ so the server finds .env whatever directory it is started from.
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
@@ -43,6 +46,18 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:1.5b"
     ollama_enabled: bool = True
     ai_timeout_seconds: int = 180
+    # Google Drive backup (docs/deployment/google_drive_backup.md). Empty client id = the feature is off.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # Must match an "Authorized redirect URI" of the OAuth client, e.g. https://shop.example.com/api/v1/backup/google/callback
+    # (Google accepts http only for localhost).
+    google_redirect_uri: str = ""
+    # Encrypts stored Google tokens and the server copy of each shop's backup key. Empty = derived from JWT_SECRET
+    # (then changing JWT_SECRET means reconnecting Google and re-entering the backup password).
+    backup_secret: str = ""
+    # The scheduler runs inside the API process; tests and one-off tools turn it off.
+    backup_scheduler_enabled: bool = True
+    backup_scheduler_interval_seconds: int = 300
 
     @property
     def is_production(self) -> bool:

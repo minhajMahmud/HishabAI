@@ -1630,6 +1630,122 @@ class AppStrings {
       : const ['sack', 'carton', 'packet', 'box', 'dozen'];
   String packSummary(String pack, String qty, String unit) =>
       _t('১ $pack = $qty $unit', '1 $pack = $qty $unit');
+  String unitConversion(
+    String qty,
+    String unit,
+    String base,
+    String baseUnit,
+    bool adds,
+  ) => _t(
+    '$qty $unit = $base $baseUnit · ${adds ? 'মজুদে যোগ হবে' : 'মজুদ থেকে কমবে'}',
+    '$qty $unit = $base $baseUnit · ${adds ? 'added to stock' : 'taken from stock'}',
+  );
+  String get packWord => _t('প্যাক', 'packs');
+  String get inPacksOnly => _t('বস্তা/প্যাকে আছে', 'In sacks/packs');
+  String get sealedPackLabel => _t(
+    'বন্ধ বস্তা/প্যাক: কয়টা আছে হিসাব রাখো',
+    'Closed sack/pack: keep count of how many',
+  );
+  String get looseStockLabel => _t('খোলা মাল', 'Loose stock');
+  String closedPacksOf(String pack) => _t('কয়টা $pack', 'How many $pack');
+  String totalStockIs(String qty) => _t('মোট মজুদ: $qty', 'Total stock: $qty');
+  String closedNow(String n, String pack) =>
+      _t('বন্ধ $pack আছে: $n টি', 'Closed $pack in stock: $n');
+  String get insightsFromYourData => _t(
+    'আপনার দোকানের আসল হিসাব (সিঙ্ক করা বিক্রি, খরচ, বাকি, মজুদ) বিশ্লেষণ করে বানানো। কোনো ডেমো তথ্য নেই।',
+    'Built from your shop\'s real records (synced sales, expenses, dues, stock). No demo data.',
+  );
+  String get insightsSyncFailed => _t(
+    'সব নতুন হিসাব সার্ভারে যায়নি; পরামর্শ শেষ সিঙ্ক করা তথ্য থেকে।',
+    'Not every new record reached the server; advice uses the last synced data.',
+  );
+  String get wholeOnly =>
+      _t('এই এককে শুধু পুরো সংখ্যা চলে', 'Whole numbers only in this unit');
+  String get calculatedPrice => _t(
+    'এই এককের দাম ঠিক করা নেই: দাম হিসাব করে দেওয়া হয়েছে',
+    'No price set for this unit: the price was calculated',
+  );
+  String get addOtherUnit =>
+      _t('একই পণ্য অন্য এককে যোগ করুন', 'Add the same item in another unit');
+  String get sameStockAs => _t('একই মজুদ', 'Same stock');
+  String get unitOff => _t('বন্ধ', 'off');
+  String get calculated => _t('হিসাব করা', 'calculated');
+  String get soldByUnit => _t('কোন এককে কত বিক্রি', 'Sold by unit');
+  String repack(String pack) => _t('খোলা মাল $pack-এ ভরুন', 'Repack into $pack');
+  String get unitsAndPackaging => _t('একক ও প্যাকেজিং', 'Units & packaging');
+  String get unitsAndPackagingHint =>
+      _t('হালি, ডজন, ট্রে, কার্টন... নিজের একক', 'Hali, dozen, tray, carton... your own units');
+  String wholeOnlyLabel(String unit) =>
+      _t('$unit শুধু পুরো সংখ্যায় (অর্ধেক নয়)', '$unit in whole numbers only (no halves)');
+  String get fractionAllowed => _t('ভগ্নাংশ চলে', 'Fractions allowed');
+  String get notForPurchase => _t('কেনায় নয়', 'not for buying');
+  String get notForSale => _t('বিক্রিতে নয়', 'not for selling');
+  String get forPurchase => _t('কেনায় ব্যবহার', 'Use when buying');
+  String get forSale => _t('বিক্রিতে ব্যবহার', 'Use when selling');
+  String get unitActive => _t('চালু', 'Active');
+  String get addUnit => _t('নতুন একক', 'Add unit');
+  String get editUnit => _t('একক বদলান', 'Edit unit');
+  String get displayAs => _t('মজুদ দেখাও', 'Show stock as');
+  String get defaultSaleUnit => _t('বিক্রির একক', 'Default sale unit');
+  String get defaultPurchaseUnit => _t('কেনার একক', 'Default purchase unit');
+  String get unitNameTaken =>
+      _t('এই নামে একক আগেই আছে', 'A unit with this name already exists');
+  String get unitNameHint => _t('এককের নাম (Hali)', 'Unit name (Hali)');
+  String get unitNameBnHint => _t('বাংলা নাম (হালি)', 'Bangla name (হালি)');
+  String get unitPriceHint =>
+      _t('১টির বিক্রয়মূল্য (ঐচ্ছিক)', 'Selling price of one (optional)');
+  String stockAfterSale(String qty) =>
+      _t('বিক্রির পর মজুদ: $qty', 'Stock after sale: $qty');
+  String sealedLoose(String packs, String pack, String loose, String unit) =>
+      _t(
+        '$packs $pack বন্ধ + $loose $unit খোলা',
+        '$packs $pack sealed + $loose $unit loose',
+      );
+  String get openPack => _t('প্যাকেট খুলুন', 'Open pack');
+  String get journal => _t('জমা-খরচ খাতা (জার্নাল)', 'Journal (double entry)');
+  String get journalNote => _t(
+    'আপনার লেনদেন, পেমেন্ট ও স্টক থেকে সার্ভার নিজে হিসাব করে দেখায়; আলাদা করে কিছু লিখতে হয় না। ইন্টারনেট লাগে।',
+    'Built by the server from your transactions, payments and stock; nothing extra is entered. Needs internet.',
+  );
+  String get trialBalance => _t('রেওয়ামিল (ট্রায়াল ব্যালান্স)', 'Trial balance');
+  String get journalEntries => _t('জার্নাল এন্ট্রি', 'Journal entries');
+  String get debit => _t('ডেবিট', 'Dr');
+  String get credit => _t('ক্রেডিট', 'Cr');
+  String get journalBalanced =>
+      _t('ডেবিট = ক্রেডিট, হিসাব মিলেছে', 'Debits equal credits');
+  String get journalNotBalanced =>
+      _t('ডেবিট ও ক্রেডিট মেলেনি', 'Debits and credits do not match');
+  String journalKind(String kind) => switch (kind) {
+    'sale' => _t('বিক্রি', 'Sale'),
+    'saleReturn' => _t('বিক্রি ফেরত', 'Sale return'),
+    'purchase' => _t('কেনা', 'Purchase'),
+    'purchaseReturn' => _t('কেনা ফেরত', 'Purchase return'),
+    'expense' => _t('খরচ', 'Expense'),
+    'payment' => _t('পেমেন্ট', 'Payment'),
+    'opening' => _t('শুরুর হিসাব', 'Opening balance'),
+    'adjustment' => _t('সমন্বয়', 'Adjustment'),
+    _ => kind,
+  };
+  String get stockValueAtCost =>
+      _t('মজুদের মূল্য (কেনা দামে)', 'Stock value (at cost)');
+  String openPackHelp(String pack, String size, String unit) => _t(
+    'একটি $pack খুললে $size $unit খোলা মজুদ হয়। মোট মজুদ একই থাকে, নতুন মজুদ তৈরি হয় না।',
+    'Opening one $pack makes $size $unit loose stock. Total stock stays the same; no new stock is created.',
+  );
+  String howManyPacks(String pack, String max) => _t(
+    'কয়টি $pack খুলবেন? (সর্বোচ্চ $max)',
+    'How many $pack to open? (up to $max)',
+  );
+  String packSellingPrice(String pack) => _t(
+    'প্রতি $pack বিক্রয়মূল্য (ঐচ্ছিক)',
+    'Selling price per $pack (optional)',
+  );
+  String typedAs(String qty, String unit) =>
+      _t('লেখা হয়েছিল: $qty $unit', 'Entered as: $qty $unit');
+  String stockBeforeAfter(String before, String after) =>
+      _t('মজুদ $before থেকে $after', 'Stock $before to $after');
+  String packsChanged(String packs, String pack) =>
+      _t('বন্ধ $pack: $packs', 'Sealed $pack: $packs');
   String packConversion(String pack, String qty, String unit, String total) =>
       _t(
         '১ $pack = $qty $unit · যোগ হবে $total $unit',
@@ -2043,6 +2159,12 @@ const _errors = <String, (String, String)>{
 };
 
 const _localMessages = <String, String>{
+  'Each unit needs its own name and a size greater than 0.':
+      'প্রতিটি এককের আলাদা নাম ও ০-এর বেশি মাপ লাগবে।',
+  'There is not enough loose stock to make these packs.':
+      'এত প্যাক ভরার মতো খোলা মাল নেই।',
+  'This unit is sold only in whole numbers.':
+      'এই এককে শুধু পুরো সংখ্যায় বিক্রি হয়।',
   'A cancellation reason is required.':
       'বাতিলের কারণ লিখুন।',
   'A customer with outstanding due cannot be deactivated.':

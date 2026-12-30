@@ -8,9 +8,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    JSON,
     Index,
     LargeBinary,
+    Numeric,
     String,
+    Text,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -106,6 +109,10 @@ class Product(Base):
     # Bought in packs: 1 pack_unit (বস্তা) = pack_quantity units (25 কেজি). Stock is always kept in `unit`.
     pack_unit: Mapped[str] = mapped_column(String(20), default="")
     pack_quantity: Mapped[Decimal] = mapped_column(Quantity, default=0)
+    # Price of one whole pack when it differs from pack_quantity x selling price (0 = no separate price).
+    pack_selling_price_paisa: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Owner-defined units (হালি = 4, ট্রে = 30 ...): data, not schema. See schemas.business.UnitConfig. {} = none.
+    unit_config: Mapped[dict] = mapped_column(JSON, default=dict)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -182,6 +189,13 @@ class TransactionItem(Base):
     quantity: Mapped[Decimal] = mapped_column(Quantity)
     unit_price_paisa: Mapped[int] = mapped_column(BigInteger)
     total_paisa: Mapped[int] = mapped_column(BigInteger)
+    # What was typed ("1 বস্তা") and the conversion used then; quantity/unit_price are always in the stock unit.
+    # Kept so a later pack-size change does not rewrite history. NULL/'' = typed in the stock unit.
+    entered_quantity: Mapped[Decimal | None] = mapped_column(Quantity)
+    entered_unit: Mapped[str] = mapped_column(String(20), default="")
+    unit_factor: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    # Price of one typed unit (৳58 a হালি); when set, total = entered_quantity x this, so no rounding drift.
+    entered_price_paisa: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class InventoryMovement(Base):
@@ -192,8 +206,12 @@ class InventoryMovement(Base):
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"))
     transaction_id: Mapped[str | None] = mapped_column(ForeignKey("transactions.id", ondelete="RESTRICT"), index=True)
     quantity_change: Mapped[Decimal] = mapped_column(Quantity)
-    # sale | purchase | opening | adjustment | cancellation | return
+    # sale | purchase | opening | adjustment | cancellation | return | packOpen
     kind: Mapped[str] = mapped_column(String(20))
+    # Change in sealed packs (not stock): +bought in packs, -sold in packs or opened. Sum = sealed packs on hand.
+    pack_change: Mapped[Decimal] = mapped_column(Quantity, default=0)
+    # Same for the owner's sized packs, as JSON {"বস্তা ২৫": "-1"}; '' = none. The old pack stays in pack_change.
+    unit_packs: Mapped[str] = mapped_column(Text, default="")
     reason: Mapped[str] = mapped_column(String(255))
     note: Mapped[str] = mapped_column(String(500), default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

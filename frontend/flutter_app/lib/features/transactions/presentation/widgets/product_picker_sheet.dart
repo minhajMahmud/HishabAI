@@ -83,6 +83,9 @@ String unitCode(String unit) =>
 double? unitFactor(Product product, String unit) {
   final code = unitCode(unit);
   if (code == unitCode(product.unit)) return 1;
+  // The owner's own size wins over a standard one (this shop's ডজন, Rice সাক = 20, Sugar সাক = 50).
+  final own = product.unitConfig.unit(unit);
+  if (own != null && own.factor > 0) return own.factor;
   if (product.hasPack && code == unitCode(product.packUnit)) {
     return product.packQuantity;
   }
@@ -91,13 +94,19 @@ double? unitFactor(Product product, String unit) {
   return from.$2 / to.$2;
 }
 
-/// The product's own unit, its pack, and units that convert to it (গ্রাম for কেজি).
-List<String> unitChoicesFor(Product product) {
+/// The product's own unit, its pack, the owner's active units (only those for buying or selling
+/// when [purchase] is given) and units that convert to it (গ্রাম for কেজি).
+List<String> unitChoicesFor(Product product, {bool? purchase}) {
   final bn = RegExp(r'[\u0980-\u09ff]').hasMatch(product.unit);
   final base = _measures[unitCode(product.unit)]?.$1;
   return {
     product.unit,
     if (product.hasPack) product.packUnit,
+    for (final u in product.unitConfig.units)
+      if (u.active &&
+          u.factor > 0 &&
+          (purchase == null || (purchase ? u.purchase : u.sale)))
+        u.label(bn),
     for (final e in _measures.entries)
       if (base != null && e.value.$1 == base) bn ? bnUnitLabels[e.key]! : e.key,
   }.where((u) => u.isNotEmpty).fold<List<String>>([], (list, u) {
@@ -118,6 +127,22 @@ class BillLine {
        price = TextEditingController(
          text: pricePaisa == null ? '' : moneyInput(pricePaisa),
        );
+
+  /// A new line in the owner's default unit for this bill (হালি for a sale, কার্টন for a purchase).
+  factory BillLine.start(Product product, {required bool sale}) {
+    final config = product.unitConfig;
+    final name = sale ? config.defaultSaleUnit : config.defaultPurchaseUnit;
+    final line = BillLine(
+      product,
+      pricePaisa: sale ? product.sellingPricePaisa : product.purchasePricePaisa,
+    );
+    final unit = unitChoicesFor(product, purchase: !sale).where(
+      (u) => name.isNotEmpty && unitCode(u) == unitCode(name) ||
+          config.unit(name)?.named(u) == true,
+    );
+    if (unit.isNotEmpty) line.switchUnit(unit.first, sale: sale);
+    return line;
+  }
 
   final Product product;
   final TextEditingController quantity;
@@ -140,20 +165,63 @@ class BillLine {
     return p == null ? null : (p / _factor).round();
   }
 
-  int get totalPaisa => ((stockQuantity ?? 0) * (stockUnitPrice ?? 0)).round();
+  /// Priced per typed unit, as the server totals it (৳425 a ট্রে stays ৳425, not 30 x ৳14.17).
+  int get totalPaisa => converted
+      ? ((parseQuantity(quantity.text) ?? 0) * (parseMoneyPaisa(price.text) ?? 0))
+            .round()
+      : ((stockQuantity ?? 0) * (stockUnitPrice ?? 0)).round();
+
+  /// The owner's own unit on this line (হালি), if any.
+  ProductUnit? get ownUnit => product.unitConfig.unit(unit);
+
+  /// Typed amount breaks a whole-number rule (0.5 হালি, half an egg).
+  bool get wholeOnlyBroken {
+    final typed = parseQuantity(quantity.text);
+    if (typed == null) return false;
+    bool part(double v) => (v - v.roundToDouble()).abs() > 1e-9;
+    final own = ownUnit;
+    if (own != null && !own.fractional && part(typed)) return true;
+    return product.unitConfig.whole && part(stockQuantity ?? 0);
+  }
+
+  /// Price of one [unit] the owner set; null = calculated from the stock unit price.
+  int? setPriceFor(String next, {required bool sale}) {
+    if (!sale) return null;
+    if (product.hasPack &&
+        next == product.packUnit &&
+        product.packSellingPricePaisa > 0) {
+      return product.packSellingPricePaisa;
+    }
+    final own = product.unitConfig.unit(next);
+    return own != null && own.pricePaisa > 0 ? own.pricePaisa : null;
+  }
+
+  /// Typed in another unit than the product's stock unit (বস্তা, গ্রাম ...).
+  bool get converted => unitCode(unit) != unitCode(product.unit);
 
   /// Switches between stock unit and pack; the typed price follows (per kg ↔ per বস্তা).
-  void switchUnit(String next) {
+  /// On a sale a pack with its own price ([Product.packSellingPricePaisa]) uses that price.
+  void switchUnit(String next, {bool sale = false}) {
     if (next == unit) return;
     final perStock = stockUnitPrice;
     unit = next;
-    if (perStock != null) price.text = moneyInput((perStock * _factor).round());
+    final set = setPriceFor(next, sale: sale);
+    if (set != null) {
+      price.text = moneyInput(set);
+    } else if (perStock != null) {
+      price.text = moneyInput((perStock * _factor).round());
+    }
   }
 
   TransactionItemDraft toDraft() => TransactionItemDraft(
     productId: product.id,
     quantity: stockQuantity!,
     unitPricePaisa: stockUnitPrice!,
+    // Kept as typed so history shows "১ বস্তা", not only "২৫ কেজি".
+    enteredQuantity: converted ? parseQuantity(quantity.text) : null,
+    enteredUnit: converted ? unit : '',
+    unitFactor: converted ? _factor : null,
+    enteredPricePaisa: converted ? parseMoneyPaisa(price.text) : null,
   );
 
   void dispose() {
@@ -235,13 +303,14 @@ class QuantityStepper extends StatelessWidget {
 Widget unitDropdown(
   Product product,
   String value,
-  ValueChanged<String> onChanged,
-) => DropdownButtonFormField<String>(
+  ValueChanged<String> onChanged, {
+  bool? purchase,
+}) => DropdownButtonFormField<String>(
   isExpanded: true,
   initialValue: value,
   decoration: hxInput(),
   items: [
-    for (final unit in {...unitChoicesFor(product), value})
+    for (final unit in {...unitChoicesFor(product, purchase: purchase), value})
       DropdownMenuItem(value: unit, child: Text(unit)),
   ],
   onChanged: (next) => onChanged(next ?? product.unit),
@@ -463,7 +532,7 @@ class _PickerSheetState extends State<_PickerSheet> {
           if (removed != null) {
             removed.dispose();
           } else {
-            _selected[p.id] = BillLine(p, pricePaisa: price);
+            _selected[p.id] = BillLine.start(p, sale: !_purchase);
           }
         }),
         child: Padding(
@@ -478,7 +547,7 @@ class _PickerSheetState extends State<_PickerSheet> {
                   if (removed != null) {
                     removed.dispose();
                   } else {
-                    _selected[p.id] = BillLine(p, pricePaisa: price);
+                    _selected[p.id] = BillLine.start(p, sale: !_purchase);
                   }
                 }),
               ),
@@ -519,7 +588,10 @@ class _PickerSheetState extends State<_PickerSheet> {
                             child: unitDropdown(
                               p,
                               line.unit,
-                              (unit) => setState(() => line.switchUnit(unit)),
+                              (unit) => setState(
+                                () => line.switchUnit(unit, sale: !_purchase),
+                              ),
+                              purchase: _purchase,
                             ),
                           ),
                         ],

@@ -97,11 +97,13 @@ class MerchantOperationsController extends ChangeNotifier {
   Future<Product> saveProduct(
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   }) async {
     final stored = await _repository.saveProduct(
       _requireShop(),
       product,
       openingStock: openingStock,
+      openingPacks: openingPacks,
     );
     await refresh();
     // The reloaded record carries the opening stock; the saved one still says 0 in stock.
@@ -135,6 +137,11 @@ class MerchantOperationsController extends ChangeNotifier {
       reason: reason,
       note: note,
     );
+    await refresh();
+  }
+
+  Future<void> openPack(String productId, int packs, {String unit = ''}) async {
+    await _repository.openPack(_requireShop(), productId, packs, unit: unit);
     await refresh();
   }
 

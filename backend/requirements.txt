@@ -20,3 +20,7 @@ imageio-ffmpeg==0.8.2
 #   SayedShaun/bengali-whisper-medium-ct2  (~775 MB, Bangla speech to text)
 # It downloads from Hugging Face on the first voice request. To download it ahead of time, after pip install:
 #   python -c "from huggingface_hub import snapshot_download; snapshot_download('SayedShaun/bengali-whisper-medium-ct2')"
+
+# Google Drive backup: AES-256-GCM encryption and HTTPS calls to Google (docs/deployment/google_drive_backup.md).
+cryptography>=42
+httpx>=0.27

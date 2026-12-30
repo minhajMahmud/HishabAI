@@ -12,6 +12,7 @@ import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../widgets/product_row.dart';
+import '../widgets/unit_config_editor.dart';
 
 /// Same rule as the backend (ERR-INV-017): a refused photo would leave the product stuck in the upload queue.
 bool isProductPhoto(Uint8List bytes) {
@@ -76,6 +77,12 @@ class _AddProductScreenState extends State<AddProductScreen> {
         ? formatQuantity(_template!.packQuantity)
         : '',
   );
+  late final _packPrice = TextEditingController(
+    text: (_p?.packSellingPricePaisa ?? 0) > 0
+        ? moneyInput(_p!.packSellingPricePaisa)
+        : '',
+  );
+  late UnitConfig _units = _template?.unitConfig ?? const UnitConfig();
   late String _packUnit = (_template?.hasPack ?? false)
       ? _template!.packUnit
       : '';
@@ -89,6 +96,8 @@ class _AddProductScreenState extends State<AddProductScreen> {
     text: _p == null ? '' : formatQuantity(_p.minimumStock),
   );
   final _opening = TextEditingController();
+  // New product only: closed sacks per size in the opening stock; [_opening] is then the loose part.
+  final _openingPacks = <String, TextEditingController>{};
   late String? _supplierId = _template?.supplierId;
   late String? _imageId = _p?.imageId;
   late Uint8List? _photo = _p?.image;
@@ -109,11 +118,15 @@ class _AddProductScreenState extends State<AddProductScreen> {
       _brand,
       _unit,
       _packQuantity,
+      _packPrice,
       _purchase,
       _selling,
       _minimum,
       _opening,
     ]) {
+      c.dispose();
+    }
+    for (final c in _openingPacks.values) {
       c.dispose();
     }
     super.dispose();
@@ -209,17 +222,77 @@ class _AddProductScreenState extends State<AddProductScreen> {
                       ),
                     ),
                   ),
+                  Hx.gap,
+                  HxLabeled(
+                    s.packSellingPrice(_packUnit),
+                    child: HxField(
+                      child: TextFormField(
+                        controller: _packPrice,
+                        decoration: hxInput(hint: '0.00', money: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        // Empty = price per pack is pack size x unit price.
+                        validator: (value) =>
+                            (value ?? '').trim().isEmpty ||
+                                (parseMoneyPaisa(value!) ?? 0) > 0
+                            ? null
+                            : s.packSellingPrice(_packUnit),
+                      ),
+                    ),
+                  ),
                 ],
                 Hx.gap,
+                UnitConfigEditor(
+                  initial: _units,
+                  baseUnit: () => _unit.text.trim(),
+                  packUnit: () => _packUnit,
+                  onChanged: (config) => setState(() => _units = config),
+                ),
+                Hx.gap,
+                if (!editing)
+                  for (final (name, label, _) in _packSizes(s)) ...[
+                    HxLabeled(
+                      s.closedPacksOf(label),
+                      child: _field(
+                        _openingPacks.putIfAbsent(
+                          name,
+                          TextEditingController.new,
+                        ),
+                        s.closedPacksOf(label),
+                        quantity: true,
+                        hint: '0',
+                      ),
+                    ),
+                    Hx.gap,
+                  ],
                 HxPair(
                   HxLabeled(
-                    s.quantityLabel,
+                    _packSizes(s).isEmpty || editing
+                        ? s.quantityLabel
+                        : s.looseStockLabel,
                     child: editing
                         ? _readOnly('${formatQuantity(_p.stock)} ${_p.unit}')
                         : _field(_opening, s.quantityLabel, hint: '0'),
                   ),
                   HxLabeled(s.unit, child: _unitPicker(s)),
                 ),
+                if (!editing && _packSizes(s).isNotEmpty)
+                  ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _opening,
+                      ..._openingPacks.values,
+                    ]),
+                    builder: (context, _) => Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        s.totalStockIs(
+                          '${formatQuantity(_openingTotal(s))} ${_unitLabel(s)}',
+                        ),
+                        style: const TextStyle(color: AppColors.primary),
+                      ),
+                    ),
+                  ),
                 if (_customUnit) ...[
                   const SizedBox(height: 10),
                   _field(_unit, s.unit, required: true),
@@ -514,6 +587,28 @@ class _AddProductScreenState extends State<AddProductScreen> {
     }
   }
 
+  /// Sack sizes whose closed count is kept: (name, label, size). The pack first, then sealed units.
+  List<(String, String, double)> _packSizes(AppStrings s) {
+    final pack = parseQuantity(_packQuantity.text) ?? 0;
+    return [
+      if (_packUnit.isNotEmpty && pack > 0) (_packUnit, _packUnit, pack),
+      for (final u in _units.units)
+        if (u.sealed && u.active && u.factor > 0)
+          (u.name, u.label(s.isBn), u.factor),
+    ];
+  }
+
+  /// Loose + every closed sack x its size.
+  double _openingTotal(AppStrings s) {
+    var total = parseQuantity(_opening.text) ?? 0;
+    for (final (name, _, size) in _packSizes(s)) {
+      total +=
+          (parseQuantity(_openingPacks[name]?.text ?? '') ?? 0).floorToDouble() *
+          size;
+    }
+    return total;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final s = AppStrings.of(context);
@@ -542,15 +637,34 @@ class _AddProductScreenState extends State<AddProductScreen> {
           brand: _brand.text.trim(),
           packUnit: pack > 0 ? _packUnit : '',
           packQuantity: _packUnit.isEmpty ? 0 : pack,
+          packSellingPricePaisa: _packUnit.isEmpty
+              ? 0
+              : parseMoneyPaisa(_packPrice.text) ?? 0,
+          unitConfig: _units,
         ),
-        openingStock: _p == null ? parseQuantity(_opening.text) ?? 0 : 0,
+        openingStock: _p == null ? _openingTotal(s) : 0,
+        openingPacks: _p == null
+            ? {
+                for (final (name, _, _) in _packSizes(s))
+                  if ((parseQuantity(_openingPacks[name]?.text ?? '') ?? 0)
+                      case final n when n > 0)
+                    name: n.floorToDouble(),
+              }
+            : const {},
       );
       if (!mounted) return;
       showHxToast(context, s.saved);
       if (_another) {
         // Same base, category, unit, pack and supplier; a fresh variant with its own photo and prices.
         setState(() {
-          for (final c in [_variant, _brand, _opening, _purchase, _selling]) {
+          for (final c in [
+            _variant,
+            _brand,
+            _opening,
+            _purchase,
+            _selling,
+            ..._openingPacks.values,
+          ]) {
             c.clear();
           }
           _photo = null;

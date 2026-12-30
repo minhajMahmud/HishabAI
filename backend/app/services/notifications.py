@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.time import utcnow
-from app.models import Customer, Notification, Shop, Supplier
+from app.models import BackupConnection, Customer, Notification, Shop, Supplier
 from app.services import inventory, ledger
 from app.services.insights import forecast
 from app.services.context import Ctx
@@ -30,6 +30,9 @@ def refresh(db: Session, ctx: Ctx, shop: Shop) -> None:
             wanted.append(("cash_flow", shop.id, shop.shop_name, gap))
     except AppError:
         pass  # Too little history for an estimate: no cash-flow reminder.
+    backup = db.get(BackupConnection, ctx.shop_id)
+    if backup is not None and backup.last_error:
+        wanted.append(("backup_failed", shop.id, shop.shop_name, None))  # gone once a backup succeeds again
     still = {(kind, target) for kind, target, _, _ in wanted}
     unread = set()
     for n in db.scalars(select(Notification).where(

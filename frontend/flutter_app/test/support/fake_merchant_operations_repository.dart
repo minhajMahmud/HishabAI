@@ -93,6 +93,7 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
     String shopId,
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   }) async {
     savedProducts.add(product);
     openingStocks[product.id] = openingStock;
@@ -107,6 +108,16 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
     required String reason,
     required String note,
   }) async {}
+
+  final openedPacks = <(String, int)>[];
+
+  @override
+  Future<void> openPack(
+    String shopId,
+    String productId,
+    int packs, {
+    String unit = '',
+  }) async => openedPacks.add((productId, packs));
 
   @override
   Future<List<TransactionRecord>> transactions(String shopId) async =>

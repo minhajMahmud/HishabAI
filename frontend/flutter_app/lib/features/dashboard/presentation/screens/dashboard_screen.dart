@@ -199,6 +199,12 @@ class DashboardScreen extends StatelessWidget {
         );
 
         return Scaffold(
+          // AI advice sits bottom-right, always in reach, instead of a card at the end of the page.
+          floatingActionButton: _AiButton(
+            label: s.latestInsight,
+            hint: s.aiTipBody,
+            onTap: onInsights,
+          ),
           body: SafeArea(
             bottom: false,
             child: HxPage(
@@ -248,23 +254,9 @@ class DashboardScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 if (setup != null) ...[setup, Hx.gap],
-                HxInfoCard(
-                  color: AppColors.primaryLight,
-                  leading: const Icon(
-                    Icons.auto_awesome_outlined,
-                    size: 32,
-                    color: AppColors.primary,
-                  ),
-                  title: s.latestInsight,
-                  titleStyle: _title.copyWith(color: AppColors.primary),
-                  body: s.aiTipBody,
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    color: AppColors.primary,
-                  ),
-                  onTap: onInsights,
-                ),
                 ?nothingYet,
+                // Room so the AI button never covers the last card.
+                const SizedBox(height: 72),
               ],
             ),
           ),
@@ -272,6 +264,79 @@ class DashboardScreen extends StatelessWidget {
       },
     );
   }
+}
+
+/// Premium "এআই পরামর্শ" button: brand gradient pill with a sparkle mark.
+class _AiButton extends StatelessWidget {
+  const _AiButton({
+    required this.label,
+    required this.hint,
+    required this.onTap,
+  });
+
+  final String label;
+  final String hint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: hint,
+    child: Semantics(
+      button: true,
+      label: label,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: AppColors.brandGradient,
+          borderRadius: BorderRadius.circular(30),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.35),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(30),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 18, 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome,
+                      size: 20,
+                      color: Color(0xFFFFD66B),
+                    ),
+                  ),
+                  ExcludeSemantics(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Card and section titles on the dashboard.

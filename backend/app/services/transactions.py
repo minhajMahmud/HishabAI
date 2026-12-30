@@ -2,7 +2,7 @@
 Records are never deleted; cancellation and correction append reversing entries."""
 from collections import defaultdict
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.time import as_utc, occurred_at, utcnow
 from app.core.validators import PAYMENT_METHODS
-from app.models import Product, Transaction, TransactionItem
+from app.models import InventoryMovement, Product, Transaction, TransactionItem
 from app.schemas.business import MAX_PAISA, ItemOut, ReturnIn, TransactionIn, TransactionOut
 from app.services import inventory, ledger, parties
 from app.services.audit import audit
@@ -26,7 +26,11 @@ def to_out(t: Transaction, duplicate: bool = False) -> TransactionOut:
         status=t.status, cancel_reason=t.cancel_reason, corrects_id=t.corrects_id, returns_id=t.returns_id,
         duplicate=duplicate,
         items=[ItemOut(product_id=i.product_id, quantity=float(i.quantity), unit_price_paisa=i.unit_price_paisa,
-                       total_paisa=i.total_paisa) for i in t.items])
+                       total_paisa=i.total_paisa,
+                       entered_quantity=None if i.entered_quantity is None else float(i.entered_quantity),
+                       entered_unit=i.entered_unit or "",
+                       unit_factor=None if i.unit_factor is None else float(i.unit_factor),
+                       entered_price_paisa=i.entered_price_paisa) for i in t.items])
 
 
 RETURN_OF = {"sale": "saleReturn", "purchase": "purchaseReturn"}
@@ -37,6 +41,45 @@ LEDGER_SIGN = {"sale": 1, "purchase": 1, "saleReturn": -1, "purchaseReturn": -1,
 
 def line_total(quantity: Decimal, unit_price: int) -> int:
     return int((quantity * unit_price).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _entered(item) -> tuple[Decimal, str, Decimal] | None:
+    """The line as typed ("1 বস্তা" x 25 = 25 কেজি). It must agree with the stock quantity; it never changes stock."""
+    if item.entered_quantity is None and item.unit_factor is None and not item.entered_unit.strip():
+        return None
+    if item.entered_quantity is None or item.unit_factor is None or not item.entered_unit.strip():
+        raise AppError("ERR-TRANS-008")
+    entered = inventory.quantity(item.entered_quantity, "ERR-TRANS-008")
+    try:
+        factor = Decimal(str(item.unit_factor)).quantize(Decimal("0.000001"))
+    except InvalidOperation:
+        raise AppError("ERR-TRANS-008") from None
+    if entered <= 0 or not factor.is_finite() or factor <= 0 or factor >= Decimal("1e9"):
+        raise AppError("ERR-TRANS-008")
+    # One rounding step of the stock quantity (0.001) is the most the two may differ.
+    if abs(entered * factor - inventory.quantity(item.quantity, "ERR-TRANS-008")) > inventory.QTY:
+        raise AppError("ERR-TRANS-008")
+    return entered, item.entered_unit.strip(), factor
+
+
+def item_total(item, qty: Decimal, price: int) -> int:
+    """A price per typed unit (৳58 a হালি) is the line's own price: total = typed quantity x it, no drift."""
+    if item.entered_price_paisa is None:
+        return line_total(qty, price)
+    if item.entered_price_paisa < 0 or _entered(item) is None:
+        raise AppError("ERR-TRANS-009")
+    return line_total(_entered(item)[0], item.entered_price_paisa)
+
+
+def _whole_only(product: Product, item, qty: Decimal) -> None:
+    """Owner rules: eggs never in halves; a হালি only whole unless the owner allows fractions."""
+    config = product.unit_config or {}
+    if config.get("whole") and qty != qty.to_integral_value():
+        raise AppError("ERR-TRANS-023")
+    entered = _entered(item)
+    unit = inventory.unit_named(product, entered[1]) if entered else None
+    if unit and not unit.get("fractional") and entered[0] != entered[0].to_integral_value():
+        raise AppError("ERR-TRANS-023")
 
 
 def _validate(data: TransactionIn, source: str) -> tuple[list[tuple[str, Decimal, int, int | None]], int]:
@@ -66,8 +109,9 @@ def _validate(data: TransactionIn, source: str) -> tuple[list[tuple[str, Decimal
                 raise AppError("ERR-TRANS-009")
             if item.selling_price_paisa is not None and (data.kind != "purchase" or item.selling_price_paisa <= 0):
                 raise AppError("ERR-INV-009")
+            _entered(item)
             lines.append((item.product_id, qty, item.unit_price_paisa, item.selling_price_paisa))
-        total = sum(line_total(q, p) for _, q, p, _ in lines)
+        total = sum(item_total(item, q, p) for item, (_, q, p, _) in zip(data.items, lines))
     adjustments = (data.discount_paisa, data.tax_paisa, data.charges_paisa)
     if any(a < 0 for a in adjustments):
         raise AppError("ERR-TRANS-010")
@@ -132,6 +176,9 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
         if not product.active:
             raise AppError("ERR-TRANS-003", 404)
         products[product_id] = product
+    # A sale already made offline is a fact: it syncs even if the owner tightened the rule since.
+    for item, (product_id, qty, _, _) in zip(data.items, lines) if source != "sync" else ():
+        _whole_only(products[product_id], item, qty)
     if data.kind == "sale":
         needed: dict[str, Decimal] = defaultdict(Decimal)
         for product_id, qty, _, _ in lines:
@@ -153,12 +200,19 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
     db.add(transaction)
     db.flush()
     for position, (product_id, qty, price, selling) in enumerate(lines):
+        product = products[product_id]
+        entered = _entered(data.items[position])
+        entered_quantity, entered_unit, factor = entered or (None, "", None)
         db.add(TransactionItem(shop_id=ctx.shop_id, transaction_id=transaction.id, product_id=product_id,
                                position=position, quantity=qty, unit_price_paisa=price,
-                               total_paisa=line_total(qty, price)))
-        inventory.add_movement(db, ctx, product_id=product_id, change=-qty if data.kind == "sale" else qty,
-                               kind=data.kind, reason=data.kind, at=at, transaction_id=transaction.id)
-        product = products[product_id]
+                               total_paisa=item_total(data.items[position], qty, price),
+                               entered_quantity=entered_quantity, entered_unit=entered_unit, unit_factor=factor,
+                               entered_price_paisa=data.items[position].entered_price_paisa))
+        change = -qty if data.kind == "sale" else qty
+        pack = inventory.pack_named(product, entered_unit)
+        inventory.add_movement(db, ctx, product_id=product_id, change=change, kind=data.kind, reason=data.kind,
+                               at=at, transaction_id=transaction.id,
+                               typed={pack: entered_quantity} if pack else None)
         if data.kind == "purchase" and selling is not None and (
                 product.purchase_price_paisa, product.selling_price_paisa) != (price, selling):
             product.purchase_price_paisa, product.selling_price_paisa = price, selling
@@ -196,13 +250,26 @@ def cancel(db: Session, ctx: Ctx, transaction_id: str, reason: str, at: datetime
     if _returns(db, transaction.id):
         raise AppError("ERR-TRANS-022", 409)
     when = occurred_at(at, "ERR-TRANS-014")
+    # Sealed packs the transaction moved, per product, so the cancellation moves them back.
+    moved: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    for m in db.scalars(select(InventoryMovement).where(InventoryMovement.transaction_id == transaction.id)):
+        for name, n in inventory.movement_packs(inventory.get_product(db, ctx, m.product_id), m).items():
+            moved[m.product_id][name] += n
     for item in sorted(transaction.items, key=lambda i: i.product_id):
-        inventory.get_product(db, ctx, item.product_id, lock=True)
+        product = inventory.get_product(db, ctx, item.product_id, lock=True)
         reverse = -STOCK_SIGN[transaction.kind] * item.quantity
-        if inventory.stock(db, ctx.shop_id, item.product_id) + reverse < 0:
+        on_hand = inventory.stock(db, ctx.shop_id, item.product_id)
+        if on_hand + reverse < 0:
             raise AppError("ERR-TRANS-018", 409)
+        # Packs the sale took go back closed; packs a purchase brought in leave (opening others if they are gone).
+        back = moved.pop(item.product_id, {})
+        packs = {k: -v for k, v in back.items() if v < 0}
+        if any(v > 0 for v in back.values()):
+            packs = inventory.pack_plan(product, on_hand, inventory.sealed(db, ctx.shop_id, item.product_id), reverse,
+                                        {k: v for k, v in back.items() if v > 0})
         inventory.add_movement(db, ctx, product_id=item.product_id, change=reverse, kind="cancellation",
-                               reason=f"Cancellation: {reason}"[:255], at=when, transaction_id=transaction.id)
+                               reason=f"Cancellation: {reason}"[:255], at=when, transaction_id=transaction.id,
+                               packs=packs)
     if transaction.due_paisa > 0:
         party = {"customer_id": transaction.customer_id, "supplier_id": transaction.supplier_id}
         reverse_due = -LEDGER_SIGN[transaction.kind] * transaction.due_paisa

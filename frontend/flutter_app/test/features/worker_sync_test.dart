@@ -97,6 +97,7 @@ class _QueueingRepository extends FakeMerchantOperationsRepository {
     String shopId,
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   }) async {
     saved.add(product);
     queue.add(

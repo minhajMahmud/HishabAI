@@ -1,9 +1,11 @@
+import json
 from typing import Literal
 
 from fastapi import APIRouter
 
 from app.api.deps import DB, CurrentStaffShop, staff_with
-from app.schemas.business import MovementOut, PriceOut, ProductImageOut, ProductIn, ProductOut, StockAdjustIn
+from app.schemas.business import (MovementOut, PackOpenIn, PriceOut, ProductImageOut, ProductIn, ProductOut,
+                                  StockAdjustIn)
 from app.services import inventory
 
 router = APIRouter(prefix="/products", tags=["inventory"])
@@ -68,4 +70,20 @@ def adjust_stock(data: StockAdjustIn, ctx: CanInventory, db: DB):
     db.commit()
     return MovementOut(id=movement.id, product_id=movement.product_id, transaction_id=None,
                        quantity_change=float(movement.quantity_change), kind=movement.kind, reason=movement.reason,
-                       note=movement.note, occurred_at=movement.occurred_at)
+                       note=movement.note, occurred_at=movement.occurred_at,
+                       pack_change=float(movement.pack_change or 0), unit_packs=_unit_packs(movement))
+
+
+@router.post("/open-pack", response_model=MovementOut, status_code=201)
+def open_pack(data: PackOpenIn, ctx: CanInventory, db: DB):
+    """Open whole packs into loose stock (1 বস্তা -> 25 কেজি loose). Total stock stays the same."""
+    movement, _ = inventory.open_pack(db, ctx, data)
+    db.commit()
+    return MovementOut(id=movement.id, product_id=movement.product_id, transaction_id=None,
+                       quantity_change=0, kind=movement.kind, reason=movement.reason, note=movement.note,
+                       occurred_at=movement.occurred_at, pack_change=float(movement.pack_change),
+                       unit_packs=_unit_packs(movement))
+
+
+def _unit_packs(movement) -> dict[str, float]:
+    return {k: float(v) for k, v in json.loads(movement.unit_packs).items()} if movement.unit_packs else {}

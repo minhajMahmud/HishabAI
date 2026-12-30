@@ -19,6 +19,7 @@ from app.schemas.business import (
     PaymentIn,
     ProductIn,
     ReturnIn,
+    PackOpenIn,
     StockAdjustIn,
     SupplierIn,
     TransactionIn,
@@ -66,6 +67,7 @@ HANDLERS: dict[str, tuple[type[BaseModel], Callable[[Session, Ctx, BaseModel], b
     "supplier.upsert": (SupplierIn, _upsert(parties.save_supplier)),
     "product.upsert": (ProductIn, _upsert(inventory.save_product)),
     "stock.adjust": (StockAdjustIn, lambda db, ctx, p: inventory.adjust_stock(db, ctx, p)[1]),
+    "stock.openPack": (PackOpenIn, lambda db, ctx, p: inventory.open_pack(db, ctx, p)[1]),
     "transaction.create": (TransactionIn, lambda db, ctx, p: transactions.create(db, ctx, p, source="sync")[1]),
     "transaction.cancel": (CancelOp, _upsert(lambda db, ctx, p: transactions.cancel(db, ctx, p.id, p.reason))),
     "transaction.return": (ReturnOp, lambda db, ctx, p: transactions.return_(db, ctx, p.transaction_id, p)[1]),
@@ -95,7 +97,7 @@ def _log(db: Session, ctx: Ctx, op: SyncOperationIn, digest: str, status: str, e
 # None = owner only.
 OP_PERMISSION: dict[str, str | None] = {
     "customer.upsert": "customers", "customer.set_active": "customers", "supplier.upsert": "suppliers",
-    "product.upsert": "inventory", "stock.adjust": "inventory", "payment.create": "payments",
+    "product.upsert": "inventory", "stock.adjust": "inventory", "stock.openPack": "inventory", "payment.create": "payments",
     "transaction.cancel": "corrections", "transaction.return": "corrections", "due.adjust": None,
 }
 

@@ -104,6 +104,14 @@ class _HishabAppState extends State<HishabApp> {
         ? const DemoInvoiceOcrDataSource()
         : ApiInvoiceOcrDataSource(_api),
     syncNow: _sync?.syncNow,
+    journal: _api == null
+        ? null
+        : (period) async => ((await _api.get(
+                    '/finance/journal',
+                    query: {'period': period},
+                  ))
+                  as Map)
+              .cast<String, dynamic>(),
     customerPortal:
         widget.customerPortalRepository ??
         (_api == null

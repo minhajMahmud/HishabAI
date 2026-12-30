@@ -17,9 +17,14 @@ class InsightsScreen extends StatefulWidget {
   const InsightsScreen({
     super.key,
     this.dataSource = const DemoInsightDataSource(),
+    this.syncFirst,
   });
 
   final InsightDataSource dataSource;
+
+  /// Sends this device's unsynced records first, so the analysis sees every sale; returns an SRS
+  /// error ID when something did not go through (insights then use what the server already has).
+  final Future<String?> Function()? syncFirst;
 
   @override
   State<InsightsScreen> createState() => _InsightsScreenState();
@@ -29,6 +34,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   BusinessInsightCategory? _filter;
   late Future<List<BusinessInsight>> _loading;
   bool _started = false;
+  String? _syncError;
 
   @override
   void didUpdateWidget(covariant InsightsScreen oldWidget) {
@@ -48,9 +54,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
   }
 
   void _load() {
-    _loading = widget.dataSource.loadDemonstrations(
-      isBangla: AppStrings.of(context).isBn,
-    );
+    final isBangla = AppStrings.of(context).isBn;
+    _loading = () async {
+      final error = await widget.syncFirst?.call();
+      if (mounted) setState(() => _syncError = error);
+      return widget.dataSource.loadDemonstrations(isBangla: isBangla);
+    }();
   }
 
   @override
@@ -90,6 +99,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
             children: [
               if (widget.dataSource.isDemonstration) ...[
                 HxNotice(tone: HxTone.info, title: s.demoInsightsNotice),
+                Hx.gap,
+              ] else ...[
+                HxNotice(
+                  tone: _syncError == null ? HxTone.info : HxTone.warning,
+                  title: _syncError == null
+                      ? s.insightsFromYourData
+                      : s.insightsSyncFailed,
+                ),
                 Hx.gap,
               ],
               HxChipBar(

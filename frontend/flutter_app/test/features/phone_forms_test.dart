@@ -25,6 +25,7 @@ class _SavingRepository extends FakeMerchantOperationsRepository {
     String shopId,
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   }) async {
     saved.add(product);
     return product;

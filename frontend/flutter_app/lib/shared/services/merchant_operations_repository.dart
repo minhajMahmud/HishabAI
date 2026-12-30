@@ -26,6 +26,7 @@ abstract interface class MerchantOperationsRepository {
     String shopId,
     Product product, {
     double openingStock = 0,
+    Packs openingPacks = const {},
   });
   Future<void> adjustStock(
     String shopId,
@@ -33,6 +34,15 @@ abstract interface class MerchantOperationsRepository {
     required double actualStock,
     required String reason,
     required String note,
+  });
+
+  /// Opens whole sealed packs into loose stock (negative: repacks loose stock); total stock does not change.
+  /// [unit] names the pack size; empty = the product's pack.
+  Future<void> openPack(
+    String shopId,
+    String productId,
+    int packs, {
+    String unit = '',
   });
 
   Future<List<TransactionRecord>> transactions(String shopId);
