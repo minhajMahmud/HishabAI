@@ -498,4 +498,133 @@ void main() {
     expect(saved.single.$1.customerId, isNull);
     expect(saved.single.$1.paidPaisa, 13000);
   });
+
+  testWidgets(
+    'a memo line in dozens is booked as pieces with the dozen and its price kept',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final source = _LiveSource();
+      final operations = MerchantOperationsController(
+        FakeMerchantOperationsRepository(
+          suppliers: const [Supplier(id: 'supplier', name: 'Supply Co')],
+          products: const [
+            Product(
+              id: 'egg',
+              name: 'Egg',
+              category: 'Grocery',
+              unit: 'পিস',
+              purchasePricePaisa: 1000,
+              sellingPricePaisa: 1200,
+              minimumStock: 1,
+              stock: 0,
+            ),
+            Product(
+              id: 'duck-egg',
+              name: 'Duck Egg',
+              category: 'Grocery',
+              unit: 'পিস',
+              purchasePricePaisa: 1500,
+              sellingPricePaisa: 1800,
+              minimumStock: 1,
+              stock: 0,
+            ),
+          ],
+        ),
+      );
+      await operations.load('shop-1');
+      final hooks = <Future<void> Function()?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          home: InvoiceVerificationScreen(
+            operations: operations,
+            extraction: InvoiceExtraction(
+              id: 'inv-1',
+              supplierName: 'Supply Co',
+              invoiceNumber: 'M-7',
+              invoiceDate: DateTime(2026, 12, 1),
+              documentType: 'PURCHASE_INVOICE',
+              paidPaisa: 60000,
+              lines: const [
+                InvoiceExtractionLine(
+                  productName: 'ডিম',
+                  quantity: 5,
+                  unit: 'ডজন',
+                  purchasePricePaisa: 12000,
+                  matchedProductId: 'egg',
+                ),
+                InvoiceExtractionLine(
+                  productName: 'ডিম',
+                  quantity: 1,
+                  purchasePricePaisa: 1500,
+                  candidates: [('egg', 'Egg'), ('duck-egg', 'Duck Egg')],
+                ),
+                InvoiceExtractionLine(
+                  productName: 'ডিম',
+                  quantity: 24,
+                  purchasePricePaisa: 4500,
+                  matchedProductId: 'duck-egg',
+                  writtenTotalPaisa: 10800, // the reader lost a 0 of 1080/-
+                  expectedTotalPaisa: 108000,
+                  calculatedTotal: false,
+                ),
+                InvoiceExtractionLine(
+                  productName: 'ডিম',
+                  quantity: 1,
+                  purchasePricePaisa: 1500,
+                  matchedProductId: 'duck-egg',
+                  calculatedTotal: true,
+                ),
+              ],
+            ),
+            dataSource: source,
+            onConfirmDraft: (_, beforeSave) => hooks.add(beforeSave),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('= 60 পিস'), findsOneWidget); // never 5 pieces
+      expect(find.text(en.totalNotWritten), findsOneWidget);
+      // A written amount that disagrees with quantity x rate is shown, never replaced.
+      expect(
+        find.text(
+          en.memoAmountDiffers(formatMoney(10800), formatMoney(108000)),
+        ),
+        findsOneWidget,
+      );
+      // Two products fit the second line: nothing is picked until the merchant taps one.
+      expect(find.text(en.chooseProduct), findsOneWidget);
+      await tester.tap(find.widgetWithText(ActionChip, 'Duck Egg'));
+      await tester.pumpAndSettle();
+      for (final field
+          in find
+              .widgetWithText(TextFormField, en.sellingPrice)
+              .evaluate()
+              .toList()) {
+        await tester.enterText(find.byWidget(field.widget), '20');
+      }
+      await tester.pumpAndSettle();
+      await tapConfirm(tester);
+      await hooks.single!();
+      final items = (source.confirmed.single['transaction'] as Map)['items'];
+      expect(items[0], {
+        'product_id': 'egg',
+        'quantity': 60.0,
+        'unit_price_paisa': 1000,
+        'selling_price_paisa': 2000,
+        'entered_quantity': 5.0,
+        'entered_unit': 'ডজন',
+        'unit_factor': 12.0,
+        'entered_price_paisa': 12000,
+      });
+      expect(items[1]['product_id'], 'duck-egg');
+      expect(
+        items[2]['quantity'],
+        24,
+      ); // posted as quantity x rate, as the merchant left it
+      expect(items[1].containsKey('entered_unit'), isFalse);
+    },
+  );
 }

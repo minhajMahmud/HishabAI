@@ -128,6 +128,15 @@ InvoiceExtraction invoiceFromJson(
           productName: line['product_name'] as String,
           quantity: (line['quantity'] as num).toDouble(),
           purchasePricePaisa: line['unit_price_paisa'] as int,
+          unit: line['unit'] as String?,
+          matchedProductId: line['matched_product_id'] as String?,
+          candidates: [
+            for (final c in (line['candidates'] as List? ?? const []))
+              ((c as Map)['id'] as String, c['name'] as String),
+          ],
+          calculatedTotal: line['total_source'] == 'calculated',
+          writtenTotalPaisa: line['total_paisa'] as int?,
+          expectedTotalPaisa: line['expected_total_paisa'] as int?,
         ),
     ],
   );

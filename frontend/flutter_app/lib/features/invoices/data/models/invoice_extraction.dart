@@ -91,9 +91,33 @@ class InvoiceExtractionLine {
     required this.productName,
     required this.quantity,
     required this.purchasePricePaisa,
+    this.unit,
+    this.matchedProductId,
+    this.candidates = const [],
+    this.calculatedTotal = false,
+    this.writtenTotalPaisa,
+    this.expectedTotalPaisa,
   });
 
   final String productName;
   final double quantity;
+
+  /// Price per [unit] as written (৳120 a ডজন).
   final int purchasePricePaisa;
+
+  /// The unit written on the memo (ডজন, kg), null when none was written.
+  final String? unit;
+
+  /// Set by the server only when one catalogue product clearly fits.
+  final String? matchedProductId;
+
+  /// Products that could fit when the server could not decide: (id, name).
+  final List<(String, String)> candidates;
+
+  /// The line total was not written: quantity x price was worked out.
+  final bool calculatedTotal;
+
+  /// The amount written on the memo, and quantity x rate when the two differ (never replaced: the merchant decides).
+  final int? writtenTotalPaisa;
+  final int? expectedTotalPaisa;
 }

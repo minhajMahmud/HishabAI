@@ -16,3 +16,9 @@ String? readLastSection() => web.window.sessionStorage.getItem(_sectionKey);
 
 void writeLastSection(String name) =>
     web.window.sessionStorage.setItem(_sectionKey, name);
+
+// Google's sign-in page, opened beside the app so the app keeps its state.
+bool openInNewTab(String url) {
+  web.window.open(url, '_blank');
+  return true;
+}

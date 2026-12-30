@@ -15,7 +15,9 @@ from ai_services.ocr.pdf import PdfRejected, page_count, read_pdf_lines
 from ai_services.ocr.tesseract import OcrUnavailable, extract_fields_with_llm
 from ai_services.ocr.vision import model_name as vision_model
 from ai_services.ocr.vision import transcribe_image
+from ai_services.shared.text import normalize, tokens
 from ai_services.transaction_parser.document_voice import link
+from ai_services.transaction_parser.parser import _resolve as resolve_product
 from app.config.settings import Settings
 from app.core.errors import AppError
 from app.core.time import utcnow
@@ -173,9 +175,15 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
                 # Its lines carry no boxes and every value it yields must be reviewed.
                 seen = transcribe_image(str(path), timeout=max(30, settings.ai_timeout_seconds - 60))
                 if seen:
-                    lines, boxes, confidence, reader = seen, [], None, f"vision/{vision_model()}"
-                    warnings.append("read_by_vision_ai")
+                    (lines, read_warnings), boxes, confidence = seen, [], None
+                    reader = f"vision/{vision_model()}"
+                    warnings += ["read_by_vision_ai", *read_warnings]
         fields = extract_fields_with_llm(lines, products=products, suppliers=suppliers)
+        for line in fields["lines"]:
+            # Same matcher as voice (Bangla, Banglish, spelling); never a new product, never a guess between two.
+            match, candidates = resolve_product(tokens(normalize(line["product_name"])), products)
+            line["matched_product_id"] = match["id"] if match else None
+            line["candidates"] = candidates
         document = classify(lines, shop.shop_name if shop else "")
         regions = _regions(fields, lines, boxes)
         scores, low = _field_confidence(regions)

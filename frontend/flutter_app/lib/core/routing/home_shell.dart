@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../network/api_client.dart';
 import '../network/session_store_io.dart'
     if (dart.library.js_interop) '../network/session_store_web.dart';
 
@@ -64,6 +65,7 @@ class HomeShell extends StatefulWidget {
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
     this.syncNow,
     this.journal,
+    this.backupApi,
     this.role = AppRole.shopOwner,
     this.userName = '',
     this.shopRepository,
@@ -80,6 +82,7 @@ class HomeShell extends StatefulWidget {
   final CashFlowForecastDataSource cashFlowDataSource;
   final InvoiceOcrDataSource invoiceOcrDataSource;
   final JournalLoader? journal;
+  final ApiClient? backupApi;
 
   /// Uploads pending offline records; null when no backend is configured.
   final Future<String?> Function(String shopId)? syncNow;
@@ -565,7 +568,10 @@ class _HomeShellState extends State<HomeShell> {
       color: AppColors.scan,
       title: s.dataAndBackup,
       onTap: () =>
-          _push(context, DataBackupScreen(operations: widget.operations)),
+          _push(context, DataBackupScreen(
+            operations: widget.operations,
+            api: widget.backupApi,
+          )),
     ),
     MenuEntry.workers => _MoreRow(
       icon: Icons.people_outline,

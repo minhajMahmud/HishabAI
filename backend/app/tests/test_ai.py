@@ -66,7 +66,9 @@ def test_invoice_ocr_requires_confirmation_before_purchase(client, merchant, mon
     inv = r.json()
     assert (inv["status"], inv["invoice_number"], inv["invoice_date"], inv["verified"]) == (
         "EXTRACTED", "INV-778", "2026-11-28", False)
-    assert inv["lines"] == [{"product_name": "Sugar", "quantity": 10, "unit_price_paisa": 9500, "total_paisa": 95000}]
+    assert inv["lines"] == [{"product_name": "Sugar", "quantity": 10, "unit_price_paisa": 9500, "total_paisa": 95000,
+                             "unit": None, "total_source": "written", "matched_product_id": p["id"],
+                             "candidates": [], "expected_total_paisa": None}]
     # Extraction alone changes no stock.
     assert client.get(f"{API}/products/{p['id']}", headers=merchant).json()["stock"] == 0
     confirm = {"invoice_number": "INV-778", "invoice_date": "2026-11-28", "transaction": {

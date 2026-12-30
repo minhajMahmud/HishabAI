@@ -106,13 +106,16 @@ _CURRENCY = (("USD", re.compile(r"\$|\busd\b", re.IGNORECASE)), ("INR", re.compi
              ("EUR", re.compile(r"€|\beur\b", re.IGNORECASE)), ("CNY", re.compile(r"¥|\brmb\b|\bcny\b|元", re.IGNORECASE)),
              ("AED", re.compile(r"\baed\b|\bsar\b|د\.إ|ر\.س", re.IGNORECASE)))
 # Quantity and price need a separator ("10 70", "10 kg 70", "10x70"): "Paid 200" is not qty 20 at price 0.
-_ITEM = re.compile(r"^(?:\d+[.)]\s*)?(?P<name>[^\d]{2,}?)\s+(?P<qty>" + _NUMBER + r")"
-                   r"(?:\s*[^\d\s.]{1,8}\s+|\s*[x×]\s*|\s+)(?P<price>" + _NUMBER + r")(?:(?:\s*=\s*|\s+)(?P<total>"
+_ITEM = re.compile(r"^(?:\d+[.)]\s*)?(?P<name>(?=\S*[^\W\d_])(?:[^\d\s]{2,}|\S*[^\W\d_]\S*)(?:\s+\S+)*?)\s+(?P<qty>" + _NUMBER + r")"
+                   r"(?:\s*(?P<unit>[^\d\s.]{1,8}\.?)\s+|\s*[x×]\s*|\s+)(?P<price>" + _NUMBER + r")(?:(?:\s*=\s*|\s+)(?P<total>"
                    + _NUMBER + r"))?\s*$",
                    re.IGNORECASE)
-_SKIP = re.compile(r"total|মোট|subtotal|vat|tax|discount|ছাড়|invoice|চালান|date|তারিখ|qty|পরিমাণ|paid|due|balance|"
-                   r"change|received|advance|phone|mobile|tel|cell|fax|e-?mail|address|bin|tin|reg|জমা|বাকি|বকেয়া|"
-                   r"পরিশোধ|ফোন|মোবাইল|ঠিকানা", re.IGNORECASE)
+# Short English words only as whole words: "Tin", "Black Note Book" and "Celluloid" are products (real memos).
+_SKIP = re.compile(r"total|মোট|subtotal|discount|ছাড়|invoice|চালান|তারিখ|পরিমাণ|paid|balance|"
+                   r"change|received|advance|phone|mobile|e-?mail|address|জমা|বাকি|বকেয়া|"
+                   r"পরিশোধ|ফোন|মোবাইল|ঠিকানা|(?<![a-z])(?:vat|tax|date|qty|due|tel|cell|fax)(?![a-z])|"
+                   r"(?<![a-z])(?:bin|tin|reg)\s*(?:no\.?)?\s*[:#-]",
+                   re.IGNORECASE)
 _MOBILE = re.compile(r"(?:\+?88)?01\d{3}[\s-]?\d{6}")  # Bangladeshi mobile number, never an item row
 # The buyer on a memo the shop wrote for its customer. Never the header: that is whoever issued the paper.
 _BUYER = re.compile(r"(?:ক্রেতার?\s*(?:নাম)?|customer(?:\s*name)?|buyer|sold\s*to|bill\s*to|জনাব|^\s*(?:name|নাম))"
@@ -148,13 +151,16 @@ def normalize_lines(lines: list[str]) -> list[str]:
 
 
 _ALTERNATIVES = re.compile(r"\[([^\[\]|]+(?:\|[^\[\]|]+)+)\]")  # "[1500|15000]": a reader could not decide
+_STRUCK = re.compile(r"~~[^~]*~~")  # crossed-out on paper (the vision reader marks it so): never a value
+_NOT_UNITS = {"x", "×", "@", "=", "/-", "-", ":"}
 
 
 def extract_fields(lines: list[str]) -> dict:
     """Deterministic fields from OCR lines. Missing values stay None (never 0); arithmetic that does not add up
     is reported in warnings for the merchant, never silently corrected. "sources" maps each field (and each item)
     to the index of the line it was read from, so the UI can show the evidence."""
-    normalized = normalize_lines(lines)
+    struck = any(_STRUCK.search(line) for line in lines)
+    normalized = normalize_lines([_STRUCK.sub(" ", line) for line in lines])
     uncertain = [{"line": i, "options": m.group(1).split("|")}
                  for i, line in enumerate(normalized) for m in _ALTERNATIVES.finditer(line)]
     normalized = [_ALTERNATIVES.sub("?", line) for line in normalized]  # an undecided value is not a value
@@ -223,7 +229,9 @@ def extract_fields(lines: list[str]) -> dict:
         sources.pop(key, None)
     items, warnings, item_sources = [], [], []
     skip_more = re.compile(r"previous|prev|পূর্বের|আগের|delivery|shipping|transport|charge|ভাড়া|ডেলিভারি|"
-                           r"trx|txn|ref|cheque|চেক|bkash|বিকাশ|nagad|note|remark|মন্তব্য", re.IGNORECASE)
+                           r"cheque|চেক|bkash|বিকাশ|nagad|remark|মন্তব্য|"
+                           r"(?<![a-z])(?:trx|txn)(?![a-z])|(?<![a-z])(?:ref|note)\s*(?:no\.?)?\s*[:#-]",
+                           re.IGNORECASE)
     buyer_line = sources.get("customer_name")
     for i, line in enumerate(normalized):
         if _SKIP.search(line) or _MOBILE.search(line) or skip_more.search(line) or i == buyer_line:
@@ -235,15 +243,28 @@ def extract_fields(lines: list[str]) -> dict:
         line_total = Decimal(match.group("total")) if match.group("total") else None
         if qty <= 0:
             continue
-        # "name qty total" layouts: if the last number equals qty*price treat price as unit price.
-        if line_total is not None and qty * price != line_total and price != line_total:
-            warnings.append("line_arithmetic_mismatch")  # kept out of the lines; the merchant re-enters it
+        if line_total is None and not match.group("unit") and qty >= 1000:
+            # "SMS ENTERPRISE 1720 1911176": a memo or phone number, not 1720 of something (seen on a real memo).
+            warnings.append("number_not_item")
             continue
+        # "name qty total" layouts: if the last number equals qty*price treat price as unit price.
+        # The written amount is kept as written and the worked-out one beside it: the merchant decides, nothing
+        # is replaced. (Dropping the row lost most rows of handwritten memos, where one digit is often misread.)
+        mismatch = line_total is not None and qty * price != line_total and price != line_total
+        if mismatch:
+            warnings.append("line_arithmetic_mismatch")
+        unit = (match.group("unit") or "").strip(" :-/.") or None  # "12P." is 12 P
         items.append({"product_name": match.group("name").strip(" :-"), "quantity": float(qty),
+                      "unit": None if unit is None or unit.casefold() in _NOT_UNITS else unit,
                       "unit_price_paisa": _paisa(str(price)),
-                      "total_paisa": _paisa(str(line_total if line_total is not None else qty * price))})
+                      "total_paisa": _paisa(str(line_total if line_total is not None else qty * price)),
+                      # written on the paper, or quantity x price worked out here: never mixed up
+                      "total_source": "written" if line_total is not None else "calculated",
+                      **({"expected_total_paisa": _paisa(str(qty * price))} if mismatch else {})})
         item_sources.append(i)
     sources["lines"] = item_sources
+    if struck:
+        warnings.append("crossed_out_text")
     discount = adjustments.get("discount_paisa", 0)
     extra = adjustments.get("tax_paisa", 0) + adjustments.get("charges_paisa", 0)
     item_sum = sum(i["total_paisa"] for i in items)
@@ -307,7 +328,7 @@ _OCR_SYSTEM_PROMPT = (
     "The text may be a formatted table OR a single Bangla/English sentence describing items bought. "
     "Return ONLY valid JSON with keys: "
     "supplier_name (string), invoice_number (string), invoice_date (YYYY-MM-DD or null), "
-    "total_taka (number or null), lines (list of {product_name: string, quantity: number, unit_price_taka: number, total_taka: number}). "
+    "total_taka (number or null), lines (list of {product_name: string, quantity: number, unit: string or null (as written, e.g. কেজি, ডজন, pcs), unit_price_taka: number, total_taka: number}). "
     "Never invent items or numbers not present in the OCR text."
 )
 
@@ -346,8 +367,10 @@ def extract_fields_with_llm(
             fields["lines"] = [{
                 "product_name": prod_name,
                 "quantity": float(parsed["quantity"]),
+                "unit": parsed.get("unit") or None,
                 "unit_price_paisa": unit_p,
                 "total_paisa": tot_p,
+                "total_source": "written" if parsed["total_paisa"] else "calculated",
             }]
         if parsed["customer"]:
             fields["supplier_name"] = parsed["customer"]["name"]
@@ -402,7 +425,9 @@ def extract_fields_with_llm(
             if line_total is None:
                 line_total = int((Decimal(str(qty)) * unit).quantize(Decimal(1), rounding=ROUND_HALF_UP))
             parsed_lines.append({"product_name": name, "quantity": float(qty),
-                                 "unit_price_paisa": unit, "total_paisa": line_total})
+                                 "unit": printed(item.get("unit")) or None,
+                                 "unit_price_paisa": unit, "total_paisa": line_total,
+                                 "total_source": "written" if total is not None else "calculated"})
         if parsed_lines:
             fields["lines"] = parsed_lines
             fields["warnings"] = sorted({*fields["warnings"], "lines_from_ai"})

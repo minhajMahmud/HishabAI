@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../network/api_client.dart';
+
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
 import '../../features/ai_insights/data/datasources/insight_data_source.dart';
 import '../../features/authentication/presentation/providers/auth_controller.dart';
@@ -43,6 +45,7 @@ class AppRouter {
     this.invoiceOcrDataSource = const DemoInvoiceOcrDataSource(),
     this.syncNow,
     this.journal,
+    this.backupApi,
     this.customerPortal = const UnavailableCustomerPortalRepository(),
     this.adminRepository = const UnavailableAdminRepository(),
   });
@@ -60,6 +63,9 @@ class AppRouter {
 
   /// Server-built double-entry journal; null without a backend (demo mode).
   final JournalLoader? journal;
+
+  /// Google Drive backup calls (owner only); null without a backend.
+  final ApiClient? backupApi;
 
   final CustomerPortalRepository customerPortal;
   final AdminRepository adminRepository;
@@ -176,6 +182,7 @@ class AppRouter {
         invoiceOcrDataSource: invoiceOcrDataSource,
         syncNow: syncNow,
         journal: journal,
+        backupApi: backupApi,
         role: role,
         userName: user.fullName,
         shopRepository: shops.repository,

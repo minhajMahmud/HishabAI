@@ -113,8 +113,8 @@ def test_unreadable_blurry_photo_says_retake(client, merchant, monkeypatch):
 
 def test_vision_model_reads_when_tesseract_cannot_and_everything_needs_review(client, merchant, monkeypatch):
     from app.services import invoices
-    monkeypatch.setattr(invoices, "transcribe_image", lambda *_a, **_k: [
-        "Karim Traders", "Invoice No 77", "চাল ১০ ৭০ ৭০০", "Total [700|760]"])
+    monkeypatch.setattr(invoices, "transcribe_image", lambda *_a, **_k: ([
+        "Karim Traders", "Invoice No 77", "চাল ১০ ৭০ ৭০০", "Total [700|760]"], []))
     inv = _upload(client, merchant, fake_ocr(["~~", "#"], 0.2), monkeypatch).json()
     assert inv["reader"].startswith("vision/") and "read_by_vision_ai" in inv["warnings"]
     assert inv["invoice_number"] == "77" and inv["total_paisa"] is None  # undecided total stays empty

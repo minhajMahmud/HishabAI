@@ -14,3 +14,6 @@ Future<void> writeRefreshToken(String? token) => token == null
 String? readLastSection() => null;
 
 void writeLastSection(String name) {}
+
+// No browser here: the caller shows the link to copy instead.
+bool openInNewTab(String url) => false;

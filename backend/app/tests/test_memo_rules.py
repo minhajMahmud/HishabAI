@@ -79,9 +79,10 @@ def test_handwritten_qty_times_price_equals_total_is_read(line):
     assert [(i["quantity"], i["unit_price_paisa"], i["total_paisa"]) for i in f["lines"]] == [(2.0, 6000, 12000)]
 
 
-def test_wrong_line_arithmetic_is_kept_out_not_guessed():
+def test_wrong_line_arithmetic_is_shown_not_guessed():
     f = extract_fields(["Invoice 1", "Rice 2 x 60 = 130", "Total 130"])
-    assert f.get("lines", []) == [] and "line_arithmetic_mismatch" in f["warnings"]
+    assert [(i["total_paisa"], i["expected_total_paisa"]) for i in f["lines"]] == [(13000, 12000)]
+    assert "line_arithmetic_mismatch" in f["warnings"]
 
 
 def test_bangla_subtotal_and_paid_with_a_bracketed_method_are_read():

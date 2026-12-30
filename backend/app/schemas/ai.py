@@ -76,6 +76,11 @@ class InvoiceLineOut(BaseModel):
     quantity: float
     unit_price_paisa: int
     total_paisa: int
+    unit: str | None = None  # as written on the paper (ডজন, kg); the app converts it with the product's units
+    total_source: str | None = None  # written | calculated (quantity x price); None on records read before 0.2
+    matched_product_id: str | None = None  # set only when one catalogue product clearly fits
+    candidates: list[dict] = []  # several products could fit: the merchant picks
+    expected_total_paisa: int | None = None  # set when quantity x price differs from the written amount
 
 
 class InvoiceOut(BaseModel):

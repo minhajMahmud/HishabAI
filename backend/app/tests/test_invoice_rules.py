@@ -63,7 +63,9 @@ def test_arithmetic_is_reported_not_fixed():
     f = extract_fields(["Shop", "Rice 10 70 700", "Oil 5 180 900", "Total 1200"])
     assert f["total_paisa"] == 120000 and "lines_total_mismatch" in f["warnings"]
     bad_line = extract_fields(["Shop", "Rice 10 70 750", "Total 750"])
-    assert bad_line["lines"] == [] and "line_arithmetic_mismatch" in bad_line["warnings"]
+    # Kept as written, the worked-out amount beside it: the merchant decides.
+    assert [(i["total_paisa"], i["expected_total_paisa"]) for i in bad_line["lines"]] == [(75000, 70000)]
+    assert "line_arithmetic_mismatch" in bad_line["warnings"]
 
 
 def test_paid_and_due_stay_unknown_unless_printed():

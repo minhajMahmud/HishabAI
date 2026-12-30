@@ -218,6 +218,18 @@ class AppStrings {
   String get productName => _t('পণ্যের নাম', 'Product name');
   String get category => _t('ক্যাটাগরি', 'Category');
   String get unit => _t('একক', 'Unit');
+  String get totalNotWritten => _t(
+    'মেমোতে এই লাইনের মোট লেখা নেই: পরিমাণ × দর হিসাব করা হয়েছে।',
+    'No line total on the memo: quantity × price was worked out.',
+  );
+  String memoAmountDiffers(String written, String calculated) => _t(
+    'মেমোতে লেখা $written, কিন্তু পরিমাণ × দর = $calculated। কোনটি ঠিক, দেখে নিন।',
+    'The memo says $written, but quantity × rate = $calculated. Check which is right.',
+  );
+  String memoUnitUnknown(String written, String unit) => _t(
+    'মেমোতে "$written" লেখা, কিন্তু এই পণ্যে "$written" থেকে $unit হিসাব জানা নেই। একক বেছে নিন বা পণ্যে একক যোগ করুন।',
+    'The memo says "$written", but this product has no way to turn "$written" into $unit. Choose a unit or add it to the product.',
+  );
   String get purchasePrice => _t('ক্রয় মূল্য', 'Purchase price');
   String get sellingPrice => _t('বিক্রয় মূল্য', 'Selling price');
   String get minimumStock => _t('সর্বনিম্ন স্টক', 'Minimum stock');
@@ -998,6 +1010,93 @@ class AppStrings {
       };
   String get dataAndBackup => _t('তথ্য ও ব্যাকআপ', 'Data & backup');
   String get lastBackup => _t('সর্বশেষ ব্যাকআপ', 'Last backup');
+  String get driveBackup => _t('গুগল ড্রাইভ ব্যাকআপ', 'Google Drive backup');
+  String get driveNotConfigured => _t(
+    'এই সার্ভারে গুগল ড্রাইভ ব্যাকআপ চালু করা হয়নি। সার্ভার পরিচালককে বলুন।',
+    'Google Drive backup is not set up on this server. Ask the server administrator.',
+  );
+  String get driveOffline => _t(
+    'ব্যাকআপ দেখতে সার্ভারের সাথে সংযোগ লাগবে।',
+    'Backup needs a connection to the server.',
+  );
+  String get driveLeavesLan => _t(
+    'ব্যাকআপ আপনার পাসওয়ার্ড দিয়ে এনক্রিপ্ট হয়ে আপনার গুগল ড্রাইভে যায়। গুগলও এটি পড়তে পারে না।',
+    'Backups go to your Google Drive encrypted with your password. Not even Google can read them.',
+  );
+  String get googleAccount => _t('গুগল অ্যাকাউন্ট', 'Google account');
+  String get notConnected => _t('যুক্ত নেই', 'Not connected');
+  String get connectGoogle => _t('গুগল অ্যাকাউন্ট যুক্ত করুন', 'Connect Google account');
+  String get disconnectGoogle => _t('সংযোগ বিচ্ছিন্ন করুন', 'Disconnect');
+  String get disconnectGoogleBody => _t(
+    'নির্ধারিত ব্যাকআপ বন্ধ হবে। ড্রাইভের ব্যাকআপ ফাইল থেকে যাবে।',
+    'Scheduled backups stop. The backup files stay in your Drive.',
+  );
+  String get openGoogleLink => _t(
+    'এই লিংকটি ব্রাউজারে খুলে গুগলে সম্মতি দিন, তারপর এখানে ফিরে "হালনাগাদ" চাপুন।',
+    'Open this link in a browser and allow access in Google, then come back and tap "Refresh".',
+  );
+  String get googleTabOpened => _t(
+    'গুগলের পাতা নতুন ট্যাবে খুলেছে। সম্মতি দিয়ে এখানে ফিরে "হালনাগাদ" চাপুন।',
+    'Google opened in a new tab. Allow access, then come back and tap "Refresh".',
+  );
+  String get copyLink => _t('লিংক কপি করুন', 'Copy link');
+  String get linkCopied => _t('লিংক কপি হয়েছে', 'Link copied');
+  String get refresh => _t('হালনাগাদ', 'Refresh');
+  String get backupPassword => _t('ব্যাকআপ পাসওয়ার্ড', 'Backup password');
+  String get setBackupPassword => _t('ব্যাকআপ পাসওয়ার্ড দিন', 'Set backup password');
+  String get changeBackupPassword => _t('পাসওয়ার্ড বদলান', 'Change password');
+  String get currentBackupPassword => _t('বর্তমান পাসওয়ার্ড', 'Current password');
+  String get newBackupPassword => _t('নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)', 'New password (at least 8 characters)');
+  String get backupPasswordWarning => _t(
+    'এই পাসওয়ার্ড হারালে কেউ ব্যাকআপ খুলতে পারবে না, আমরাও না। লিখে নিরাপদে রাখুন।',
+    'If you lose this password, nobody can open the backups, not even us. Write it down and keep it safe.',
+  );
+  String get passwordIsSet => _t('দেওয়া আছে', 'Set');
+  String get passwordNotSet => _t('দেওয়া হয়নি', 'Not set');
+  String get autoBackup => _t('স্বয়ংক্রিয় ব্যাকআপ', 'Automatic backup');
+  String get backupFrequency => _t('কত দিন পরপর', 'How often');
+  String get backupNow => _t('এখনই ব্যাকআপ নিন', 'Back up now');
+  String get nextBackup => _t('পরের ব্যাকআপ', 'Next backup');
+  String get never => _t('কখনো না', 'Never');
+  String get driveStorage => _t('ড্রাইভের জায়গা', 'Drive storage');
+  String get backupHistory => _t('ব্যাকআপের ইতিহাস', 'Backup history');
+  String get noBackupsYet => _t('এখনো কোনো ব্যাকআপ নেই', 'No backups yet');
+  String get restoreBackup => _t('ব্যাকআপ থেকে ফেরত আনুন', 'Restore from backup');
+  String get restoreBody => _t(
+    'শুধু যে রেকর্ড নেই সেগুলো যোগ হবে। কোনো রেকর্ড বদলাবে বা মুছবে না।',
+    'Only missing records are added. Nothing here is changed or deleted.',
+  );
+  String get chooseBackup => _t('ব্যাকআপ বাছুন', 'Choose a backup');
+  String get otherShopBackup => _t('অন্য দোকানের', 'Another shop');
+  String get checkBackup => _t('যাচাই করুন', 'Check');
+  String get restoreNow => _t('ফেরত আনুন', 'Restore');
+  String get restored => _t('ব্যাকআপ থেকে তথ্য ফেরত এসেছে', 'Records restored from the backup');
+  String restorePreview(int add, int same, int conflict) => _t(
+    'নতুন যোগ হবে: $add, আগে থেকেই আছে: $same, অমিল: $conflict',
+    'To add: $add, already here: $same, different: $conflict',
+  );
+  String backupStatusText(String status) => switch (status) {
+    'queued' => _t('অপেক্ষায়', 'Waiting'),
+    'running' => _t('চলছে', 'Running'),
+    'succeeded' => _t('সফল', 'Done'),
+    'skipped' => _t('নতুন কিছু নেই', 'Nothing new'),
+    'failed' => _t('ব্যর্থ', 'Failed'),
+    'connected' => _t('যুক্ত', 'Connected'),
+    'pending' => _t('সম্মতির অপেক্ষায়', 'Waiting for Google'),
+    'revoked' => _t('অনুমতি বাতিল, আবার যুক্ত করুন', 'Access revoked, connect again'),
+    'error' => _t('সমস্যা, আবার যুক্ত করুন', 'Problem, connect again'),
+    _ => _t('যুক্ত নেই', 'Not connected'),
+  };
+  String backupStage(String stage) => switch (stage) {
+    'preparing' => _t('প্রস্তুতি', 'Preparing'),
+    'collecting' => _t('তথ্য সংগ্রহ', 'Collecting records'),
+    'encrypting' => _t('এনক্রিপ্ট করা হচ্ছে', 'Encrypting'),
+    'uploading' => _t('আপলোড হচ্ছে', 'Uploading'),
+    'verifying' => _t('যাচাই হচ্ছে', 'Verifying'),
+    _ => '',
+  };
+  String backupKind(String kind) =>
+      kind == 'full' ? _t('সম্পূর্ণ', 'Full') : _t('শুধু পরিবর্তন', 'Changes only');
   String get backupUnavailable => _t(
     'সার্ভার ব্যাকআপের অবস্থা এখনো পাওয়া যায়নি।',
     'Server backup status is not available yet.',
@@ -1797,6 +1896,58 @@ class AppStrings {
 /// SRS Error Message Mapping Matrix. English is the SRS text, except where AMB-06/07
 /// aligned it with the SRS field-table limits.
 const _errors = <String, (String, String)>{
+  'ERR-BAK-001': (
+    'এই সার্ভারে গুগল ড্রাইভ ব্যাকআপ চালু করা হয়নি।',
+    'Google Drive backup is not set up on this server.',
+  ),
+  'ERR-BAK-002': (
+    'আগে একটি গুগল অ্যাকাউন্ট যুক্ত করুন।',
+    'Connect a Google account first.',
+  ),
+  'ERR-BAK-003': (
+    'গুগলে সাইন-ইন হয়নি বা অনুমতি বাতিল হয়েছে। আবার যুক্ত করুন।',
+    'Google sign-in failed or was revoked. Connect the Google account again.',
+  ),
+  'ERR-BAK-004': (
+    'আগে কমপক্ষে ৮ অক্ষরের ব্যাকআপ পাসওয়ার্ড দিন।',
+    'Set a backup password of at least 8 characters first.',
+  ),
+  'ERR-BAK-005': (
+    'ব্যাকআপ পাসওয়ার্ড ভুল।',
+    'The backup password is wrong.',
+  ),
+  'ERR-BAK-006': (
+    'এই ব্যাকআপ ফাইল নষ্ট বা এই অ্যাকাউন্টের নয়।',
+    'This backup file is damaged or does not belong to this account.',
+  ),
+  'ERR-BAK-007': (
+    'এই ব্যাকআপ নতুন সংস্করণে তৈরি। আগে সার্ভার হালনাগাদ করুন।',
+    'This backup was made by a newer HishabAI. Update the server first.',
+  ),
+  'ERR-BAK-008': (
+    'ব্যাকআপ অসম্পূর্ণ: এর একটি অংশ ড্রাইভে নেই।',
+    'This backup is incomplete: a part of it is missing from Google Drive.',
+  ),
+  'ERR-BAK-009': (
+    'অন্য দোকানের ব্যাকআপ শুধু খালি দোকানে ফেরত আনা যায়।',
+    'Another shop\'s backup can only be restored into a shop with no records yet.',
+  ),
+  'ERR-BAK-010': (
+    'গুগল ড্রাইভে জায়গা নেই।',
+    'Google Drive is full.',
+  ),
+  'ERR-BAK-012': (
+    'গুগল ড্রাইভে পৌঁছানো যায়নি। পরে আবার চেষ্টা করুন।',
+    'Google Drive could not be reached. Try again later.',
+  ),
+  'ERR-BAK-013': (
+    'ব্যাকআপের কিছু রেকর্ড এখানকার রেকর্ড থেকে আলাদা। কিছুই বদলানো হয়নি।',
+    'Some records in the backup differ from records already here. Nothing was changed.',
+  ),
+  'ERR-BAK-014': (
+    'ফেরত আনা মজুদ বা বাকি ব্যাকআপের সাথে মেলেনি। কিছুই বদলানো হয়নি।',
+    'The restored stock or balances did not match the backup. Nothing was changed.',
+  ),
   'ERR-INV-017': (
     'পণ্যের ছবি JPG, PNG বা WEBP হতে হবে এবং ৩০০ KB-র বেশি নয়।',
     'The product photo must be a JPG, PNG or WEBP image of at most 300 KB.',

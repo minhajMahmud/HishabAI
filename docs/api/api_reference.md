@@ -231,6 +231,8 @@ AI output is always a draft or an estimate. No AI endpoint writes a transaction 
 | GET | `/insights?lang=bn\|en` | Shop | — | `InsightOut[]` | 422 AI-002 (not enough data) |
 | GET | `/finance/cash-flow-forecast?days=1..90` | Shop | — | `ForecastOut` (`is_estimate: true`) | 422 FIN-004 (fewer than 7 days of history) |
 
+`InvoiceOut.lines[]`: `product_name` (as written), `quantity`, `unit` (as written, e.g. `ডজন`, `kg`; null when none), `unit_price_paisa` (per that unit), `total_paisa`, `total_source` (`written` or `calculated` = quantity × price), `matched_product_id` (only when one catalogue product clearly fits), `candidates` [{id, name, score}] (several fit: the merchant picks). Confirming a line typed in another unit sends `entered_quantity`, `entered_unit`, `unit_factor` and `entered_price_paisa` with the stock-unit `quantity`. Warning `crossed_out_text`: the vision reader saw struck-out text, which is never read as a value.
+
 `InvoiceOut` extra fields: `subtotal_paisa`, `paid_paisa`, `due_paisa` (null when the document does not print them, never 0), `warnings` (`lines_total_mismatch`, `line_arithmetic_mismatch`, `only_subtotal_found`, `paid_exceeds_total`, `due_mismatch`, `lines_from_ai`, `date_from_ai`, `ai_value_not_in_document`, `duplicate_file`, `duplicate_invoice_number`), `duplicate_of` (earlier invoice id). PDF pages use their own text when it is trustworthy and are OCR'd only when scanned.
 
 `VoiceDraftOut` fields:

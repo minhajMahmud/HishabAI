@@ -13,6 +13,7 @@ import '../../../../shared/models/merchant_records.dart';
 import '../../../../shared/services/client_id.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 import '../../../transactions/data/services/voice_recorder.dart';
+import '../../../transactions/presentation/widgets/product_picker_sheet.dart';
 import '../../data/datasources/invoice_ocr_data_source.dart';
 import '../../data/models/invoice_extraction.dart';
 
@@ -62,7 +63,16 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
         quantity: line.quantity.toString(),
         purchasePrice: (line.purchasePricePaisa / 100).toStringAsFixed(2),
         sellingPrice: '',
-        productId: _findProductId(line.productName),
+        // The server's catalogue match first; when it saw several fits, the merchant picks (no local guess).
+        productId:
+            line.matchedProductId ??
+            (line.candidates.isEmpty ? _findProductId(line.productName) : null),
+        writtenUnit: line.unit,
+        candidates: line.candidates,
+        calculatedTotal: line.calculatedTotal,
+        writtenTotalPaisa: line.expectedTotalPaisa == null
+            ? null
+            : line.writtenTotalPaisa,
       ),
   ];
   late String? _supplierId = _findSupplierId(widget.extraction.supplierName);
@@ -483,8 +493,23 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
               for (final product in products)
                 DropdownMenuItem(value: product.id, child: Text(product.name)),
             ],
-            onChanged: (value) => setState(() => line.productId = value),
+            onChanged: (value) => setState(() {
+              line.productId = value;
+              line.chosenUnit = null;
+            }),
           ),
+          if (line.productId == null && line.candidates.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (id, name) in line.candidates)
+                  if (products.any((p) => p.id == id))
+                    ActionChip(
+                      label: Text(name),
+                      onPressed: () => setState(() => line.productId = id),
+                    ),
+              ],
+            ),
           if (line.productId == null && line.ocrName.trim().isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
@@ -500,9 +525,13 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             ),
           if (line.productId == null)
             _warning(context, s.chooseProduct, 'ERR-OCR-008'),
+          ?_unitField(s, products, line),
           TextFormField(
             controller: line.quantity,
-            decoration: InputDecoration(labelText: s.quantity),
+            decoration: InputDecoration(
+              labelText: s.quantity,
+              helperText: _baseText(products, line),
+            ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
           ),
@@ -529,11 +558,88 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
             _isSale ? s.total : '${s.total} · ${s.purchasePrice}',
             formatMoney(_lineTotal(line) ?? 0),
           ),
+          if (line.calculatedTotal && line.ocrIndex != null)
+            Text(s.totalNotWritten, style: Hx.subtitle),
+          if (line.writtenTotalPaisa case final written?
+              when written != _lineTotal(line))
+            HxNotice(
+              tone: HxTone.warning,
+              icon: Icons.calculate_outlined,
+              title: s.memoAmountDiffers(
+                formatMoney(written),
+                formatMoney(_lineTotal(line) ?? 0),
+              ),
+            ),
           Text(s.selectExistingEntity, style: Hx.subtitle),
         ],
       ),
     ],
   );
+
+  Product? _productOf(List<Product> products, _InvoiceLineFields line) =>
+      products.where((p) => p.id == line.productId).firstOrNull;
+
+  /// The unit the line is typed in: the merchant's choice, else the memo's unit when this product has it.
+  String _unitOf(Product product, _InvoiceLineFields line) {
+    final written = line.writtenUnit;
+    return line.chosenUnit ??
+        (written != null && unitFactor(product, written) != null
+            ? written
+            : product.unit);
+  }
+
+  /// Stock units for the typed quantity (৫ ডজন = 60 পিস); null while it cannot be worked out.
+  double? _baseQuantity(Product product, _InvoiceLineFields line) {
+    final quantity = parseQuantity(line.quantity.text);
+    final factor = unitFactor(product, _unitOf(product, line));
+    return quantity == null || factor == null ? null : quantity * factor;
+  }
+
+  String? _baseText(List<Product> products, _InvoiceLineFields line) {
+    final product = _productOf(products, line);
+    if (product == null || unitFactor(product, _unitOf(product, line)) == 1) {
+      return null;
+    }
+    final base = _baseQuantity(product, line);
+    return base == null ? null : '= ${_trim(base)} ${product.unit}';
+  }
+
+  static String _trim(double v) => v == v.roundToDouble()
+      ? v.toInt().toString()
+      : v.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
+
+  Widget? _unitField(
+    AppStrings s,
+    List<Product> products,
+    _InvoiceLineFields line,
+  ) {
+    final product = _productOf(products, line);
+    if (product == null) return null;
+    final unit = _unitOf(product, line);
+    final choices = {...unitChoicesFor(product, purchase: !_isSale), unit};
+    final written = line.writtenUnit;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('unit-${product.id}-${line.hashCode}'),
+          initialValue: unit,
+          decoration: InputDecoration(labelText: s.unit),
+          items: [
+            for (final u in choices) DropdownMenuItem(value: u, child: Text(u)),
+          ],
+          onChanged: (value) => setState(() => line.chosenUnit = value),
+        ),
+        // Never read "৫ ডজন" as 5 pieces: a unit this product cannot convert is shown, not dropped.
+        if (written != null && unitFactor(product, written) == null)
+          HxNotice(
+            tone: HxTone.warning,
+            icon: Icons.straighten,
+            title: s.memoUnitUnknown(written, product.unit),
+          ),
+      ],
+    );
+  }
 
   Widget _warning(BuildContext context, String message, String errorId) {
     final detail = AppStrings.of(context).error(errorId);
@@ -723,10 +829,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     // All lines of the same product draw on one stock.
     final asked = _lines
         .where((l) => l.productId == product.id)
-        .fold<double>(
-          0,
-          (sum, l) => sum + (parseQuantity(l.quantity.text) ?? 0),
-        );
+        .fold<double>(0, (sum, l) => sum + (_baseQuantity(product, l) ?? 0));
     final left = product.stock == product.stock.roundToDouble()
         ? product.stock.toInt().toString()
         : product.stock.toString();
@@ -786,18 +889,36 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
     if (mounted) setState(() => line.productId = stored.id);
   }
 
+  /// The line in stock units for the books, with the memo's typed unit and price kept beside it.
+  TransactionItemDraft _item(_InvoiceLineFields line) {
+    final product = _productOf(widget.operations.products, line)!;
+    final quantity = parseQuantity(line.quantity.text)!;
+    final price = parseMoneyPaisa(line.purchasePrice.text)!;
+    final unit = _unitOf(product, line);
+    final factor = unitFactor(product, unit)!;
+    final selling = _isSale ? null : parseMoneyPaisa(line.sellingPrice.text)!;
+    if (factor == 1) {
+      return TransactionItemDraft(
+        productId: product.id,
+        quantity: quantity,
+        unitPricePaisa: price,
+        sellingPricePaisa: selling,
+      );
+    }
+    return TransactionItemDraft(
+      productId: product.id,
+      quantity: double.parse((quantity * factor).toStringAsFixed(3)),
+      unitPricePaisa: (price / factor).round(),
+      sellingPricePaisa: selling,
+      enteredQuantity: quantity,
+      enteredUnit: unit,
+      unitFactor: factor,
+      enteredPricePaisa: price,
+    );
+  }
+
   void _confirm() {
-    final items = [
-      for (final line in _lines)
-        TransactionItemDraft(
-          productId: line.productId!,
-          quantity: parseQuantity(line.quantity.text)!,
-          unitPricePaisa: parseMoneyPaisa(line.purchasePrice.text)!,
-          sellingPricePaisa: _isSale
-              ? null
-              : parseMoneyPaisa(line.sellingPrice.text)!,
-        ),
-    ];
+    final items = [for (final line in _lines) _item(line)];
     final draft = TransactionDraft(
       clientId: _clientId,
       kind: _isSale ? TransactionKind.sale : TransactionKind.purchase,
@@ -842,6 +963,12 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
                 'quantity': item.quantity,
                 'unit_price_paisa': item.unitPricePaisa,
                 'selling_price_paisa': item.sellingPricePaisa,
+                if (item.enteredQuantity != null) ...{
+                  'entered_quantity': item.enteredQuantity,
+                  'entered_unit': item.enteredUnit,
+                  'unit_factor': item.unitFactor,
+                  'entered_price_paisa': item.enteredPricePaisa,
+                },
               },
           ],
           'paid_paisa': draft.paidPaisa,
@@ -1056,6 +1183,10 @@ class _InvoiceLineFields {
     required String purchasePrice,
     required String sellingPrice,
     required this.productId,
+    this.writtenUnit,
+    this.candidates = const [],
+    this.calculatedTotal = false,
+    this.writtenTotalPaisa,
   }) : quantity = TextEditingController(text: quantity),
        purchasePrice = TextEditingController(text: purchasePrice),
        sellingPrice = TextEditingController(text: sellingPrice);
@@ -1067,6 +1198,15 @@ class _InvoiceLineFields {
   final TextEditingController purchasePrice;
   final TextEditingController sellingPrice;
   String? productId;
+
+  /// Unit on the memo; quantity and price are typed in [chosenUnit], or in it when convertible.
+  final String? writtenUnit;
+  final List<(String, String)> candidates;
+  final bool calculatedTotal;
+
+  /// Set only when the memo's amount differs from its quantity x rate.
+  final int? writtenTotalPaisa;
+  String? chosenUnit;
 
   void dispose() {
     quantity.dispose();

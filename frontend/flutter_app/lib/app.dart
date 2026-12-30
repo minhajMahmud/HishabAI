@@ -104,6 +104,7 @@ class _HishabAppState extends State<HishabApp> {
         ? const DemoInvoiceOcrDataSource()
         : ApiInvoiceOcrDataSource(_api),
     syncNow: _sync?.syncNow,
+    backupApi: _api,
     journal: _api == null
         ? null
         : (period) async => ((await _api.get(
