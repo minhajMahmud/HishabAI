@@ -31,3 +31,5 @@ class RateLimiter:
 
 login_limiter = RateLimiter(limit=10, window_seconds=300)
 reset_limiter = RateLimiter(limit=5, window_seconds=900)
+# Per shop: one AI upload can hold a server model for minutes, so one shop must not starve the others.
+ai_limiter = RateLimiter(limit=30, window_seconds=600)

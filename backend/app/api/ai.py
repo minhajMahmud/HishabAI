@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from app.api.deps import DB, Config, CurrentStaffShop, staff_with
 from app.core.errors import AppError
+from app.core.rate_limit import ai_limiter
 from app.schemas.ai import (
     ForecastOut,
     InsightOut,
@@ -40,6 +41,7 @@ def _read_limited(upload: UploadFile, limit: int, too_large: str) -> bytes:
 
 @router.post("/voice/transcriptions", response_model=VoiceDraftOut, tags=["voice"])
 def voice_from_audio(ctx: CanVoice, db: DB, settings: Config, audio: UploadFile = File(...)):
+    ai_limiter.check(f"ai:{ctx.shop_id}")
     data = _read_limited(audio, settings.max_audio_bytes, "ERR-API-413")
     try:
         draft = voice.draft_from_audio(db, ctx, data, Path(audio.filename or "").suffix.lower(), settings)
@@ -59,6 +61,8 @@ def voice_from_text(data: VoiceParseIn, ctx: CanVoice, db: DB):
 def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
                           audio: UploadFile | None = File(None), text: str | None = Form(None)):
     """Voice (or typed words) about an uploaded document; returned conflicts must be settled before saving."""
+    if audio:
+        ai_limiter.check(f"ai:{ctx.shop_id}")
     data = _read_limited(audio, settings.max_audio_bytes, "ERR-API-413") if audio else None
     try:
         record = invoices.explain(db, ctx, invoice_id, settings, text=text, audio=data,
@@ -70,6 +74,7 @@ def explain_invoice(invoice_id: str, ctx: CanInvoices, db: DB, settings: Config,
 
 @router.post("/invoices", response_model=InvoiceOut, status_code=201, tags=["invoices"])
 def upload_invoice(ctx: CanInvoices, db: DB, settings: Config, image: UploadFile = File(...)):
+    ai_limiter.check(f"ai:{ctx.shop_id}")
     data = _read_limited(image, settings.max_invoice_bytes, "ERR-OCR-003")
     record = invoices.upload(db, ctx, data, settings)
     db.commit()

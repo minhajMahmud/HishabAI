@@ -17,20 +17,36 @@ services:
       retries: 10
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.21  # pinned: the version the models were tested with
     restart: unless-stopped
     ports:
       - "127.0.0.1:11434:11434"  # host only: Ollama has no authentication
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"  # one inference at a time; others queue (4 GB GPUs cannot hold two)
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
-  ollama-init:
-    image: ollama/ollama:latest
+  # Fetches only the pinned models that are missing (ai_services/models.py), then checks them. On a restart
+  # with the models already in the volumes it downloads nothing, so it also works without internet.
+  models-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
     depends_on:
-      - ollama
+      ollama:
+        condition: service_healthy
     environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:1.5b"]
+      OLLAMA_BASE_URL: http://ollama:11434
+      HF_HUB_OFFLINE: "0"
+    volumes:
+      - whisper_cache:/root/.cache
+    working_dir: /app
+    command: ["python", "-m", "ai_services.models", "pull"]
     restart: "no"
 
   backend:
@@ -42,7 +58,9 @@ services:
       db:
         condition: service_healthy
       ollama:
-        condition: service_started
+        condition: service_healthy
+      models-init:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
     environment:
@@ -52,12 +70,15 @@ services:
       JWT_EXPIRE_MINUTES: 60
       SESSION_IDLE_MINUTES: 30
       UPLOAD_DIR: uploads
-      WHISPER_MODEL: tiny
+      WHISPER_MODEL: SayedShaun/bengali-whisper-medium-ct2
+      WHISPER_REVISION: 32da13b97a574b1265c90cced9c90b440fe4b557
+      HF_HUB_OFFLINE: "1"  # requests never download a model; models-init does
       WHISPER_DEVICE: auto
       TESSERACT_CMD: tesseract
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: qwen2.5:1.5b
       OLLAMA_ENABLED: "true"
+      OCR_VISION_MODEL: qwen2.5vl:3b
       CORS_ORIGINS: '["http://localhost:5050","http://127.0.0.1:5050","http://localhost:8080","*"]'
     volumes:
       - backend_uploads:/app/backend/uploads

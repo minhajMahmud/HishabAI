@@ -12,6 +12,7 @@ from app.config.settings import get_settings
 from app.core.errors import AppError
 from app.core.time import as_utc, utcnow
 from app.models import AIProcessingRecord, AuditLog, Shop, ShopMember, User, UserSession
+from ai_services.models import check_all
 from app.schemas.admin import (AdminShopOut, AdminSummaryOut, AdminUserOut, AuditOut, HealthOut, MonthCount,
                                ServiceHealth)
 from app.services.audit import audit
@@ -217,6 +218,9 @@ def health(db: Session) -> HealthOut:
                                       detail=", ".join(missing) or None, last_success_at=_last_success(db, kind)))
     for name in ("voice_parse", "insights"):  # in-process rules: present wherever the API runs
         services.append(ServiceHealth(name=name, status="available", last_success_at=_last_success(db, name)))
+    for model in check_all():  # pinned AI models on this server (ai_services/models.py)
+        services.append(ServiceHealth(name=f"model:{model['id']}", detail=f"{model['name']}: {model['detail']}",
+                                      status="available" if model["status"] in ("ready", "unpinned") else "unavailable"))
     return HealthOut(checked_at=utcnow(), services=services)
 
 

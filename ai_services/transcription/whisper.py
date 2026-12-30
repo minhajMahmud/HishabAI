@@ -1,5 +1,6 @@
 """Bangla speech-to-text with a local faster-whisper model (ADR-009). Weights download on first use."""
 import math
+import os
 import shutil
 import subprocess
 import threading
@@ -24,14 +25,16 @@ def _load(model_name: str, device: str):
         attempts = [("cuda", "float16"), ("cpu", "int8")] if device == "auto" else [
             (device, "float16" if device == "cuda" else "int8")]
         error: Exception | None = None
+        revision = os.environ.get("WHISPER_REVISION") or None  # pinned in ai_services/models.py
         for dev, compute in attempts:
             try:
-                model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4, local_files_only=True)
+                model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4, local_files_only=True,
+                                     revision=revision)
                 _models[key] = model
                 return model
             except Exception:
                 try:
-                    model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4)
+                    model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4, revision=revision)
                     _models[key] = model
                     return model
                 except Exception as exc:  # CUDA libraries missing, out of memory, download failure
