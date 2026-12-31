@@ -205,6 +205,7 @@ class AppStrings {
   String get noProducts => _t('কোনো পণ্য নেই', 'No products yet');
   String get lowStock => _t('কম স্টক', 'Low stock');
   String get deadStock => _t('অচল পণ্য', 'Dead stock');
+  String get stockOut => _t('স্টক শেষ', 'Out of stock');
   String get productDetails => _t('পণ্যের তথ্য', 'Product details');
   String get allProducts => _t('সব পণ্য', 'All products');
   String get priceHistory => _t('মূল্যের ইতিহাস', 'Price history');

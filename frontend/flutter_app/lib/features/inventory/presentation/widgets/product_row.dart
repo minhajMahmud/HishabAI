@@ -142,10 +142,19 @@ List<(double, String)> sealedParts(AppStrings s, Product p) => [
 
 /// Stock row: picture, name, buy · sell, green profit per unit, stock on the right.
 class ProductRow extends StatelessWidget {
-  const ProductRow({super.key, required this.product, this.onTap, this.title});
+  const ProductRow({
+    super.key,
+    required this.product,
+    this.onTap,
+    this.title,
+    this.dead = false,
+  });
 
   final Product product;
   final VoidCallback? onTap;
+
+  /// Not sold for weeks: tagged amber, beside the red low-stock tag.
+  final bool dead;
 
   /// Shown instead of the full name, e.g. only the variant inside its group card.
   final String? title;
@@ -178,6 +187,18 @@ class ProductRow extends StatelessWidget {
                       color: AppColors.text,
                     ),
                   ),
+                  if (low || dead)
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (low)
+                          _StockTag(
+                            product.stock <= 0 ? s.stockOut : s.lowStock,
+                            AppColors.due,
+                          ),
+                        if (dead) _StockTag(s.deadStock, AppColors.warning),
+                      ],
+                    ),
                   Text(
                     s.buySell(
                       formatMoney(product.purchasePricePaisa),
@@ -240,4 +261,26 @@ class ProductRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Coloured stock state on a row: red low/out of stock, amber dead stock.
+class _StockTag extends StatelessWidget {
+  const _StockTag(this.label, this.color);
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 2),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+    ),
+  );
 }

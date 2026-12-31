@@ -208,10 +208,12 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                 shown,
               ).indexed) ...[
                 ProductGroupCard(
-                  key: ValueKey('group-$name'),
                   name: name,
                   products: items,
-                  initiallyExpanded: i == 0 || query.isNotEmpty,
+                  // Filtered to low or unsold: every group open, so each such product is in view.
+                  key: ValueKey('group-$name-$_filter'),
+                  initiallyExpanded:
+                      i == 0 || query.isNotEmpty || _filter != _Filter.all,
                   onAddVariant: canEdit
                       ? () => _push(
                           AddProductScreen(
@@ -223,6 +225,7 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                   variantBuilder: (p) => ProductRow(
                     product: p,
                     title: p.variantLabel,
+                    dead: unsold.contains(p),
                     onTap: () => _open(p),
                   ),
                 ),
