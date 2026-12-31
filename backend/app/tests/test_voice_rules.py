@@ -289,3 +289,31 @@ def test_dal_is_dal_and_mug_dal_is_mug_dal():
     r = p("এক কেজি ডাল বিক্রি", products=[("m", "Mug Dal")])
     assert r["product"] is None and r["spoken_product_name"] == "ডাল"
     assert [(c["id"], c["score"] < 0.7) for c in r["product_candidates"]] == [("m", True)]
+
+
+def test_banglish_word_finds_a_bangla_product():
+    products = [("p1", "চিনি"), ("p2", "চাল"), ("p3", "তেল")]
+    assert parse("karim ke 2 kg chini 240 taka", [], products)["product"]["id"] == "p1"
+    assert parse("1 kg tel bikri 180 taka", [], products)["product"]["id"] == "p3"
+
+
+def test_due_paid_off_is_a_payment_not_new_due():
+    customers = [("c1", "হাসান আলী")]
+    for text in ("হাসান আলী ৫০০ টাকা বাকি দিল", "hasan ali 500 taka baki dilo"):
+        r = parse(text, customers, [])
+        assert (r["kind"], r["customer"]["id"], r["paid_paisa"]) == ("customer_payment", "c1", 50000)
+    # The shop giving on credit is still a credit sale.
+    r = parse("রহিমকে ২ কেজি চিনি বাকি দিলাম ২৪০ টাকা", [("c2", "রহিম")], [("p1", "চিনি")])
+    assert (r["kind"], r["paid_paisa"], r["due_paisa"]) == ("sale", 0, 24000)
+
+
+def test_payment_from_unknown_customer_keeps_the_name():
+    r = parse("জামাল ৫০০ টাকা জমা দিল", [("c2", "রহিম")], [])
+    assert (r["kind"], r["customer"], r["spoken_party_name"]) == ("customer_payment", None, "জামাল")
+
+
+def test_broken_or_non_audio_file_is_rejected_not_unavailable(client, merchant):
+    # Real ffmpeg decode, no Whisper needed: a bad file is the client's (422), not a service outage (503).
+    r = client.post(f"{API}/voice/transcriptions", files={"audio": ("a.txt", b"hello not audio", "text/plain")},
+                    headers=merchant)
+    assert r.status_code == 422 and r.json()["error"]["id"] == "ERR-VOICE-017"

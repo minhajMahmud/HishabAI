@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_customer_portal_repository.dart';
 import 'support/fake_merchant_operations_repository.dart';
+import 'support/registration.dart';
 
 final _out = Platform.environment['UI_SNAPSHOTS'] ?? '';
 const bn = AppStrings.bn;
@@ -165,7 +166,7 @@ Future<void> Function(String) _shooter(
 Future<void> _login(WidgetTester tester, String mobile, String password) async {
   await tester.enterText(find.byType(TextFormField).at(0), mobile);
   await tester.enterText(find.byType(TextFormField).at(1), password);
-  await tester.tap(find.text(bn.loginAsOwner));
+  await tester.tap(find.text(bn.signIn));
   await tester.pump();
 }
 
@@ -238,38 +239,28 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text(bn.createAccount));
+      await tester.tap(find.text(bn.noAccountCreate));
       await shot('01_register');
+      await pickAccountType(tester, bn.shopKeeperRole);
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'মোঃ রহিম');
       await tester.enterText(fields.at(1), '01812345678');
       await tester.enterText(fields.at(3), 'Rahim@123');
       await tester.enterText(fields.at(4), 'Rahim@123');
+      await fillShop(
+        tester,
+        name: 'রহিম জেনারেল স্টোর',
+        address: 'মাইজদী, নোয়াখালী',
+        nameLabel: bn.shopName,
+        addressLabel: bn.address,
+        categoryField: bn.businessType,
+        category: bn.businessTypeLabel('grocery'),
+      );
+      await shot('02_shop_details');
       await tester.ensureVisible(find.byType(Checkbox));
       await tester.tap(find.byType(Checkbox));
-      await tester.ensureVisible(find.text(bn.signupAsOwner));
-      await tester.tap(find.text(bn.signupAsOwner));
-      await shot('02_shop_details');
-      await tester.enterText(
-        find.widgetWithText(TextFormField, bn.shopName),
-        'রহিম জেনারেল স্টোর',
-      );
-      await tester.tap(find.text(bn.businessType));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.text(bn.businessTypeLabel('grocery')).last);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.enterText(
-        find.widgetWithText(TextFormField, bn.shopAddress),
-        'মাইজদী, নোয়াখালী',
-      );
-      await tester.ensureVisible(find.text(bn.next));
-      await tester.tap(find.text(bn.next));
-      await shot('03_business_settings');
-      await tester.ensureVisible(find.text(bn.next));
-      await tester.tap(find.text(bn.next));
-      await shot('04_review');
-      await tester.ensureVisible(find.text(bn.createShop));
-      await tester.tap(find.text(bn.createShop));
+      await tester.ensureVisible(find.text(bn.createAccount));
+      await tester.tap(find.text(bn.createAccount));
       await shot('05_welcome');
       await tester.ensureVisible(find.text(bn.goToDashboard));
       await tester.tap(find.text(bn.goToDashboard));

@@ -11,7 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
-from app.api import admin, ai, auth, backup, customer_portal, customers, products, reports, shops, transactions
+from app.api import (admin, ai, auth, backup, customer_portal, customers, merchant_portal, products, reports, shops,
+                     transactions)
 from app.config.settings import APP_VERSION, get_settings
 from app.core.errors import install_error_handlers
 from app.middleware.security import SecurityHeadersMiddleware
@@ -31,7 +32,7 @@ def create_app() -> FastAPI:
                            allow_headers=["Authorization", "Content-Type"])
     for router in (auth.router, shops.router, customers.customers, customers.suppliers, products.router,
                    transactions.router, transactions.payments_router, reports.router, ai.router,
-                   customer_portal.router, admin.router, backup.router):
+                   customer_portal.router, merchant_portal.router, admin.router, backup.router):
         app.include_router(router, prefix="/api/v1")
 
     if settings.backup_scheduler_enabled and settings.app_env != "test":
@@ -41,6 +42,14 @@ def create_app() -> FastAPI:
             from app.database.session import get_session_factory
             from app.services.backup import start_scheduler
             start_scheduler(get_session_factory())
+
+    if settings.app_env != "test":
+        @app.on_event("startup")
+        def _warm_whisper() -> None:
+            # Loading the speech model takes seconds; do it once in the background, not on the first entry.
+            import threading
+            from ai_services.transcription.whisper import warm
+            threading.Thread(target=warm, args=(settings.whisper_model, settings.whisper_device), daemon=True).start()
 
     @app.get("/health")
     def health() -> dict:

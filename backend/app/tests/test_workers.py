@@ -196,7 +196,7 @@ def test_only_new_mobiles_or_unattached_workers_can_be_added(client, merchant):
 
 
 def test_public_registration_cannot_create_workers_or_admins(client):
-    for role in ("worker", "admin", "merchant"):
+    for role in ("worker", "admin", "shopkeeper"):  # merchant is a public role (supplier portal)
         r = client.post(f"{API}/auth/register", json={"full_name": "X", "mobile": "01933333333",
                                                       "password": PASSWORD, "role": role})
         assert r.status_code == 422, role

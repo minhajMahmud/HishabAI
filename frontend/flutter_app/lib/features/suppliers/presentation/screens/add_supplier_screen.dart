@@ -133,5 +133,9 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
     }
   }
 
-  void _showError(String message) => showHxToast(context, message, error: true);
+  void _showError(String message) => showHxToast(
+    context,
+    message.startsWith('ERR-') ? AppStrings.of(context).error(message) : message,
+    error: true,
+  );
 }

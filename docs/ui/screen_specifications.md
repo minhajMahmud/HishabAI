@@ -19,7 +19,7 @@ Each screen has the 21 required fields. Fields marked **default** use the rules 
 
 ### SCR-AUTH-01 Login
 1. ID: SCR-AUTH-01 · 2. Role: Merchant (unauthenticated) · 3. Panel: Shared entry · 4. Name: Login
-5. Purpose: authenticate merchant. 6. SRS: FR-AUTH-02, NFR-04.1, NFR-04.2
+5. Purpose: one login for every account type (customer, shop keeper / merchant, worker, admin). No role choice: the server's `user.role` decides which portal opens. 6. SRS: FR-AUTH-02, NFR-04.1, NFR-04.2
 7. Entry: app start without session; after logout/registration/reset.
 8. Layout: logo, title, two fields, primary button, links below.
 9. Widgets: AppTextField ×2, AppButton, text links, language toggle.
@@ -37,7 +37,7 @@ Each screen has the 21 required fields. Fields marked **default** use the rules 
 
 ### SCR-AUTH-02 Registration
 1. SCR-AUTH-02 · 2. Merchant (unauthenticated) · 3. Shared entry · 4. Registration
-5. Create merchant account. 6. FR-AUTH-01, NFR-04.3
+5. Create an account. One form with an **Account type** dropdown (icon, name, description): Customer, Shop Keeper, Merchant. Fields appear after a type is chosen; typed values stay when the type changes. Shop Keeper (`role: owner`) also enters shop name, address and category; the app creates the shop with `POST /shops` right after `POST /auth/register`, so the setup wizard (SCR-SHOP-01) is skipped (if that create fails, the wizard opens as before). Merchant (`role: merchant`) is a supplier: no shop fields, and they get the Customer Portal screens read-only, fed from `/api/v1/merchant/shops*`: the shops that saved their mobile number as a supplier, what each bought from them, payments, and what each still owes them ("This shop owes you"; no online payment tile). Workers still join with an invitation code. The server accepts only `owner`, `customer` or `merchant` as `role` (422 otherwise). 6. FR-AUTH-01, NFR-04.3
 7. Entry: Login → "Create account".
 8. Layout: scrollable form, primary button, "Already have an account" link.
 9. AppTextField ×5, password strength hint, AppButton.

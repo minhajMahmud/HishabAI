@@ -4,6 +4,7 @@ import '../network/api_client.dart';
 
 import '../../features/transactions/data/datasources/voice_transaction_data_source.dart';
 import '../../features/ai_insights/data/datasources/insight_data_source.dart';
+import '../../features/authentication/domain/entities/app_user.dart';
 import '../../features/authentication/presentation/providers/auth_controller.dart';
 import '../../features/finance/presentation/screens/journal_screen.dart';
 import '../../features/finance/data/datasources/cash_flow_forecast_data_source.dart';
@@ -47,6 +48,7 @@ class AppRouter {
     this.journal,
     this.backupApi,
     this.customerPortal = const UnavailableCustomerPortalRepository(),
+    this.merchantPortal = const UnavailableCustomerPortalRepository(),
     this.adminRepository = const UnavailableAdminRepository(),
   });
 
@@ -68,6 +70,9 @@ class AppRouter {
   final ApiClient? backupApi;
 
   final CustomerPortalRepository customerPortal;
+
+  /// Same views as [customerPortal], read from `/merchant` (the shops' supplier records).
+  final CustomerPortalRepository merchantPortal;
   final AdminRepository adminRepository;
 
   /// Portal of the signed-in account.
@@ -77,11 +82,15 @@ class AppRouter {
   CustomerPortalController? _customerController;
   String? _customerControllerFor;
 
-  CustomerPortalController _controllerFor(String userId) {
-    if (_customerControllerFor != userId) {
+  CustomerPortalController _controllerFor(AppUser user) {
+    if (_customerControllerFor != user.id) {
       _customerController?.dispose();
-      _customerController = CustomerPortalController(customerPortal);
-      _customerControllerFor = userId;
+      final merchant = user.role == AppRole.merchant;
+      _customerController = CustomerPortalController(
+        merchant ? merchantPortal : customerPortal,
+        merchant: merchant,
+      );
+      _customerControllerFor = user.id;
     }
     return _customerController!;
   }
@@ -104,12 +113,12 @@ class AppRouter {
           onLogout: auth.logout,
         );
       }
-      if (user.role == AppRole.customer) {
+      if (user.role == AppRole.customer || user.role == AppRole.merchant) {
         // shortcut: phone verification gate off until SMS delivery exists; restore PhoneVerificationScreen then.
         return CustomerShell(
           key: ValueKey(user.id),
           user: user,
-          controller: _controllerFor(user.id),
+          controller: _controllerFor(user),
           locale: locale,
           onLogout: auth.logout,
         );
@@ -195,7 +204,7 @@ class AppRouter {
   Route<void>? onGenerateRoute(RouteSettings settings) {
     final signedIn = auth.user != null && shops.shop != null;
     final Widget? page = switch (settings.name) {
-      AppRoutes.register => RegistrationScreen(auth: auth),
+      AppRoutes.register => RegistrationScreen(auth: auth, shops: shops),
       AppRoutes.forgotPassword => ForgotPasswordScreen(auth: auth),
       AppRoutes.resetPassword => PasswordResetScreen(auth: auth),
       AppRoutes.acceptInvite => AcceptInviteScreen(auth: auth),

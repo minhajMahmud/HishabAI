@@ -8,6 +8,7 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../../core/widgets/state_view.dart';
+import '../../../../core/widgets/hishab_ui.dart';
 import '../../data/models/portal_models.dart';
 import '../providers/customer_portal_controller.dart';
 import '../widgets/portal_widgets.dart';
@@ -58,11 +59,17 @@ class CustomerHomeScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.s),
+                      if (shop.suspended)
+                        HxNotice(
+                          tone: HxTone.warning,
+                          title: s.shopSuspendedNotice,
+                        ),
                       _ShopInfo(shop: shop),
                       const SizedBox(height: AppSpacing.l),
                       FadeSlideIn(
                         index: 1,
                         child: _DueCard(
+                          merchant: controller.merchant,
                           duePaisa: shop.duePaisa,
                           lastPaymentAt: shop.lastPaymentAt,
                         ),
@@ -94,14 +101,17 @@ class CustomerHomeScreen extends StatelessWidget {
                                   onTap: onOpenLedger,
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.s),
-                              Expanded(
-                                child: _Action(
-                                  icon: Icons.payments_outlined,
-                                  label: s.payOnline,
-                                  caption: s.payOnlineSoon,
+                              // A merchant receives money; paying online is a customer action.
+                              if (!controller.merchant) ...[
+                                const SizedBox(width: AppSpacing.s),
+                                Expanded(
+                                  child: _Action(
+                                    icon: Icons.payments_outlined,
+                                    label: s.payOnline,
+                                    caption: s.payOnlineSoon,
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
@@ -237,9 +247,9 @@ class _AllShopsDue extends StatelessWidget {
               selected: shop.shopId == controller.selectedShopId,
               leading: const Icon(Icons.storefront_outlined),
               title: Text(shop.shopName),
-              subtitle: shop.shopAddress.trim().isEmpty
+              subtitle: shop.shopAddress.trim().isEmpty && !shop.suspended
                   ? null
-                  : Text(shop.shopAddress),
+                  : Text(s.shopLine(shop.shopAddress.trim(), shop.suspended)),
               trailing: MoneyText(
                 shop.duePaisa,
                 color: shop.duePaisa > 0 ? AppColors.due : null,
@@ -253,8 +263,13 @@ class _AllShopsDue extends StatelessWidget {
 }
 
 class _DueCard extends StatelessWidget {
-  const _DueCard({required this.duePaisa, required this.lastPaymentAt});
+  const _DueCard({
+    required this.merchant,
+    required this.duePaisa,
+    required this.lastPaymentAt,
+  });
 
+  final bool merchant;
   final int duePaisa;
   final DateTime? lastPaymentAt;
 
@@ -272,7 +287,11 @@ class _DueCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            duePaisa > 0 ? s.yourDue : s.nothingDue,
+            duePaisa <= 0
+                ? s.nothingDue
+                : merchant
+                ? s.shopOwesYou
+                : s.yourDue,
             style: text.titleSmall?.copyWith(color: Colors.white70),
           ),
           const SizedBox(height: AppSpacing.s),

@@ -18,9 +18,13 @@ const en = AppStrings.en;
 
 /// Records requests; answers uploads as accepted and serves a fixed snapshot.
 class _FakeServer extends ApiClient {
-  _FakeServer({this.offline = false, this.shop}) : super('http://test');
+  _FakeServer({this.offline = false, this.shop, this.refuse = false})
+    : super('http://test');
 
   final bool offline;
+
+  /// Answers every operation as refused for good (not retryable), like a validation error.
+  final bool refuse;
   final Map<String, dynamic>? shop;
   final calls = <String>[];
 
@@ -38,7 +42,15 @@ class _FakeServer extends ApiClient {
     if (offline) throw const ApiException('ERR-SYNC-002', 0);
     final ops = (body! as Map)['operations'] as List;
     return [
-      for (final op in ops) {'op_id': (op as Map)['op_id'], 'status': 'SYNCED'},
+      for (final op in ops)
+        refuse
+            ? {
+                'op_id': (op as Map)['op_id'],
+                'status': 'FAILED',
+                'error_id': 'ERR-TXN-003',
+                'retryable': false,
+              }
+            : {'op_id': (op as Map)['op_id'], 'status': 'SYNCED'},
     ];
   }
 }
@@ -152,6 +164,14 @@ void main() {
       expect(outbox.pending, hasLength(1)); // still queued, not shown as saved
     },
   );
+
+  test('a refused entry is reported but new shop data still comes down', () async {
+    final server = _FakeServer(refuse: true);
+    final outbox = _Outbox([_op()]);
+    expect(await SyncService(server, outbox).syncNow('shop-1'), 'ERR-SYNC-006');
+    expect(server.calls, ['POST /sync/operations', 'GET /sync/snapshot']);
+    expect(outbox.applied, isNotNull);
+  });
 
   test('a snapshot is refused while local entries are unsent', () async {
     final outbox = _Outbox([])..refuseSnapshot = true;

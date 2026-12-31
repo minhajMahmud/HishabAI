@@ -196,7 +196,24 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
     required String method,
     required String reference,
     required String note,
-  }) => throw UnimplementedError();
+  }) async {
+    final payment = PaymentRecord(
+      id: 'payment-${recordedPayments.length + 1}',
+      direction: direction,
+      partyId: partyId,
+      partyName: '',
+      amountPaisa: amountPaisa,
+      method: method,
+      occurredAt: DateTime.now(),
+      syncStatus: 'pending',
+      reference: reference,
+      note: note,
+    );
+    recordedPayments.add(payment);
+    return payment;
+  }
+
+  final List<PaymentRecord> recordedPayments = [];
 
   @override
   Future<void> adjustCustomerDue(

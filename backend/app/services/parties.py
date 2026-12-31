@@ -1,5 +1,5 @@
 """Customers (FR-CUST-01..04) and suppliers (FR-SUP-01..04)."""
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -100,7 +100,7 @@ def list_customers(db: Session, ctx: Ctx, q: str | None, include_inactive: bool)
 
 
 def save_supplier(db: Session, ctx: Ctx, data: SupplierIn) -> Supplier:
-    name, phone, email = data.name.strip(), data.phone.strip(), data.email.strip().lower()
+    name, phone, email = " ".join(data.name.split()), data.phone.strip(), data.email.strip().lower()
     if not name:
         raise AppError("ERR-SUP-001")
     if not is_business_name(name):
@@ -117,6 +117,10 @@ def save_supplier(db: Session, ctx: Ctx, data: SupplierIn) -> Supplier:
     # ERR-SUP-006 ("same information"): interpreted as the same non-empty mobile number in this shop.
     if phone and db.scalar(select(Supplier.id).where(Supplier.shop_id == ctx.shop_id, Supplier.phone == phone,
                                                     Supplier.id != (data.id or ""))):
+        raise AppError("ERR-SUP-006", 409)
+    # Two suppliers with one name cannot be told apart in voice entry, so the name is unique per shop too.
+    if db.scalar(select(Supplier.id).where(Supplier.shop_id == ctx.shop_id, func.lower(Supplier.name) == name.lower(),
+                                           Supplier.id != (data.id or ""))):
         raise AppError("ERR-SUP-006", 409)
     values = dict(name=name, contact_person=data.contact_person.strip(), phone=phone, email=email,
                   address=data.address.strip(), active=data.active)

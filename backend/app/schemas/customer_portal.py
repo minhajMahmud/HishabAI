@@ -13,6 +13,8 @@ class LinkedShopOut(BaseModel):
     customer_name: str
     due_paisa: int
     last_payment_at: datetime | None
+    # active | suspended (by a platform admin). Records stay readable; the shop cannot record anything new.
+    shop_status: str = "active"
 
 
 class PortalItemOut(BaseModel):

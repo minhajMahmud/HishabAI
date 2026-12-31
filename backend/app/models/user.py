@@ -17,6 +17,7 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Platform account type (docs/requirements/srs_amendment_roles.md): owner = registered merchant who owns a shop;
     # worker = staff of one shop (shop-level role and permissions live on ShopMember); customer = Customer portal;
+    # merchant = supplier portal (read-only view of the shops that saved this mobile as a supplier);
     # admin = platform administrator (provisioned by app.cli only, never through public registration).
     role: Mapped[str] = mapped_column(String(10), default="owner", server_default="owner")
     # Customer data is matched by mobile number, so it is only shown once the number is verified.

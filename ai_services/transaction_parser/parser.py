@@ -46,7 +46,7 @@ AND = _nfc_tuple(("এবং", "আর", "ও", "and", "abong", "ar"))
 MONEY = _nfc_tuple(("টাকা", "taka", "tk", "৳", "টাকার", "takar", "টাকায়", "takay"))
 PER = _nfc_tuple(("করে", "kore", "প্রতি", "each", "per", "dore", "দরে", "ধরে", "dhore"))
 PAID = _nfc_tuple(("দিসে", "দিছে", "দিয়েছে", "দিয়েছে", "দিল", "দিলো", "জমা", "পরিশোধ", "পেলাম", "পাইছি", "paid", "dise",
-        "dice", "diyeche", "joma", "nogod", "নগদ", "cash", "দিয়ে", "দিয়ে", "diye"))
+        "dice", "দিলেন", "দিয়েছেন", "দিয়েছেন", "dilo", "dilen", "diyeche", "joma", "nogod", "নগদ", "cash", "দিয়ে", "দিয়ে", "diye"))
 # "I gave" means a sale only when no purchase/expense word is present ("ভাড়া দিলাম" is an expense).
 GAVE = _nfc_tuple(("দিলাম", "দিছি", "দিয়েছি", "দিয়েছি", "dilam", "dichi", "diyechi"))
 DUE = _nfc_tuple(("বাকি", "baki", "due", "credit"))
@@ -155,10 +155,11 @@ def _subject_name(words: list[str], kind: str | None) -> str | None:
             if len(stem) < 2:
                 continue
             return f"{words[0]} {stem}" if i == 2 and _plain(words[0]) else stem
-    if kind == "sale" and len(words) > 1 and _plain(words[0]) and to_number(words[1]) is not None:
+    # The one who paid leads a payment too: "জামাল ৫০০ টাকা জমা দিল".
+    if kind in ("sale", "customer_payment", "supplier_payment") and len(words) > 1 and _plain(words[0]) and to_number(words[1]) is not None:
         return words[0]
     # A name Whisper split in two ("মুন তাহা দুই কেজি চাল নিল").
-    if (kind == "sale" and len(words) > 2 and _plain(words[0]) and _plain(words[1])
+    if (kind in ("sale", "customer_payment", "supplier_payment") and len(words) > 2 and _plain(words[0]) and _plain(words[1])
             and to_number(words[2]) is not None):
         return f"{words[0]} {words[1]}"
     return None
@@ -337,6 +338,9 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
     if ambiguous_date:
         result["warnings"].append("ambiguous_date")
     kinds = [k for k, keys in KIND_WORDS.items() if any(re.search(rf"(^|\s){re.escape(w)}", joined) for w in keys)]
+    # "বাকি দিল / baki dilo": the customer paid off due. Third person only; "বাকি দিলাম" is a credit sale.
+    if "customer_payment" not in kinds and any(a in DUE and b in PAID for a, b in zip(words, words[1:])):
+        kinds.append("customer_payment")
     if "sale" not in kinds and any(w in SALE_WORDS_EXACT for w in words):
         kinds.append("sale")
     if not kinds and any(w in GAVE for w in words):
@@ -372,6 +376,8 @@ def parse(text: str, customers: list[tuple[str, str]], products: list[tuple[str,
         # Whisper often hears a closing "দিল" as "দিন"; only as the last word, so "২ দিন পরে" stays a day.
         elif after in PAID or (after == "দিন" and i + 2 == len(words) - 1):
             result["paid_paisa"] = paisa
+        elif after in DUE and result["kind"] == "customer_payment":
+            result["paid_paisa"] = paisa  # "৫০০ টাকা বাকি দিল": money paid against the due
         elif after in DUE:
             result["due_paisa"] = paisa
         elif before in TOTAL:

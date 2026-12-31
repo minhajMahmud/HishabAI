@@ -8,6 +8,7 @@ class LinkedShop {
     required this.customerName,
     required this.duePaisa,
     this.lastPaymentAt,
+    this.shopStatus = 'active',
   });
 
   factory LinkedShop.fromJson(Map<String, dynamic> j) => LinkedShop(
@@ -18,6 +19,7 @@ class LinkedShop {
     customerName: j['customer_name'] as String,
     duePaisa: j['due_paisa'] as int,
     lastPaymentAt: _date(j['last_payment_at']),
+    shopStatus: j['shop_status'] as String? ?? 'active',
   );
 
   final String shopId;
@@ -27,6 +29,10 @@ class LinkedShop {
   final String customerName;
   final int duePaisa;
   final DateTime? lastPaymentAt;
+
+  /// `active` or `suspended` (by a platform admin): records stay readable, nothing new is recorded.
+  final String shopStatus;
+  bool get suspended => shopStatus == 'suspended';
 }
 
 class PortalItem {

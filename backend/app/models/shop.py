@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, String
+from sqlalchemy import JSON, BigInteger, Date, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import utcnow
@@ -29,6 +29,8 @@ class Shop(Base):
     opening_cash_paisa: Mapped[int] = mapped_column(BigInteger, default=0)
     # active | suspended. Only a platform admin changes it; a suspended shop is closed to its owner and workers.
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    # Books closed up to and including this shop day (owner sets it); NULL = nothing closed.
+    books_closed_until: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

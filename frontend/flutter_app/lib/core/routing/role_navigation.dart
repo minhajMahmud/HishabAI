@@ -25,10 +25,10 @@ const _boxFill = IconData(
   fontPackage: 'cupertino_icons',
 );
 
-/// Portals (docs/requirements/srs_amendment_roles.md). Public registration creates a shopOwner (the SRS
-/// "merchant" who creates a shop) or a customer; workers join by an owner's invitation; admins are provisioned
-/// server-side. Shop-level permissions of a worker come from the shop ([ShopPermission]).
-enum AppRole { shopOwner, worker, customer, admin }
+/// Portals (docs/requirements/srs_amendment_roles.md). Public registration creates a shopOwner (shop keeper,
+/// who creates a shop), a customer, or a merchant (a supplier; read-only portal like the customer's); workers join
+/// by an owner's invitation; admins are provisioned server-side. A worker's permissions come from the shop.
+enum AppRole { shopOwner, worker, customer, merchant, admin }
 
 /// Top-level navigation destinations.
 enum AppSection {
@@ -89,7 +89,8 @@ abstract final class RoleNavigation {
       AppSection.more,
     ],
     // Linking by verified mobile number (decided 2026-12-02); online payment is shown as "coming soon".
-    AppRole.customer => const [
+    // Merchant: the same read-only portal, fed from the shops' supplier records.
+    AppRole.customer || AppRole.merchant => const [
       AppSection.customerHome,
       AppSection.purchases,
       AppSection.customerLedger,
@@ -136,7 +137,7 @@ abstract final class RoleNavigation {
       ],
       MenuGroup.account: [MenuEntry.settings],
     }..removeWhere((_, entries) => entries.isEmpty),
-    AppRole.customer || AppRole.admin => const {},
+    AppRole.customer || AppRole.merchant || AppRole.admin => const {},
   };
 
   static bool canOpen(

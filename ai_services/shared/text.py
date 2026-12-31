@@ -250,17 +250,17 @@ def _as_latin(word: str) -> str:
     return _BN_TO_EN.get(word, word)
 
 
-def skeleton(word: str) -> str:
+def skeleton(word: str, alias: bool = True) -> str:
     """Consonant outline of one word in either script; vowels and vowel signs are dropped."""
-    word = _as_latin(word)
+    word = _as_latin(word) if alias else word
     if _is_bangla(word):
         return _bangla_sounds(word, vowels=False)
     return re.sub(r"(.)\1+", r"\1", re.sub(r"[^bcdfghjklmnprst]", "", _latin_sounds(word)))
 
 
-def _sounds(word: str) -> str:
+def _sounds(word: str, alias: bool = True) -> str:
     """Consonants and vowels in order, for short names."""
-    word = _as_latin(word)
+    word = _as_latin(word) if alias else word
     if _is_bangla(word):
         return _bangla_sounds(word, vowels=True)
     return re.sub(r"[^a-z]", "", _latin_sounds(word).replace("e", "i").replace("o", "u"))
@@ -271,17 +271,24 @@ def _cross_script_score(window: str, target: list[str]) -> float:
     directly; skeletons there would merge রহিম and রহমান). Scaled by 0.9 so a near-miss stays below auto-pick."""
     if _is_bangla(window) == _is_bangla(" ".join(target)):
         return 0.0
-    spoken, saved = " ".join(map(skeleton, window.split())), " ".join(map(skeleton, target))
+    # Both readings of a Bangla goods word: "চিনি" is said "sugar" or, in Banglish, "chini".
+    return max(_sound_score(window, target, True), _sound_score(window, target, False))
+
+
+def _sound_score(window: str, target: list[str], alias: bool) -> float:
+    def skeleton_(w): return skeleton(w, alias)
+    def sounds_(w): return _sounds(w, alias)
+    spoken, saved = " ".join(map(skeleton_, window.split())), " ".join(map(skeleton_, target))
     # Bangla speech often devoices a Latin d ("food" heard as ফুট), so t/d count as one sound here.
     spoken, saved = spoken.replace("d", "t"), saved.replace("d", "t")
     if len(spoken.replace(" ", "")) < 3:
         # Two consonants say little: compare with the vowels too, and only near-exact counts (মিতু = Mitu).
-        said, kept = "".join(map(_sounds, window.split())), "".join(map(_sounds, target))
+        said, kept = "".join(map(sounds_, window.split())), "".join(map(sounds_, target))
         if spoken.replace(" ", "") != saved.replace(" ", "") or len(said) < 3:
             return 0.0
         return 0.9 * difflib.SequenceMatcher(None, said, kept).ratio()
     # Vowels break ties between names with the same consonants: হাসান is Hasan, হোসেন is Hossain.
-    vowels = difflib.SequenceMatcher(None, " ".join(map(_sounds, window.split())), " ".join(map(_sounds, target)))
+    vowels = difflib.SequenceMatcher(None, " ".join(map(sounds_, window.split())), " ".join(map(sounds_, target)))
     return 0.9 * difflib.SequenceMatcher(None, spoken, saved).ratio() * (0.85 + 0.15 * vowels.ratio())
 
 

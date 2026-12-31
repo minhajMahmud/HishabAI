@@ -10,12 +10,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.core.time import as_utc, occurred_at, utcnow
+from app.core.time import as_utc, utcnow
 from app.core.validators import is_business_name, sniff_image
 from app.models import InventoryMovement, PriceHistory, Product, Transaction, TransactionItem, User
 from app.models.common import new_id
 from app.schemas.business import (MovementOut, PackOpenIn, PriceOut, ProductImageOut, ProductIn, ProductOut,
                                   StockAdjustIn, UnitConfig)
+from app.services.books import entry_time
 from app.services import parties
 from app.services.audit import audit
 from app.services.context import Ctx
@@ -391,7 +392,7 @@ def adjust_stock(db: Session, ctx: Ctx, data: StockAdjustIn) -> tuple[InventoryM
         typed = {name: entered}
     movement = _add_movement(db, ctx, product_id=product.id, change=change, kind="adjustment",
                              reason=data.reason.strip()[:255], note=data.note.strip()[:500],
-                             at=occurred_at(data.occurred_at, "ERR-INV-013"), movement_id=data.id, typed=typed)
+                             at=entry_time(db, ctx.shop_id, data.occurred_at, "ERR-INV-013"), movement_id=data.id, typed=typed)
     audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="adjust_stock", entity_type="product",
           entity_id=product.id, change=str(change), reason=data.reason.strip())
     return movement, False
@@ -436,7 +437,7 @@ def open_pack(db: Session, ctx: Ctx, data: PackOpenIn) -> tuple[InventoryMovemen
     movement = _add_movement(db, ctx, product_id=product.id, change=Decimal(0),
                              kind="packOpen" if packs > 0 else "repack",
                              reason="Pack opened" if packs > 0 else "Repacked", note=data.note.strip()[:500],
-                             at=occurred_at(data.occurred_at, "ERR-INV-013"), movement_id=data.id,
+                             at=entry_time(db, ctx.shop_id, data.occurred_at, "ERR-INV-013"), movement_id=data.id,
                              # From what is really sealed, so a stale (over-counted) sum cannot swallow the change.
                              packs={name: sealed_now - raw.get(name, Decimal(0)) - packs})
     audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="open_pack", entity_type="product",

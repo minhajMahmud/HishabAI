@@ -325,6 +325,50 @@ void main() {
     expect((draft.totalPaisa, draft.paidPaisa), (16000, 16000));
   });
 
+  testWidgets('a payment from a customer not in the list adds that customer', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: VoiceReviewScreen(
+          operations: operations,
+          dataSource: _ServerVoice(),
+          response: const VoiceTransactionResponse(
+            transcript: 'জামাল ৫০০ টাকা জমা দিল',
+            audioClear: true,
+            confidence: 1,
+            kind: null,
+            rawKind: 'customer_payment',
+            paidPaisa: 50000,
+            spokenCustomerName: 'জামাল',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(en.newCustomerWillBeAdded('জামাল')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(en.save));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final customer = repository.savedCustomers.single;
+    expect(customer.name, 'জামাল');
+    final payment = repository.recordedPayments.single;
+    expect((payment.partyId, payment.amountPaisa), (customer.id, 50000));
+    expect(payment.direction, PaymentDirection.customerReceipt);
+  });
+
   testWidgets('several products said at once open one bill at stock prices', (
     tester,
   ) async {

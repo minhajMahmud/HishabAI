@@ -8,9 +8,9 @@ class RegisterIn(BaseModel):
     mobile: str
     email: str | None = None
     password: str
-    # Public registration: a merchant (becomes the owner of the shop they create) or a customer. Workers join by an
-    # owner's invitation and admins are provisioned by app.cli, never here.
-    role: Literal["owner", "customer"] = "owner"
+    # Public registration: a shop keeper (owner of the shop they create), a customer, or a merchant (a supplier who
+    # sees the shops that buy from them). Workers join by an owner's invitation; admins come from app.cli, never here.
+    role: Literal["owner", "customer", "merchant"] = "owner"
 
 
 class LoginIn(BaseModel):

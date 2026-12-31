@@ -41,6 +41,7 @@ class HishabApp extends StatefulWidget {
     this.sessionTimeout = const Duration(minutes: 30),
     this.apiClient,
     this.customerPortalRepository,
+    this.merchantPortalRepository,
   });
 
   final AuthRepository? authRepository;
@@ -55,6 +56,7 @@ class HishabApp extends StatefulWidget {
 
   /// Customer portal data; defaults to the API, or "unavailable" when no backend is configured.
   final CustomerPortalRepository? customerPortalRepository;
+  final CustomerPortalRepository? merchantPortalRepository;
 
   @override
   State<HishabApp> createState() => _HishabAppState();
@@ -118,6 +120,11 @@ class _HishabAppState extends State<HishabApp> {
         (_api == null
             ? const UnavailableCustomerPortalRepository()
             : ApiCustomerPortalRepository(_api)),
+    merchantPortal:
+        widget.merchantPortalRepository ??
+        (_api == null
+            ? const UnavailableCustomerPortalRepository()
+            : ApiCustomerPortalRepository(_api, base: '/merchant')),
     adminRepository: _api == null
         ? const UnavailableAdminRepository()
         : ApiAdminRepository(_api),
@@ -159,7 +166,9 @@ class _HishabAppState extends State<HishabApp> {
     // Customers and admins have no shop of their own.
     final role = _auth.user?.role;
     _shops.loadFor(
-      role == AppRole.customer || role == AppRole.admin ? null : id,
+      role == AppRole.customer || role == AppRole.merchant || role == AppRole.admin
+          ? null
+          : id,
     );
   }
 

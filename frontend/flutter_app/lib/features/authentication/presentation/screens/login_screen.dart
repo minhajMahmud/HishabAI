@@ -25,7 +25,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
-  bool _employeeTab = false;
   String? _errorId;
 
   @override
@@ -57,8 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    // Same login endpoint for both; the server decides the role. The tab only adapts the copy.
-    final employee = _employeeTab;
+    // One login for every account type; the server's answer decides which portal opens.
     return Scaffold(
       body: FormBody(
         child: Form(
@@ -67,18 +65,9 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                HxBrandHeader(
-                  title: s.appTitle,
-                  subtitle: employee ? s.employeeLoginTagline : s.brandTagline,
-                ),
-                HxSegments<bool>(
-                  options: [(false, s.ownerRole), (true, s.employeeRole)],
-                  selected: employee,
-                  onSelected: (value) => setState(() => _employeeTab = value),
-                ),
-                const SizedBox(height: 14),
+                HxBrandHeader(title: s.welcomeBack, subtitle: s.signInSubtitle),
                 AppTextField(
-                  label: employee ? s.mobile : s.mobileOrEmail,
+                  label: s.mobileOrEmail,
                   controller: _identifier,
                   keyboardType: TextInputType.emailAddress,
                   autofillHints: const [
@@ -94,6 +83,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   autofillHints: const [AutofillHints.password],
                   validator: Validators.loginPassword,
                 ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.pushNamed(context, AppRoutes.forgotPassword),
+                    child: Text(s.forgotReset, style: Hx.body),
+                  ),
+                ),
                 if (widget.auth.sessionExpired && _errorId == null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.m),
@@ -102,39 +98,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 FormError(_errorId),
                 HxButton(
                   kind: HxButtonKind.filled,
-                  label: employee ? s.loginAsEmployee : s.loginAsOwner,
+                  label: s.signIn,
                   busy: _busy,
                   onPressed: _submit,
                 ),
                 const SizedBox(height: 4),
                 TextButton(
-                  onPressed: employee
-                      ? null
-                      : () => Navigator.pushNamed(
-                          context,
-                          AppRoutes.forgotPassword,
-                        ),
-                  child: Text(
-                    employee ? s.employeeForgot : s.forgotReset,
-                    textAlign: TextAlign.center,
-                    style: Hx.body,
-                  ),
+                  onPressed: () => Navigator.pushNamed(context, AppRoutes.register),
+                  child: Text(s.noAccountCreate, textAlign: TextAlign.center),
                 ),
-                const SizedBox(height: 4),
-                HxButton(
-                  label: employee ? s.joinWithShopCode : s.openNewAccount,
-                  onPressed: () => Navigator.pushNamed(
-                    context,
-                    employee ? AppRoutes.acceptInvite : AppRoutes.register,
-                  ),
+                TextButton.icon(
+                  onPressed: () => Navigator.pushNamed(context, AppRoutes.acceptInvite),
+                  icon: const Icon(Icons.badge_outlined),
+                  label: Text(s.haveInviteCode),
                 ),
-                if (!employee)
-                  TextButton.icon(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.acceptInvite),
-                    icon: const Icon(Icons.badge_outlined),
-                    label: Text(s.haveInviteCode),
-                  ),
               ],
             ),
           ),

@@ -1,10 +1,12 @@
 """FR-SHOP-01..02 and worker management (srs_amendment_roles.md AR-WORK-01..05)."""
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
+from app.config.settings import get_settings
 from app.core import security
 from app.core.errors import AppError
 from app.core.time import utcnow
@@ -65,7 +67,7 @@ def create(db: Session, user: User, data: ShopIn) -> Shop:
     data = _validate(data)
     if get_for_owner(db, user) is not None:
         raise AppError("ERR-SHOP-409", 409)
-    shop = Shop(owner_user_id=user.id, **data.model_dump())
+    shop = Shop(owner_user_id=user.id, **data.model_dump(exclude={"books_closed_until"}))  # a new shop is open
     db.add(shop)
     db.flush()
     audit(db, shop_id=shop.id, user_id=user.id, action="create", entity_type="shop", entity_id=shop.id)
@@ -77,9 +79,20 @@ def update(db: Session, user: User, data: ShopIn) -> Shop:
     shop = get_for_owner(db, user)
     if shop is None:
         raise AppError("ERR-SHOP-404", 404)
-    for key, value in data.model_dump().items():
+    values = data.model_dump()
+    # An app that does not know this field must not reopen the books by saving the profile.
+    if "books_closed_until" not in data.model_fields_set:
+        values.pop("books_closed_until")
+    elif values["books_closed_until"] is not None and values["books_closed_until"] >= datetime.now(
+            ZoneInfo(get_settings().shop_timezone)).date():
+        raise AppError("ERR-BOOK-002")  # closing today or later would block today's sales
+    closed_before = shop.books_closed_until
+    for key, value in values.items():
         setattr(shop, key, value)
     audit(db, shop_id=shop.id, user_id=user.id, action="update", entity_type="shop", entity_id=shop.id)
+    if shop.books_closed_until != closed_before:
+        audit(db, shop_id=shop.id, user_id=user.id, action="books.close", entity_type="shop", entity_id=shop.id,
+              after={"books_closed_until": str(shop.books_closed_until)})
     return shop
 
 

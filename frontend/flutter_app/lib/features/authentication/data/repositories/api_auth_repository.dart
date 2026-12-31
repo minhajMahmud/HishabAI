@@ -34,6 +34,7 @@ class ApiAuthRepository implements AuthRepository {
         'owner' => AppRole.shopOwner,
         'worker' => AppRole.worker,
         'customer' => AppRole.customer,
+        'merchant' => AppRole.merchant,
         'admin' => AppRole.admin,
         _ => throw const AuthFailure('ERR-SEC-005'),
       },
@@ -56,7 +57,11 @@ class ApiAuthRepository implements AuthRepository {
         'email': (email == null || email.trim().isEmpty) ? null : email.trim(),
         'password': password,
         // Workers and admins cannot self-register (server rejects them too).
-        'role': role == AppRole.customer ? 'customer' : 'owner',
+        'role': switch (role) {
+          AppRole.customer => 'customer',
+          AppRole.merchant => 'merchant',
+          _ => 'owner',
+        },
       }),
     ),
   );

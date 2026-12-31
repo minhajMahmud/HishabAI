@@ -195,4 +195,20 @@ void main() {
     );
     expect((summary.revenuePaisa, summary.costOfGoodsSoldPaisa), (6000, 5000));
   });
+
+  // One supplier name per shop on the offline store too (server rule ERR-SUP-006).
+  test('a second supplier with the same name is refused; editing the same one is not', () async {
+    final first = await repo.saveSupplier(shop, const Supplier(name: 'Karim Traders'));
+    expect(
+      () => repo.saveSupplier(shop, const Supplier(name: '  karim   TRADERS ')),
+      throwsA(isA<ArgumentError>().having((e) => e.message, 'id', 'ERR-SUP-006')),
+    );
+    final edited = await repo.saveSupplier(
+      shop,
+      Supplier(id: first.id, name: 'Karim Traders', phone: '01911111111'),
+    );
+    expect(edited.phone, '01911111111');
+    // Another shop may use the same name.
+    await repo.saveSupplier('shop-2', const Supplier(name: 'Karim Traders'));
+  });
 }

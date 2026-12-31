@@ -38,6 +38,10 @@ class Customer {
   final bool isActive;
 }
 
+/// One supplier name per shop: case and extra spaces do not make a different name ("Karim  traders" = "Karim Traders").
+String supplierNameKey(String name) =>
+    name.trim().split(RegExp(r'\s+')).join(' ').toLowerCase();
+
 class Supplier {
   const Supplier({
     this.id = '',

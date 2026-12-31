@@ -9,14 +9,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_customer_portal_repository.dart';
 import 'support/fake_merchant_operations_repository.dart';
+import 'support/registration.dart';
+import 'package:hishab_ai/features/customer_portal/data/models/portal_models.dart';
 
 const bn = AppStrings.bn;
 
 Future<void> registerCustomer(WidgetTester tester) async {
-  await tester.tap(find.text(bn.createAccount));
+  await tester.tap(find.text(bn.noAccountCreate));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(bn.customerRole));
-  await tester.pumpAndSettle();
+  await pickAccountType(tester, bn.customerRole);
   final fields = find.byType(TextFormField);
   await tester.enterText(fields.at(0), 'Karim');
   await tester.enterText(fields.at(1), '01811111111');
@@ -24,8 +25,8 @@ Future<void> registerCustomer(WidgetTester tester) async {
   await tester.enterText(fields.at(4), 'Karim@123');
   await tester.ensureVisible(find.byType(Checkbox));
   await tester.tap(find.byType(Checkbox));
-  await tester.ensureVisible(find.text(bn.signupAsCustomer));
-  await tester.tap(find.text(bn.signupAsCustomer));
+  await tester.ensureVisible(find.text(bn.createAccount));
+  await tester.tap(find.text(bn.createAccount));
   await tester.pumpAndSettle();
 }
 
@@ -102,7 +103,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextFormField).at(0), '01822222222');
     await tester.enterText(find.byType(TextFormField).at(1), 'Staff@123');
-    await tester.tap(find.text(bn.loginAsOwner));
+    await tester.tap(find.text(bn.signIn));
     await tester.pumpAndSettle();
 
     // Not yet added by an owner: told who to ask, never offered shop setup.
@@ -151,7 +152,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(HxButton, bn.logout).last);
       await tester.pumpAndSettle();
-      expect(find.text(bn.loginAsOwner), findsWidgets);
+      expect(find.text(bn.signIn), findsWidgets);
     },
   );
 
@@ -169,5 +170,60 @@ void main() {
     await registerCustomer(tester);
     expect(find.text(bn.error('ERR-SYNC-002')), findsOneWidget);
     expect(find.text(bn.retry), findsOneWidget);
+  });
+
+  testWidgets('merchant registers and sees the customer-style portal for the shops that buy from them', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      HishabApp(
+        merchantOperationsRepository: FakeMerchantOperationsRepository(),
+        merchantPortalRepository: sampleCustomerPortal(),
+      ),
+    );
+    await tester.tap(find.text(bn.noAccountCreate));
+    await tester.pumpAndSettle();
+    await pickAccountType(tester, bn.merchantRole);
+    expect(find.widgetWithText(TextFormField, bn.shopName), findsNothing);
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Jamal');
+    await tester.enterText(fields.at(1), '01933333333');
+    await tester.enterText(fields.at(3), 'Jamal@123');
+    await tester.enterText(fields.at(4), 'Jamal@123');
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.ensureVisible(find.text(bn.createAccount));
+    await tester.tap(find.text(bn.createAccount));
+    await tester.pumpAndSettle();
+
+    // Read-only portal: no shop setup, the balance is what the shop owes the merchant, no online payment.
+    expect(find.text(bn.shopSetupTitle), findsNothing);
+    expect(find.text(bn.greeting('Karim')), findsOneWidget); // the name the shop saved
+    expect(find.text(bn.shopOwesYou), findsOneWidget);
+    expect(find.text(bn.yourDue), findsNothing);
+    expect(find.text(bn.payOnline), findsNothing);
+  });
+
+  testWidgets('a shop suspended by the admin is marked in the customer portal', (tester) async {
+    await tester.pumpWidget(
+      app(
+        portal: FakeCustomerPortalRepository(
+          linked: const [
+            LinkedShop(
+              shopId: 'shop-1',
+              shopName: 'Rahim Store',
+              shopAddress: 'Maijdee',
+              shopMobile: '01712345678',
+              customerName: 'Karim',
+              duePaisa: 50000,
+              shopStatus: 'suspended',
+            ),
+          ],
+        ),
+      ),
+    );
+    await registerCustomer(tester);
+    expect(find.text(bn.shopSuspendedNotice), findsOneWidget);
+    expect(find.text('৳ 500'), findsWidgets); // past due still shown
   });
 }

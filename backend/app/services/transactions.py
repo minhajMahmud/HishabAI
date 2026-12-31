@@ -8,10 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.core.time import as_utc, occurred_at, utcnow
+from app.core.time import as_utc, utcnow
 from app.core.validators import PAYMENT_METHODS
 from app.models import InventoryMovement, Product, Transaction, TransactionItem
 from app.schemas.business import MAX_PAISA, ItemOut, ReturnIn, TransactionIn, TransactionOut
+from app.services.books import entry_time
 from app.services import inventory, ledger, parties
 from app.services.audit import audit
 from app.services.context import Ctx
@@ -156,7 +157,7 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
             if not _same(existing, data, total, lines):
                 raise AppError("ERR-TRANS-020", 409)
             return existing, True  # Replay of an already recorded transaction (FR-SYNC-04).
-    at = occurred_at(data.occurred_at, "ERR-TRANS-014")
+    at = entry_time(db, ctx.shop_id, data.occurred_at, "ERR-TRANS-014")
     party_name = None
     if data.customer_id:
         customer = parties.get_customer(db, ctx, data.customer_id, lock=True)
@@ -249,7 +250,7 @@ def cancel(db: Session, ctx: Ctx, transaction_id: str, reason: str, at: datetime
         return transaction  # Idempotent.
     if _returns(db, transaction.id):
         raise AppError("ERR-TRANS-022", 409)
-    when = occurred_at(at, "ERR-TRANS-014")
+    when = entry_time(db, ctx.shop_id, at, "ERR-TRANS-014")
     # Sealed packs the transaction moved, per product, so the cancellation moves them back.
     moved: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
     for m in db.scalars(select(InventoryMovement).where(InventoryMovement.transaction_id == transaction.id)):
@@ -357,7 +358,7 @@ def return_(db: Session, ctx: Ctx, original_id: str, data: ReturnIn) -> tuple[Tr
         if ledger.balance(db, ctx.shop_id, **party) < credit:
             raise AppError("ERR-TRANS-012")
     kind = RETURN_OF[original.kind]
-    at = occurred_at(data.occurred_at, "ERR-TRANS-014")
+    at = entry_time(db, ctx.shop_id, data.occurred_at, "ERR-TRANS-014")
     for pid, qty, _ in lines:
         inventory.get_product(db, ctx, pid, lock=True)
         if STOCK_SIGN[kind] < 0 and inventory.stock(db, ctx.shop_id, pid) < qty:

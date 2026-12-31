@@ -6,9 +6,12 @@ import '../../data/repositories/customer_portal_repository.dart';
 
 /// Linked shops, the selected shop and its summary. Detail screens load their own lists.
 class CustomerPortalController extends ChangeNotifier {
-  CustomerPortalController(this.repository);
+  CustomerPortalController(this.repository, {this.merchant = false});
 
   final CustomerPortalRepository repository;
+
+  /// Merchant portal: balances are what each shop owes the merchant, not what the user owes.
+  final bool merchant;
 
   List<LinkedShop> shops = const [];
   PortalSummary? summary;

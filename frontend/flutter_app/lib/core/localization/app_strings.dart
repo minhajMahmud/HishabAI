@@ -784,6 +784,21 @@ class AppStrings {
   String get profile => _t('প্রোফাইল', 'Profile');
   String greeting(String name) => _t('স্বাগতম, $name', 'Welcome, $name');
   String get yourDue => _t('আপনার বাকি', 'You owe');
+  String get booksClosedUntil => _t('হিসাব বন্ধের তারিখ', 'Books closed up to');
+  String get booksOpen => _t('খোলা: যেকোনো তারিখে এন্ট্রি দেওয়া যায়', 'Open: entries can use any date');
+  String get booksClosedHelp => _t(
+    'এই তারিখ পর্যন্ত নতুন এন্ট্রি দেওয়া যাবে না',
+    'no entries on or before this date',
+  );
+  String get reopenBooks => _t('হিসাব আবার খুলুন', 'Reopen the books');
+  String get shopSuspended => _t('স্থগিত', 'Suspended');
+  String get shopSuspendedNotice => _t(
+    'এই দোকানটি হিসাব এআই স্থগিত করেছে। আগের হিসাব দেখতে পারবেন, তবে দোকান এখন নতুন লেনদেন লিখতে পারবে না।',
+    'HishabAI has suspended this shop. You can still see past records, but the shop cannot record anything new.',
+  );
+  String shopLine(String address, bool suspended) =>
+      suspended ? (address.isEmpty ? shopSuspended : '$shopSuspended · $address') : address;
+  String get shopOwesYou => _t('দোকানের কাছে আপনার পাওনা', 'This shop owes you');
   String get nothingDue => _t('কোনো বাকি নেই', 'Nothing due');
   String get lastPayment => _t('সর্বশেষ পরিশোধ', 'Last payment');
   String get notYet => _t('এখনো নেই', 'None yet');
@@ -1468,49 +1483,48 @@ class AppStrings {
   String get ownerRole => _t('মালিক', 'Owner');
   String get employeeRole => _t('কর্মচারী', 'Employee');
   String get customerRole => _t('কাস্টমার', 'Customer');
-  String get brandTagline =>
-      _t('মুখে বলুন, খাতা হয়ে যাবে', 'Just say it, the khata is done');
-  String get employeeLoginTagline => _t(
-    'মালিকের দেওয়া শপ কোড দিয়ে যুক্ত হয়ে লগইন করুন',
-    'Log in after joining with the shop code from your owner',
-  );
-  String get loginAsOwner => _t('মালিক হিসেবে লগইন করুন', 'Log in as owner');
-  String get loginAsEmployee =>
-      _t('কর্মচারী হিসেবে লগইন করুন', 'Log in as employee');
-  String get openNewAccount =>
-      _t('নতুন অ্যাকাউন্ট খুলুন', 'Open a new account');
-  String get joinWithShopCode =>
-      _t('শপ কোড দিয়ে দোকানে যোগ দিন', 'Join a shop with a shop code');
-  String get employeeForgot => _t(
-    'পাসওয়ার্ড ভুলে গেছেন? মালিকের কাছে রিসেট চান',
-    'Forgot password? Ask your owner to reset it',
-  );
   String get forgotReset =>
       _t('পাসওয়ার্ড ভুলে গেছেন? রিসেট করুন', 'Forgot password? Reset it');
-  String get signupTagline => _t(
-    '১ মিনিটেই আপনার ডিজিটাল খাতা শুরু করুন',
-    'Start your digital khata in a minute',
-  );
-  String get ownerRoleNote => _t(
-    'মালিক: দোকানের সব হিসাব, রিপোর্ট ও কর্মচারী নিয়ন্ত্রণ করুন',
-    'Owner: manage all accounts, reports and employees',
-  );
-  String get customerRoleNote => _t(
-    'কাস্টমার: দোকানের সাথে আপনার বাকি ও কেনাকাটা দেখুন',
-    'Customer: see your dues and purchases with shops',
-  );
   String get employeeJoinNote => _t(
     'কর্মচারী? মালিকের দেওয়া শপ কোড দিয়ে যোগ দিন',
     'Employee? Join with the shop code from your owner',
   );
-  String get signupAsOwner =>
-      _t('মালিক হিসেবে অ্যাকাউন্ট খুলুন', 'Open owner account');
-  String get signupAsCustomer =>
-      _t('কাস্টমার হিসেবে অ্যাকাউন্ট খুলুন', 'Open customer account');
   String get alreadyHaveAccount => _t(
     'ইতিমধ্যে অ্যাকাউন্ট আছে? লগইন করুন',
     'Already have an account? Log in',
   );
+  String get welcomeBack => _t('আবার স্বাগতম', 'Welcome back');
+  String get signInSubtitle => _t(
+    'আপনার হিসাব এআই অ্যাকাউন্টে লগইন করুন',
+    'Sign in to continue to your HishabAI account',
+  );
+  String get signIn => _t('লগইন করুন', 'Sign in');
+  String get noAccountCreate =>
+      _t('অ্যাকাউন্ট নেই? নতুন অ্যাকাউন্ট খুলুন', "Don't have an account? Create one");
+  String get createAccountTitle =>
+      _t('আপনার অ্যাকাউন্ট খুলুন', 'Create your account');
+  String get createAccountSubtitle => _t(
+    'হিসাব এআই দিয়ে আপনার ব্যবসা বা লেনদেন সহজে সামলান',
+    'Join HishabAI and manage your business or transactions intelligently',
+  );
+  String get selectAccountType =>
+      _t('অ্যাকাউন্টের ধরন বেছে নিন', 'Select your account type');
+  String get shopKeeperRole => _t('দোকানদার', 'Shop Keeper');
+  String get merchantRole => _t('সাপ্লায়ার / মার্চেন্ট', 'Supplier / Merchant');
+  String get customerRoleDesc => _t(
+    'আপনার কেনাকাটা, লেনদেন, পরিশোধ ও যুক্ত দোকান দেখুন',
+    'Manage your purchases, transactions, payment records and connected shops',
+  );
+  String get shopKeeperRoleDesc => _t(
+    'দোকান, স্টক, বিক্রি, কেনা, কাস্টমার ও ব্যবসার হিসাব সামলান',
+    'Manage your shop, inventory, sales, purchases, customers and business finances',
+  );
+  String get merchantRoleDesc => _t(
+    'যে দোকানগুলো আপনার কাছ থেকে মাল কেনে, তাদের কেনা, পরিশোধ ও আপনার পাওনা দেখুন',
+    'See what shops bought from you, what they paid and what they still owe you',
+  );
+  String get chooseAccountType =>
+      _t('অ্যাকাউন্টের ধরন বেছে নিন', 'Choose an account type');
   String get custom => _t('কাস্টম', 'Custom');
   String profitLossSummary(String period) =>
       _t('লাভ-ক্ষতি সারাংশ ($period)', 'Profit & loss ($period)');
@@ -2070,7 +2084,19 @@ const _errors = <String, (String, String)>{
     'দোকানের ঠিকানা ২৫৫ অক্ষরের বেশি হতে পারবে না।',
     'Shop address cannot exceed 255 characters.',
   ),
+  'ERR-BOOK-001': (
+    'এই তারিখের হিসাব বন্ধ করা আছে। মালিককে খুলতে বলুন, অথবা পরের তারিখ দিন।',
+    'The books are closed for this date. Ask the owner to reopen them, or use a later date.',
+  ),
+  'ERR-BOOK-002': (
+    'হিসাব শুধু গতকাল পর্যন্ত বন্ধ করা যায়।',
+    'The books can only be closed up to yesterday.',
+  ),
   'ERR-SHOP-009': ('ব্যবসার ধরন বাছুন।', 'Please select a business type.'),
+  'ERR-SUP-006': (
+    'এই নাম বা মোবাইল নম্বরে একজন সাপ্লায়ার আগেই আছে।',
+    'A supplier with this name or mobile number already exists.',
+  ),
   'ERR-SHOP-012': (
     'সঠিক খোলার সময় দিন।',
     'Please enter a valid opening time.',
@@ -2208,6 +2234,10 @@ const _errors = <String, (String, String)>{
   'ERR-VOICE-016': (
     'একাধিক পেমেন্ট মাধ্যম বলা হয়েছে। প্রতিটি আলাদা লেনদেন হিসেবে লিখুন।',
     'More than one payment method was mentioned. Record each one separately.',
+  ),
+  'ERR-VOICE-017': (
+    'ফাইলটি চালানো যায় এমন অডিও নয়। আবার রেকর্ড করুন বা ঠিক অডিও ফাইল দিন।',
+    'This file is not playable audio. Record again or choose a working audio file.',
   ),
   'ERR-OCR-001': (
     'একটি চালানের ছবি বা PDF বাছুন।',

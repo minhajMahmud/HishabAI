@@ -150,7 +150,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     final newProduct =
         isTrade && _productId == null && (_spokenProduct ?? '').isNotEmpty;
     final newParty =
-        isTrade && !hasParty && (_spokenCustomer ?? '').trim().isNotEmpty;
+        (isTrade || isPaymentCmd) &&
+        !hasParty &&
+        (_spokenCustomer ?? '').trim().isNotEmpty;
     final product = _product;
     final unitLabel = _labelFor(product, _unit);
     // Said in a unit the product cannot be converted from (কেজি of a product counted in বস্তা).
@@ -1032,15 +1034,15 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   Future<void> _addSpokenParty() async {
     final ops = widget.operations;
     final party = (_spokenCustomer ?? '').trim();
-    if (_rawKind == 'sale' && _customerId == null && party.isNotEmpty) {
+    final toCustomer = _rawKind == 'sale' || _rawKind == 'customer_payment';
+    final toSupplier = _rawKind == 'purchase' || _rawKind == 'supplier_payment';
+    if (toCustomer && _customerId == null && party.isNotEmpty) {
       _customerId = (await ops.saveCustomer(
         Customer(id: newClientId(), name: party),
       )).id;
     }
-    if (_rawKind == 'purchase' && _supplierId == null && party.isNotEmpty) {
-      _supplierId = (await ops.saveSupplier(
-        Supplier(id: newClientId(), name: party),
-      )).id;
+    if (toSupplier && _supplierId == null && party.isNotEmpty) {
+      _supplierId = (await ops.supplierNamed(party)).id;
     }
   }
 
@@ -1164,6 +1166,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     setState(() => _savingDirect = true);
     try {
       if (_rawKind == 'customer_payment' || _rawKind == 'supplier_payment') {
+        await _addSpokenParty();
         final direction = _rawKind == 'supplier_payment'
             ? PaymentDirection.supplierPayment
             : PaymentDirection.customerReceipt;

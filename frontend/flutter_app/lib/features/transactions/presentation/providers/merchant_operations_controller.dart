@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../shared/models/merchant_records.dart';
+import '../../../../shared/services/client_id.dart';
 import '../../../../shared/services/merchant_operations_repository.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../shop_profile/domain/entities/shop_member.dart';
@@ -93,6 +94,13 @@ class MerchantOperationsController extends ChangeNotifier {
     await refresh();
     return stored;
   }
+
+  /// Quick add from voice or a memo: a supplier already saved under exactly this name is used, never doubled.
+  Future<Supplier> supplierNamed(String name) async =>
+      suppliers
+          .where((s) => supplierNameKey(s.name) == supplierNameKey(name))
+          .firstOrNull ??
+      await saveSupplier(Supplier(id: newClientId(), name: name.trim()));
 
   Future<Product> saveProduct(
     Product product, {

@@ -117,3 +117,15 @@ def test_onboarding_makes_the_registrant_owner_of_exactly_one_shop(client):
     retry = client.post(f"{API}/shop", json=shop, headers=headers)
     assert retry.status_code == 409 and retry.json()["error"]["id"] == "ERR-SHOP-409"
     assert client.get(f"{API}/shop", headers=headers).json()["id"] == created["id"]
+
+
+def test_register_role_is_checked_by_the_server_and_login_returns_it(client):
+    # Only owner (shop keeper), customer and merchant can sign up; admin and worker are never self-assigned.
+    for role in ("admin", "worker", "shopkeeper"):
+        body = {"full_name": "Rahim", "mobile": "01712345670", "password": PASSWORD, "role": role}
+        assert client.post(f"{API}/auth/register", json=body).status_code == 422
+    for mobile, role in (("01712345671", "owner"), ("01712345672", "customer"), ("01712345673", "merchant")):
+        body = {"full_name": "Rahim", "mobile": mobile, "password": PASSWORD, "role": role}
+        assert client.post(f"{API}/auth/register", json=body).status_code == 201
+        login = client.post(f"{API}/auth/login", json={"identifier": mobile, "password": PASSWORD})
+        assert login.json()["user"]["role"] == role  # the one login page routes by this

@@ -184,7 +184,7 @@ def upload(db: Session, ctx: Ctx, data: bytes, settings: Settings) -> InvoiceRec
             match, candidates = resolve_product(tokens(normalize(line["product_name"])), products)
             line["matched_product_id"] = match["id"] if match else None
             line["candidates"] = candidates
-        document = classify(lines, shop.shop_name if shop else "")
+        document = classify(lines, shop.shop_name if shop else "", item_rows=len(fields["lines"]))
         regions = _regions(fields, lines, boxes)
         scores, low = _field_confidence(regions)
         if low:

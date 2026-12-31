@@ -28,6 +28,10 @@ class ShopController extends ChangeNotifier {
   /// True right after this session created the shop; the gate shows the welcome screen until dismissed.
   bool showWelcome = false;
 
+  /// Shop details typed on the registration form. Created for the new account once its shop lookup comes back
+  /// empty; if that fails the gate shows the setup wizard as before.
+  Shop Function(String ownerUserId)? pendingShop;
+
   void dismissWelcome() {
     showWelcome = false;
     notifyListeners();
@@ -42,6 +46,9 @@ class ShopController extends ChangeNotifier {
     if (userId == null) return;
     try {
       _shop = await _repository.findByOwner(userId);
+      final pending = pendingShop;
+      pendingShop = null;
+      if (_shop == null && pending != null) await save(pending(userId));
       _loadedFor = userId;
     } catch (_) {
       loadFailed = true;

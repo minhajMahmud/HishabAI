@@ -29,6 +29,7 @@ class MockShopRepository implements ShopRepository {
       description: shop.description,
       currency: shop.currency,
       openingCashPaisa: shop.openingCashPaisa,
+      booksClosedUntil: shop.booksClosedUntil,
     );
     _byOwner[shop.ownerUserId] = stored;
     return stored;

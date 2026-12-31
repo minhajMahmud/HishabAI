@@ -48,7 +48,7 @@ class ShopSwitcherButton extends StatelessWidget {
                         : Icons.radio_button_unchecked,
                   ),
                   title: Text(shop.shopName),
-                  subtitle: Text(shop.shopAddress),
+                  subtitle: Text(s.shopLine(shop.shopAddress, shop.suspended)),
                   trailing: MoneyText(
                     shop.duePaisa,
                     color: shop.duePaisa > 0 ? AppColors.due : null,

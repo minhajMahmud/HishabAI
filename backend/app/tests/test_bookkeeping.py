@@ -258,3 +258,15 @@ def test_shop_isolation(client, merchant):
                       headers=other)
     assert pay.status_code == 403
     assert client.get(f"{API}/customers/{c['id']}", headers=merchant).json()["name"] == "Karim"
+
+
+def test_supplier_name_is_unique_per_shop(client, merchant):
+    first = make_supplier(client, merchant, name="Karim Traders")
+    for name in ("Karim Traders", "  karim   TRADERS "):  # case and extra spaces are the same name
+        r = client.post(f"{API}/suppliers", json={"name": name}, headers=merchant)
+        assert (r.status_code, r.json()["error"]["id"]) == (409, "ERR-SUP-006")
+    # Saving the supplier itself again is not a duplicate.
+    again = client.put(f"{API}/suppliers/{first['id']}", json={"name": "Karim Traders", "phone": "01911111111"},
+                       headers=merchant)
+    assert again.status_code == 200, again.text
+    assert make_supplier(client, merchant, name="Karim Store")["name"] == "Karim Store"

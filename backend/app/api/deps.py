@@ -78,6 +78,16 @@ def current_customer(principal: CurrentPrincipal) -> Principal:
 CurrentCustomer = Annotated[Principal, Depends(current_customer)]
 
 
+def current_merchant(principal: CurrentPrincipal) -> Principal:
+    """Merchant portal: read-only supplier records that carry this account's mobile number."""
+    if principal.user.role != "merchant":
+        raise AppError("ERR-SEC-002", 403)
+    return principal
+
+
+CurrentMerchant = Annotated[Principal, Depends(current_merchant)]
+
+
 def _open(shop: Shop) -> Shop:
     if shop.status != "active":
         raise AppError("ERR-SHOP-403", 403)

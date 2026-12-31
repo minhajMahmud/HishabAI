@@ -7,6 +7,7 @@ import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/form_error.dart';
 import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../domain/entities/shop.dart';
 
 /// Shop profile form shared by setup (SCR-SHOP-01) and edit (SCR-SHOP-02).
@@ -40,6 +41,7 @@ class _ShopFormState extends State<ShopForm> {
   late final _description = TextEditingController(
     text: widget.initial.description,
   );
+  late DateTime? _closedUntil = widget.initial.booksClosedUntil;
   late final _openingCash = TextEditingController(
     text: _formatPaisa(widget.initial.openingCashPaisa),
   );
@@ -95,6 +97,7 @@ class _ShopFormState extends State<ShopForm> {
         closingTime: _format(_close!),
         description: _nullIfBlank(_description.text),
         openingCashPaisa: parseMoneyPaisa(_openingCash.text.trim()) ?? 0,
+        booksClosedUntil: _closedUntil,
         currency: widget.initial.currency,
       ),
     );
@@ -103,6 +106,18 @@ class _ShopFormState extends State<ShopForm> {
       _busy = false;
       _errorId = error;
     });
+  }
+
+  Future<void> _pickClosedUntil() async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _closedUntil ?? DateTime(now.year, now.month, 0), // end of last month
+      firstDate: DateTime(2000),
+      lastDate: yesterday, // closing today would block today's sales (ERR-BOOK-002)
+    );
+    if (picked != null) setState(() => _closedUntil = picked);
   }
 
   /// One titled white card per form section (design: r16, 14 px inset).
@@ -227,6 +242,33 @@ class _ShopFormState extends State<ShopForm> {
                     : s.openingCash;
               },
             ),
+            if (widget.initial.id.isNotEmpty)
+              ListTile(
+                key: const ValueKey('books-closed-until'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.lock_clock_outlined),
+                title: Text(s.booksClosedUntil),
+                subtitle: Text(
+                  _closedUntil == null
+                      ? s.booksOpen
+                      : '${formatDate(_closedUntil!)} · ${s.booksClosedHelp}',
+                ),
+                trailing: Wrap(
+                  children: [
+                    if (_closedUntil != null)
+                      IconButton(
+                        tooltip: s.reopenBooks,
+                        icon: const Icon(Icons.lock_open_outlined),
+                        onPressed: () => setState(() => _closedUntil = null),
+                      ),
+                    IconButton(
+                      tooltip: s.booksClosedUntil,
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                      onPressed: _pickClosedUntil,
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: AppSpacing.l),
             AppTextField(
               label: s.descriptionOptional,

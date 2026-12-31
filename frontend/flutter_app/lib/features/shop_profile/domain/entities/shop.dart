@@ -18,6 +18,7 @@ class Shop {
     this.description,
     this.currency = 'BDT',
     this.openingCashPaisa = 0,
+    this.booksClosedUntil,
     this.permissions = const {...ShopPermission.all},
   });
 
@@ -39,6 +40,9 @@ class Shop {
   final String? description;
   final String currency;
   final int openingCashPaisa;
+
+  /// Books closed up to and including this day (date only); null = open. Entries on or before it are refused.
+  final DateTime? booksClosedUntil;
 
   /// The signed-in user's permissions in this shop (owner: all; worker: what the owner granted).
   final Set<String> permissions;

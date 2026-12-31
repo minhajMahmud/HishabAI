@@ -15,9 +15,11 @@ abstract interface class CustomerPortalRepository {
 }
 
 class ApiCustomerPortalRepository implements CustomerPortalRepository {
-  ApiCustomerPortalRepository(this._client);
+  /// [base] `/merchant` reads the same views for a merchant (the shops' supplier records).
+  ApiCustomerPortalRepository(this._client, {this.base = '/customer'});
 
   final ApiClient _client;
+  final String base;
 
   Future<List<Map<String, dynamic>>> _list(
     String path, [
@@ -27,12 +29,12 @@ class ApiCustomerPortalRepository implements CustomerPortalRepository {
 
   @override
   Future<List<LinkedShop>> shops() async => [
-    for (final j in await _list('/customer/shops')) LinkedShop.fromJson(j),
+    for (final j in await _list('$base/shops')) LinkedShop.fromJson(j),
   ];
 
   @override
   Future<PortalSummary> summary(String shopId) async => PortalSummary.fromJson(
-    ((await _client.get('/customer/shops/$shopId/summary')) as Map)
+    ((await _client.get('$base/shops/$shopId/summary')) as Map)
         .cast<String, dynamic>(),
   );
 
@@ -42,7 +44,7 @@ class ApiCustomerPortalRepository implements CustomerPortalRepository {
     DateTime? start,
     DateTime? end,
   }) async => [
-    for (final j in await _list('/customer/shops/$shopId/transactions', {
+    for (final j in await _list('$base/shops/$shopId/transactions', {
       if (start != null) 'start': start.toUtc().toIso8601String(),
       if (end != null) 'end': end.toUtc().toIso8601String(),
     }))
@@ -51,13 +53,13 @@ class ApiCustomerPortalRepository implements CustomerPortalRepository {
 
   @override
   Future<List<PortalLedgerEntry>> ledger(String shopId) async => [
-    for (final j in await _list('/customer/shops/$shopId/ledger'))
+    for (final j in await _list('$base/shops/$shopId/ledger'))
       PortalLedgerEntry.fromJson(j),
   ];
 
   @override
   Future<List<PortalPayment>> payments(String shopId) async => [
-    for (final j in await _list('/customer/shops/$shopId/payments'))
+    for (final j in await _list('$base/shops/$shopId/payments'))
       PortalPayment.fromJson(j),
   ];
 }

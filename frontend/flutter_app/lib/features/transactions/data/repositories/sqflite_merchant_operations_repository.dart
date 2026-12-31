@@ -352,6 +352,17 @@ class SqfliteMerchantOperationsRepository
     }
     final db = await _database;
     final id = supplier.id.isEmpty ? _newId() : supplier.id;
+    // Same rule as the server (ERR-SUP-006): one name per shop, or voice entry cannot tell them apart.
+    final key = supplierNameKey(supplier.name);
+    final others = await db.query(
+      'suppliers',
+      columns: ['name'],
+      where: 'shop_id = ? AND id != ?',
+      whereArgs: [shopId, id],
+    );
+    if (others.any((r) => supplierNameKey(r['name'] as String) == key)) {
+      throw ArgumentError('ERR-SUP-006');
+    }
     await db.transaction((txn) async {
       await txn.insert('suppliers', {
         'id': id,

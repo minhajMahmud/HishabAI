@@ -129,3 +129,23 @@ def test_strips_are_cut_between_written_rows(tmp_path):
 def test_runs_of_unreadable_cells_collapse():
     from ai_services.ocr.vision import read_answer
     assert read_answer("2880\n" + "[?] " * 300) == ["2880", "[?]"]
+
+
+def test_memo_without_a_readable_title_is_still_a_memo():
+    from ai_services.ocr.classify import classify
+    # Handwritten memo: the printed "Cash Memo" title was not read, but rows and column words were.
+    rows = ["SMS ENTERPRISE", "বিবরণ পরিমাণ দর টাকা", "Pen 2 10 20", "মোট 20"]
+    assert classify(rows, "Rahim Store", item_rows=1)["type"] == "PURCHASE_INVOICE"
+    # One column word and no item rows is not enough; plain text is never called a memo.
+    assert classify(["Meeting at 5", "total chaos"], "Rahim Store")["type"] == "UNKNOWN"
+
+
+def test_shop_name_read_with_ocr_slips_still_marks_its_own_memo():
+    from ai_services.ocr.classify import classify
+    memo = ["RAHIM GENERAL STOR", "Cash Memo No 12", "Customer: Karim", "Rice 2 60 120"]
+    assert classify(memo, "Rahim General Store")["type"] == "SALES_INVOICE"
+    # A different shop sharing one word is not this shop: buyer line present, so the owner decides.
+    other = ["KARIM GENERAL STORE", "Cash Memo No 9", "Customer: Jamal"]
+    assert classify(other, "Rahim General Store")["type"] == "UNKNOWN"
+    bought = ["SMS ENTERPRISE", "Cash Memo", "Customer: Rahim Genaral Store"]
+    assert classify(bought, "Rahim General Store")["type"] == "PURCHASE_INVOICE"

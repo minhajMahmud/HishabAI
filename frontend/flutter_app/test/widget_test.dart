@@ -33,6 +33,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'support/fake_merchant_operations_repository.dart';
+import 'support/registration.dart';
 
 const bn = AppStrings.bn;
 const en = AppStrings.en;
@@ -50,7 +51,7 @@ Future<MockAuthRepository> seededAuth() async {
 Future<void> login(WidgetTester tester) async {
   await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
   await tester.enterText(find.byType(TextFormField).at(1), 'Rahim@123');
-  await tester.tap(find.text(bn.loginAsOwner));
+  await tester.tap(find.text(bn.signIn));
   await tester.pumpAndSettle();
 }
 
@@ -72,8 +73,8 @@ void main() {
         merchantOperationsRepository: FakeMerchantOperationsRepository(),
       ),
     );
-    expect(find.text(bn.appTitle), findsOneWidget);
-    await tester.tap(find.text(bn.loginAsOwner));
+    expect(find.text(bn.welcomeBack), findsOneWidget);
+    await tester.tap(find.text(bn.signIn));
     await tester.pump();
     expect(find.text(bn.error('ERR-AUTH-003')), findsOneWidget);
     expect(find.text(bn.error('ERR-AUTH-008')), findsOneWidget);
@@ -83,7 +84,7 @@ void main() {
     await tester.pumpWidget(HishabApp(authRepository: await seededAuth()));
     await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
     await tester.enterText(find.byType(TextFormField).at(1), 'Wrong@123');
-    await tester.tap(find.text(bn.loginAsOwner));
+    await tester.tap(find.text(bn.signIn));
     await tester.pumpAndSettle();
     expect(find.text(bn.error('ERR-AUTH-012')), findsOneWidget);
   });
@@ -251,7 +252,7 @@ void main() {
     expect(repository.transactionWrites, 1);
   });
 
-  testWidgets('register → shop setup wizard → welcome → owner dashboard', (
+  testWidgets('one registration form: shop keeper + shop details → welcome → owner dashboard', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -259,93 +260,50 @@ void main() {
         merchantOperationsRepository: FakeMerchantOperationsRepository(),
       ),
     );
-    await tester.tap(find.text(bn.createAccount));
+    await tester.tap(find.text(bn.noAccountCreate));
     await tester.pumpAndSettle();
+    // No fields until an account type is chosen; the login page has no role choice.
+    expect(find.byType(TextFormField), findsNothing);
+    await pickAccountType(tester, bn.shopKeeperRole);
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), 'মোঃ রহিম');
     await tester.enterText(fields.at(1), '01812345678');
     await tester.enterText(fields.at(3), 'Rahim@123');
     await tester.enterText(fields.at(4), 'Rahim@123');
-    await tester.ensureVisible(find.text(bn.signupAsOwner));
-    await tester.tap(find.text(bn.signupAsOwner));
-    await tester.pumpAndSettle();
-    // Terms are required before an account is created.
-    expect(find.text(bn.termsRequired), findsOneWidget);
-    expect(find.text(bn.shopSetupTitle), findsNothing);
-    await tester.tap(find.byType(Checkbox));
-    await tester.tap(find.text(bn.signupAsOwner));
-    await tester.pumpAndSettle();
-
-    // Step 1: owner name and mobile are pre-filled from the account.
-    expect(find.text(bn.shopSetupTitle), findsOneWidget);
+    // Switching type keeps what was typed; a merchant (supplier) has no shop fields.
+    expect(find.widgetWithText(TextFormField, bn.shopName), findsOneWidget);
+    await pickAccountType(tester, bn.merchantRole);
     expect(find.text('মোঃ রহিম'), findsOneWidget);
-    expect(find.text('01812345678'), findsOneWidget);
-    await tester.ensureVisible(find.text(bn.next));
-    await tester.tap(find.text(bn.next));
-    await tester.pump();
-    expect(find.text(bn.error('ERR-SHOP-001')), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, bn.shopName), findsNothing);
+    await pickAccountType(tester, bn.shopKeeperRole);
+    await tester.ensureVisible(find.text(bn.createAccount));
+    await tester.tap(find.text(bn.createAccount));
+    await tester.pumpAndSettle();
+    // Terms and shop details are required before an account is created.
+    expect(find.text(bn.termsRequired), findsOneWidget);
     expect(find.text(bn.error('ERR-SHOP-009')), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, bn.shopName),
-      'রহিম জেনারেল স্টোর',
+    await fillShop(
+      tester,
+      name: 'রহিম জেনারেল স্টোর',
+      address: 'Maijdee',
+      nameLabel: bn.shopName,
+      addressLabel: bn.address,
+      categoryField: bn.businessType,
+      category: bn.businessTypeLabel('grocery'),
     );
-    await tester.tap(
-      find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(bn.businessTypeLabel('grocery')).last);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, bn.shopAddress),
-      'Maijdee',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, bn.districtOptional),
-      'Noakhali',
-    );
-    await tester.ensureVisible(find.text(bn.next));
-    await tester.tap(find.text(bn.next));
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.ensureVisible(find.text(bn.createAccount));
+    await tester.tap(find.text(bn.createAccount));
     await tester.pumpAndSettle();
 
-    // Step 2: business settings.
-    expect(find.text(bn.currencyBdt), findsOneWidget);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, bn.openingCash),
-      '250.00',
-    );
-    await tester.ensureVisible(find.text(bn.next));
-    await tester.tap(find.text(bn.next));
-    await tester.pumpAndSettle();
-
-    // Step 3: review; editing goes back with the entered data kept.
-    expect(find.text('Maijdee, Noakhali'), findsOneWidget);
-    await tester.tap(find.text(bn.edit).first);
-    await tester.pumpAndSettle();
-    expect(find.text('রহিম জেনারেল স্টোর'), findsOneWidget);
-    await tester.ensureVisible(find.text(bn.next));
-    await tester.tap(find.text(bn.next));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(bn.next));
-    await tester.tap(find.text(bn.next));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text(bn.createShop));
-    await tester.tap(find.text(bn.createShop));
-    await tester.pumpAndSettle();
-
-    // Welcome only after the shop exists; no figures on it.
+    // The shop was created from the form: no setup wizard, straight to welcome.
+    expect(find.text(bn.shopSetupTitle), findsNothing);
     expect(find.text(bn.welcomeTitle('রহিম জেনারেল স্টোর')), findsOneWidget);
-    expect(find.text(bn.todaySales), findsNothing);
     await tester.ensureVisible(find.text(bn.goToDashboard));
     await tester.tap(find.text(bn.goToDashboard));
     await tester.pumpAndSettle();
-
-    expect(
-      find.text('রহিম জেনারেল স্টোর'),
-      findsOneWidget,
-    ); // dashboard app bar
     expect(find.textContaining(bn.todaySales), findsOneWidget);
-    expect(find.text(bn.gettingStarted), findsOneWidget);
   });
 
   testWidgets(
@@ -1009,8 +967,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(HxButton, en.logout).last);
     await tester.pumpAndSettle();
-    expect(find.text(en.loginAsOwner), findsWidgets);
-    expect(find.text(en.openNewAccount), findsOneWidget);
+    expect(find.text(en.signIn), findsWidgets);
+    expect(find.text(en.noAccountCreate), findsOneWidget);
     // Back navigation must not reveal protected screens after logout.
     expect(
       tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
@@ -1066,7 +1024,7 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).at(0), '01712345678');
       await tester.enterText(find.byType(TextFormField).at(1), 'Rahim@123');
-      await tester.tap(find.text(en.loginAsOwner));
+      await tester.tap(find.text(en.signIn));
       await tester.pumpAndSettle();
       expect(find.text('Rahim Store'), findsOneWidget);
     },
@@ -1080,7 +1038,7 @@ void main() {
     navigator.pushNamed(AppRoutes.settings);
     await tester.pumpAndSettle();
     expect(find.text(bn.settings), findsNothing);
-    expect(find.text(bn.loginAsOwner), findsWidgets);
+    expect(find.text(bn.signIn), findsWidgets);
   });
 
   testWidgets('forgot password → reset with mock code → back to login', (
@@ -1109,7 +1067,7 @@ void main() {
     await tester.tap(find.text(bn.resetPassword));
     await tester.pumpAndSettle();
     expect(find.text(bn.passwordResetDone), findsOneWidget);
-    expect(find.text(bn.appTitle), findsOneWidget);
+    expect(find.text(bn.welcomeBack), findsOneWidget);
   });
 }
 

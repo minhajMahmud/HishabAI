@@ -4,8 +4,12 @@ String latinDigits(String value) => value.replaceAllMapped(
   (m) => '${m[0]!.codeUnitAt(0) - 0x09E6}',
 );
 
+/// Bangla digits, thousands commas, spaces and a taka sign or word ("৳ ১,২০০", "৫০০ টাকা") -> "1200".
+String _plainNumber(String value) => latinDigits(value)
+    .replaceAll(RegExp(r'৳|টাকা|tk\.?|taka|[,\s]', caseSensitive: false), '');
+
 int? parseMoneyPaisa(String value) {
-  final normalized = latinDigits(value).trim().replaceAll(',', '');
+  final normalized = _plainNumber(value);
   if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(normalized)) return null;
   final parts = normalized.split('.');
   if (parts.first.length > 10) return null;
@@ -18,7 +22,7 @@ int? parseMoneyPaisa(String value) {
 }
 
 double? parseQuantity(String value) {
-  final normalized = latinDigits(value).trim();
+  final normalized = latinDigits(value).trim().replaceAll(',', '');
   if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(normalized)) return null;
   return double.tryParse(normalized);
 }

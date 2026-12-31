@@ -867,9 +867,7 @@ class _InvoiceVerificationScreenState extends State<InvoiceVerificationScreen> {
   }
 
   Future<void> _quickAddSupplier(String name) async {
-    final stored = await widget.operations.saveSupplier(
-      Supplier(id: newClientId(), name: name),
-    );
+    final stored = await widget.operations.supplierNamed(name);
     if (mounted) setState(() => _supplierId = stored.id);
   }
 

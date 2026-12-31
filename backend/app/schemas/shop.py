@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +18,8 @@ class ShopIn(BaseModel):
     closing_time: str = "22:00"
     description: str | None = None
     opening_cash_paisa: Money = 0
+    # Books closed up to and including this day: entries dated on or before it are refused. Only changed when sent.
+    books_closed_until: date | None = None
 
 
 class ShopOut(ShopIn):

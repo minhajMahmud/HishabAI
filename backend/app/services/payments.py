@@ -7,10 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.core.time import occurred_at
 from app.core.validators import check_payment_method
 from app.models import LedgerEntry, Payment
 from app.schemas.business import DueAdjustIn, LedgerOut, PaymentIn, PaymentOut
+from app.services.books import entry_time
 from app.services import ledger, parties
 from app.services.audit import audit
 from app.services.context import Ctx
@@ -40,7 +40,7 @@ def record(db: Session, ctx: Ctx, data: PaymentIn) -> tuple[Payment, bool]:
                     data.direction, data.party_id, data.amount_paisa):
                 raise AppError("ERR-PAY-013", 409)
             return existing, True
-    at = occurred_at(data.occurred_at, "ERR-PAY-008")
+    at = entry_time(db, ctx.shop_id, data.occurred_at, "ERR-PAY-008")
     if customer:
         party = parties.get_customer(db, ctx, data.party_id, lock=True)
         key = {"customer_id": party.id}
@@ -83,7 +83,7 @@ def adjust_due(db: Session, ctx: Ctx, data: DueAdjustIn) -> tuple[LedgerEntry, b
         raise AppError("ERR-PAY-010", 409)
     entry = ledger.add(db, ctx, **key, delta=data.delta_paisa, source_type="adjustment", source_id=None,
                        description=f"Adjustment: {data.reason.strip()}"[:255],
-                       occurred_at=occurred_at(data.occurred_at, "ERR-PAY-008"), entry_id=data.id)
+                       occurred_at=entry_time(db, ctx.shop_id, data.occurred_at, "ERR-PAY-008"), entry_id=data.id)
     db.flush()
     audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="adjust_due", entity_type=data.party_type,
           entity_id=data.party_id, delta_paisa=data.delta_paisa, reason=data.reason.strip())

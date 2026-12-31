@@ -27,6 +27,9 @@ class ApiShopRepository implements ShopRepository {
       description: m['description'] as String?,
       currency: m['currency'] as String,
       openingCashPaisa: m['opening_cash_paisa'] as int,
+      booksClosedUntil: DateTime.tryParse(
+        m['books_closed_until'] as String? ?? '',
+      ),
       // Fail closed: no list means no worker permissions (the router gives an owner all of them).
       permissions: {...(m['permissions'] as List? ?? const []).cast<String>()},
     );
@@ -57,6 +60,11 @@ class ApiShopRepository implements ShopRepository {
       'closing_time': shop.closingTime,
       'description': shop.description,
       'opening_cash_paisa': shop.openingCashPaisa,
+      // A new shop is open; the server ignores it on create.
+      if (shop.id.isNotEmpty)
+        'books_closed_until': shop.booksClosedUntil
+            ?.toIso8601String()
+            .substring(0, 10),
     };
     return _fromJson(
       shop.id.isEmpty

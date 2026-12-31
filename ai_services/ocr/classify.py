@@ -2,6 +2,7 @@
 nowhere, the answer is UNKNOWN and the merchant picks the purpose. Only a purchase invoice may become a purchase."""
 import re
 import unicodedata
+from difflib import SequenceMatcher
 
 # Ordered by specificity: "delivery challan" must win over the generic "challan/চালান" (which in Bangladesh
 # usually means an invoice), "money receipt" over "receipt", "purchase order" over "purchase".
@@ -28,6 +29,10 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
 POSTABLE_AS_PURCHASE = {"PURCHASE_INVOICE"}
 # The shop's own memo to a customer, confirmed as a sale.
 POSTABLE_AS_SALE = {"SALES_INVOICE"}
+# A memo's column headings and totals: weaker than a title word, but on a handwritten memo the printed title is
+# often unreadable while these survive. They only ever decide between "memo" and nothing.
+_MEMO_LAYOUT = re.compile(r"\b(?:grand\s*total|sub\s*total|total|qty|quantity|rate|amount|particulars)\b|"
+                          r"সর্বমোট|মোট|পরিমাণ|দর|বিবরণ|ক্রমিক|একক\s*মূল্য", re.IGNORECASE)
 _BUYER = re.compile(r"(?:ক্রেতার?\s*(?:নাম)?|customer(?:\s*name)?|buyer|sold\s*to|bill\s*to|জনাব)\s*[:.-]\s*(.+)",
                     re.IGNORECASE)
 ALL_TYPES = [name for name, _ in RULES if name != "INVOICE"] + ["PURCHASE_INVOICE", "SALES_INVOICE", "UNKNOWN"]
@@ -35,15 +40,26 @@ _COMPILED = [(name, [re.compile(unicodedata.normalize("NFC", p), re.IGNORECASE) 
              for name, patterns in RULES]
 
 
-def classify(lines: list[str], shop_name: str = "") -> dict:
+def _names_match(name: str, text: str) -> bool:
+    """Shop name found in text, allowing OCR slips ("RAHIM GENERAL STOR"): every word of the name must be in
+    the text, each at least 80 % alike, so a different shop that shares one word does not match."""
+    # Split on spaces and punctuation, not \w: Bangla vowel signs are not "word" characters to re.
+    words, seen = name.split(), re.findall(r"[^\s,.:;|/()\[\]-]+", text)
+    return bool(words) and all(any(SequenceMatcher(None, w, t).ratio() >= 0.8 for t in seen) for w in words)
+
+
+def classify(lines: list[str], shop_name: str = "", item_rows: int = 0) -> dict:
     """{"type", "confidence", "candidates", "evidence"}. confidence = share of matched evidence for the winner;
-    a tie between different kinds of paper is UNKNOWN with both as candidates."""
+    a tie between different kinds of paper is UNKNOWN with both as candidates. [item_rows] = item lines the
+    extractor found: with no title word, rows plus a memo's column words still make it a memo."""
     text = unicodedata.normalize("NFC", "\n".join(lines))
     hits: dict[str, list[str]] = {}
     for name, patterns in _COMPILED:
         for pattern in patterns:
             if found := pattern.search(text):
                 hits.setdefault(name, []).append(found.group(0))
+    if not hits and (layout := _MEMO_LAYOUT.findall(text)) and (item_rows or len(set(layout)) >= 2):
+        hits["INVOICE"] = sorted(set(layout))[:4]
     # Money-wallet words also appear on ordinary invoices ("Pay by bKash"): only a TrxID makes it a wallet slip.
     if "MOBILE_FINANCIAL_STATEMENT" in hits and not re.search(r"trx\s*id|transaction\s*id|ট্রানজেকশন", text, re.I):
         hits.pop("MOBILE_FINANCIAL_STATEMENT")
@@ -66,9 +82,9 @@ def classify(lines: list[str], shop_name: str = "") -> dict:
         name = unicodedata.normalize("NFC", shop_name.strip()).casefold()
         header = unicodedata.normalize("NFC", " ".join(lines[:4])).casefold()
         buyer = next((m.group(1) for line in lines if (m := _BUYER.search(unicodedata.normalize("NFC", line)))), None)
-        if name and buyer is not None and name in buyer.casefold():
+        if name and buyer is not None and _names_match(name, buyer.casefold()):
             kind = "PURCHASE_INVOICE"
-        elif name and name in header:
+        elif name and _names_match(name, header):
             kind = "SALES_INVOICE"
         elif buyer is not None:
             return {"type": "UNKNOWN", "confidence": 0.0, "candidates": ["PURCHASE_INVOICE", "SALES_INVOICE"],

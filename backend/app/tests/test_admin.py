@@ -118,3 +118,18 @@ def test_summary_trends_shop_activity_and_health(client, admin, merchant):
     for path in ("/admin/health", f"/admin/shops/{shop['id']}/activity"):
         assert client.get(f"{API}{path}", headers=merchant).status_code == 403
         assert client.get(f"{API}{path}").status_code == 401
+
+
+def test_customer_sees_that_a_shop_is_suspended(client, admin, merchant, monkeypatch):
+    from app.tests.test_bookkeeping import make_customer
+    from app.tests.test_customer_portal import customer_account
+    make_customer(client, merchant, name="Karim", phone="01811111111", due=1000)
+    customer = customer_account(client, monkeypatch)
+    shop = client.get(f"{API}/shop", headers=merchant).json()
+    assert client.get(f"{API}/customer/shops", headers=customer).json()[0]["shop_status"] == "active"
+    client.post(f"{API}/admin/shops/{shop['id']}/status", json={"active": False, "reason": "abuse"}, headers=admin)
+    # Still listed (past records stay readable), but marked suspended; the due is unchanged.
+    listed = client.get(f"{API}/customer/shops", headers=customer).json()[0]
+    assert (listed["shop_status"], listed["due_paisa"]) == ("suspended", 1000)
+    summary = client.get(f"{API}/customer/shops/{shop['id']}/summary", headers=customer).json()
+    assert summary["shop"]["shop_status"] == "suspended"

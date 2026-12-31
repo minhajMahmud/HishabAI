@@ -13,7 +13,7 @@ class TranscriptionUnavailable(RuntimeError):
     pass
 
 
-def _load(model_name: str, device: str):
+def _load(model_name: str, device: str, download: bool = True):
     key = f"{model_name}:{device}"
     with _lock:
         if key in _models:
@@ -26,20 +26,31 @@ def _load(model_name: str, device: str):
             (device, "float16" if device == "cuda" else "int8")]
         error: Exception | None = None
         revision = os.environ.get("WHISPER_REVISION") or None  # pinned in ai_services/models.py
-        for dev, compute in attempts:
-            try:
-                model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4, local_files_only=True,
-                                     revision=revision)
-                _models[key] = model
-                return model
-            except Exception:
+        # Half the cores: Ollama and the API share this machine.
+        threads = max(4, (os.cpu_count() or 4) // 2)
+        # Every device from local files first: a broken CUDA must fall to the local CPU copy, not a download.
+        for local in (True, False) if download else (True,):
+            for dev, compute in attempts:
                 try:
-                    model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=4, revision=revision)
+                    model = WhisperModel(model_name, device=dev, compute_type=compute, cpu_threads=threads,
+                                         local_files_only=local, revision=revision)
+                    if dev == "cuda":  # CUDA can load yet lack cuBLAS at run time: prove it on 1 s of silence
+                        import numpy as np
+                        list(model.transcribe(np.zeros(16000, np.float32), beam_size=1)[0])
                     _models[key] = model
                     return model
-                except Exception as exc:  # CUDA libraries missing, out of memory, download failure
+                except Exception as exc:  # CUDA libraries missing, out of memory, files missing, download failure
                     error = exc
         raise TranscriptionUnavailable(str(error))
+
+
+def warm(model_name: str, device: str = "auto") -> bool:
+    """Loads a model already on disk so the first voice entry does not wait for it; never downloads."""
+    try:
+        _load(model_name, device, download=False)
+        return True
+    except TranscriptionUnavailable:
+        return False
 
 
 def _ffmpeg_cmd() -> str | None:
@@ -65,7 +76,7 @@ def decode_audio(path: str, timeout: int = 60):
         done = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-i", path, "-f", "s16le", "-ac", "1",
                                "-ar", "16000", "-"], capture_output=True, timeout=timeout, check=True)
     except subprocess.CalledProcessError:
-        raise AudioRejected("ERR-VOICE-002") from None  # not audio, or a broken file: the client's fault (422)
+        raise AudioRejected("ERR-VOICE-017") from None  # not audio, or a broken file: the client's fault (422)
     except (subprocess.SubprocessError, OSError) as exc:
         raise TranscriptionUnavailable(f"audio could not be decoded: {exc}") from exc
     return np.frombuffer(done.stdout, np.int16).astype(np.float32) / 32768.0
@@ -125,6 +136,9 @@ def transcribe(path: str, model_name: str = "small", device: str = "auto") -> di
             beam_size=5,
             without_timestamps=True,
             condition_on_previous_text=False,
+            # Bangla speech is ~25 tokens a second; a cap well above that stops a hallucination loop running
+            # to Whisper's 448-token limit (most of a 30 s wait on CPU for a 3 s clip).
+            max_new_tokens=min(440, 40 + int(40 * len(samples) / 16000)),
         )
         segments = list(segments)
     except Exception as exc:

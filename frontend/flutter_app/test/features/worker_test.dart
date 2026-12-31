@@ -145,7 +145,7 @@ Future<void> _signInWorker(WidgetTester tester, Set<String> permissions) async {
   );
   await tester.enterText(find.byType(TextFormField).at(0), '01811111111');
   await tester.enterText(find.byType(TextFormField).at(1), 'Selim@123');
-  await tester.tap(find.text(bn.loginAsOwner));
+  await tester.tap(find.text(bn.signIn));
   await tester.pumpAndSettle();
 }
 
@@ -379,18 +379,16 @@ void main() {
     expect(auth.user?.role, AppRole.worker);
   });
 
-  testWidgets('registration offers merchant and customer only', (tester) async {
-    await tester.pumpWidget(HishabApp(authRepository: MockAuthRepository()));
-    await tester.tap(find.text(bn.createAccount));
+  testWidgets('registration: one account-type list; shop keeper and merchant register as owner', (tester) async {
+    final repo = MockAuthRepository();
+    await tester.pumpWidget(HishabApp(authRepository: repo));
+    await tester.tap(find.text(bn.noAccountCreate));
     await tester.pumpAndSettle();
-    expect(find.text(bn.ownerRole), findsOneWidget);
-    expect(find.text(bn.customerRole), findsOneWidget);
-    final segmented = tester.widget<HxSegments<AppRole>>(
-      find.byType(HxSegments<AppRole>),
-    );
-    expect(segmented.options.map((e) => e.$1), [
-      AppRole.shopOwner,
-      AppRole.customer,
-    ]);
+    await tester.tap(find.byKey(const ValueKey('account-type')));
+    await tester.pumpAndSettle();
+    for (final label in [bn.customerRole, bn.shopKeeperRole, bn.merchantRole]) {
+      expect(find.text(label), findsWidgets);
+    }
+    expect(find.text(bn.employeeRole), findsNothing); // workers join by invitation only
   });
 }

@@ -20,7 +20,10 @@ class SyncService {
     if (_running) return null;
     _running = true;
     try {
-      return await _upload(shopId) ?? await _download(shopId);
+      final upload = await _upload(shopId);
+      if (upload != null && upload != 'ERR-SYNC-006') return upload;
+      // An entry the server refused stays in the outbox for review; it must not stop new data coming down.
+      return await _download(shopId) ?? upload;
     } finally {
       _running = false;
     }
@@ -58,9 +61,10 @@ class SyncService {
   }
 
   Future<String?> _upload(String shopId) async {
+    var refused = false;
     while (true) {
       final batch = await _outbox.pendingOperations(shopId, limit: 100);
-      if (batch.isEmpty) return null;
+      if (batch.isEmpty) return refused ? 'ERR-SYNC-006' : null;
       final List<dynamic> results;
       try {
         results =
@@ -96,7 +100,8 @@ class SyncService {
       await _outbox.recordOutcomes(shopId, outcomes);
       // A retryable failure would come back in the next batch; stop and try again later.
       if (outcomes.any((o) => o.status == 'PENDING')) return 'ERR-SYNC-003';
-      if (outcomes.any((o) => o.status == 'FAILED')) return 'ERR-SYNC-006';
+      // A refused entry is no longer PENDING, so the loop moves on to the rest.
+      refused |= outcomes.any((o) => o.status == 'FAILED');
     }
   }
 }
