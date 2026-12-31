@@ -381,7 +381,23 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
       setState(() => _showEmptyError = true);
       return;
     }
-    if (!valid) return;
+    if (!valid) {
+      // The field error can sit off screen: name the line that blocks the bill (often stock).
+      final s = AppStrings.of(context);
+      final short = _kind == TransactionKind.sale
+          ? _lines
+                .where((l) => (l.stockQuantity ?? 0) > _stockLimit(l))
+                .firstOrNull
+          : null;
+      showHxToast(
+        context,
+        short == null
+            ? s.fixHighlightedFields
+            : '${short.product.name}: ${s.inStockNow('${formatQuantity(_stockLimit(short))} ${short.product.unit}')}',
+        error: true,
+      );
+      return;
+    }
     final draft = TransactionDraft(
       kind: _kind,
       items: _isExpense ? const [] : [for (final l in _lines) l.toDraft()],

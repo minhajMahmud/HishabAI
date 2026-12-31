@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
@@ -358,12 +357,31 @@ class _ShopMembersScreenState extends State<ShopMembersScreen> {
         ),
         HxPair(
           HxField(
-            child: TextFormField(
-              controller: _designation,
+            // Picking a designation also ticks its usual permissions; they can still be changed below.
+            child: DropdownButtonFormField<PermissionTemplate>(
+              isExpanded: true,
+              initialValue: PermissionTemplate.values
+                  .where((t) => s.templateLabel(t) == _designation.text)
+                  .firstOrNull,
               decoration: hxInput(
                 icon: Icons.work_outline,
                 label: s.designationOptional,
               ),
+              items: [
+                for (final t in PermissionTemplate.values)
+                  DropdownMenuItem(
+                    value: t,
+                    child: Text(
+                      s.templateLabel(t),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (t) => setState(() {
+                if (t == null) return;
+                _designation.text = s.templateLabel(t);
+                _permissions = {...ShopPermission.templates[t]!};
+              }),
             ),
           ),
           HxField(
@@ -638,40 +656,9 @@ class _PermissionPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    // A role is only a starting set; any other combination reads "নিজের মতো".
-    final role = ShopPermission.templates.entries
-        .where((entry) => setEquals(entry.value.toSet(), selected))
-        .firstOrNull
-        ?.key;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<PermissionTemplate>(
-          key: ValueKey(role),
-          isExpanded: true,
-          initialValue: role,
-          hint: Text(s.templateLabel(null)),
-          // Dropdown text ignores the surrounding style, so keep the theme's Bangla font.
-          style: Theme.of(context).textTheme.titleMedium!.merge(Hx.section),
-          decoration: hxInput(
-            icon: Icons.verified_user_outlined,
-            iconColor: AppColors.primary,
-            label: s.workerRole,
-          ).copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
-          items: [
-            for (final template in ShopPermission.templates.keys)
-              DropdownMenuItem(
-                value: template,
-                child: Text(s.templateLabel(template)),
-              ),
-          ],
-          onChanged: (template) {
-            if (template != null) {
-              onChanged({...ShopPermission.templates[template]!});
-            }
-          },
-        ),
-        const SizedBox(height: 14),
         Text(s.permissionsLabel, style: Hx.section.copyWith(fontSize: 17)),
         const SizedBox(height: 8),
         Wrap(

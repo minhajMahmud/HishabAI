@@ -32,6 +32,8 @@ class DashboardScreen extends StatelessWidget {
     this.onScanInvoice,
     this.onTransactions,
     this.onSuppliers,
+    this.pendingPayments = 0,
+    this.onPaymentRequests,
   });
 
   final String shopName;
@@ -49,6 +51,10 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback? onScanInvoice;
   final VoidCallback? onTransactions;
   final VoidCallback? onSuppliers;
+
+  /// Customer bKash/Nagad payments waiting for the shop to check; 0 hides the notice.
+  final int pendingPayments;
+  final VoidCallback? onPaymentRequests;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +218,15 @@ class DashboardScreen extends StatelessWidget {
                 header,
                 Hx.gap,
                 if (alert != null) ...[alert, Hx.gap],
+                if (pendingPayments > 0) ...[
+                  HxNotice(
+                    tone: HxTone.success,
+                    icon: Icons.verified_outlined,
+                    title: s.pendingPaymentRequests(pendingPayments),
+                    onTap: onPaymentRequests,
+                  ),
+                  Hx.gap,
+                ],
                 FadeSlideIn(child: hero),
                 Hx.gap,
                 // More cash paid out than recorded in: usually the opening cash was never entered.

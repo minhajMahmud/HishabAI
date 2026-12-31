@@ -19,6 +19,10 @@ class MerchantOperationsController extends ChangeNotifier {
   Set<String> permissions = const {...ShopPermission.all};
   bool can(String permission) => permissions.contains(permission);
 
+  /// Puts a due reminder in the customer's portal; true when the customer has an app account to see it.
+  /// Null without a server (demo build): the screen falls back to copying the text.
+  Future<bool> Function(String customerId)? sendReminder;
+
   String? _shopId;
   String? error;
   bool isLoading = false;
@@ -239,16 +243,18 @@ class MerchantOperationsController extends ChangeNotifier {
     return stored;
   }
 
-  Future<void> adjustCustomerDue(
-    String customerId, {
+  Future<void> adjustDue(
+    String partyId, {
     required int deltaPaisa,
     required String reason,
+    String partyType = 'customer',
   }) async {
-    await _repository.adjustCustomerDue(
+    await _repository.adjustDue(
       _requireShop(),
-      customerId,
+      partyId,
       deltaPaisa: deltaPaisa,
       reason: reason,
+      partyType: partyType,
     );
     await refresh();
   }

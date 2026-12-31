@@ -29,6 +29,8 @@ class CustomerOut(BaseModel):
     address: str
     active: bool
     due_paisa: int
+    # Name on the customer's own verified account, when linked; "name" stays the shop's saved name.
+    account_name: str | None = None
 
 
 class SupplierIn(BaseModel):

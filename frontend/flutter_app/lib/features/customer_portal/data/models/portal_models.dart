@@ -9,6 +9,12 @@ class LinkedShop {
     required this.duePaisa,
     this.lastPaymentAt,
     this.shopStatus = 'active',
+    this.shopOwnerName = '',
+    this.totalPaidPaisa = 0,
+    this.transactionCount = 0,
+    this.lastTransactionAt,
+    this.totalPurchasePaisa = 0,
+    this.totalCreditPaisa = 0,
   });
 
   factory LinkedShop.fromJson(Map<String, dynamic> j) => LinkedShop(
@@ -20,6 +26,12 @@ class LinkedShop {
     duePaisa: j['due_paisa'] as int,
     lastPaymentAt: _date(j['last_payment_at']),
     shopStatus: j['shop_status'] as String? ?? 'active',
+    shopOwnerName: j['shop_owner_name'] as String? ?? '',
+    totalPaidPaisa: j['total_paid_paisa'] as int? ?? 0,
+    transactionCount: j['transaction_count'] as int? ?? 0,
+    lastTransactionAt: _date(j['last_transaction_at']),
+    totalPurchasePaisa: j['total_purchase_paisa'] as int? ?? 0,
+    totalCreditPaisa: j['total_credit_paisa'] as int? ?? 0,
   );
 
   final String shopId;
@@ -32,7 +44,50 @@ class LinkedShop {
 
   /// `active` or `suspended` (by a platform admin): records stay readable, nothing new is recorded.
   final String shopStatus;
+  final String shopOwnerName;
+
+  /// Payments the shop recorded (a pending bKash/Nagad report is not counted).
+  final int totalPaidPaisa;
+  final int transactionCount;
+  final DateTime? lastTransactionAt;
+
+  /// Confirmed bills from this shop (cash + credit), and their unpaid part when billed.
+  final int totalPurchasePaisa;
+  final int totalCreditPaisa;
   bool get suspended => shopStatus == 'suspended';
+}
+
+/// A due reminder (তাগাদা) a shop sent to this customer.
+class PortalReminder {
+  const PortalReminder({
+    required this.id,
+    required this.shopId,
+    required this.shopName,
+    required this.amountPaisa,
+    required this.createdAt,
+    this.read = false,
+    this.kind = 'due_reminder',
+  });
+
+  factory PortalReminder.fromJson(Map<String, dynamic> j) => PortalReminder(
+    id: j['id'] as String,
+    shopId: j['shop_id'] as String,
+    shopName: j['shop_name'] as String,
+    amountPaisa: j['amount_paisa'] as int,
+    createdAt: _date(j['created_at'])!,
+    read: j['read'] as bool? ?? false,
+    kind: j['kind'] as String? ?? 'due_reminder',
+  );
+
+  final String id;
+  final String shopId;
+  final String shopName;
+  final int amountPaisa;
+  final DateTime createdAt;
+  final bool read;
+
+  /// due_reminder | payment_verified | payment_rejected
+  final String kind;
 }
 
 class PortalItem {
@@ -69,6 +124,9 @@ class PortalTransaction {
     required this.paymentMethod,
     required this.cancelled,
     required this.items,
+    this.kind = 'sale',
+    this.shopId = '',
+    this.shopName = '',
   });
 
   factory PortalTransaction.fromJson(Map<String, dynamic> j) =>
@@ -84,9 +142,19 @@ class PortalTransaction {
           for (final i in (j['items'] as List).cast<Map<String, dynamic>>())
             PortalItem.fromJson(i),
         ],
+        kind: j['kind'] as String? ?? 'sale',
+        shopId: j['shop_id'] as String? ?? '',
+        shopName: j['shop_name'] as String? ?? '',
       );
 
   final String id;
+
+  /// sale | saleReturn (customer); purchase | purchaseReturn (merchant).
+  final String kind;
+
+  /// Filled in the all-shops list (GET /customer/transactions); '' in a one-shop list.
+  final String shopId;
+  final String shopName;
   final DateTime occurredAt;
   final int totalPaisa;
   final int paidPaisa;
@@ -104,6 +172,9 @@ class PortalLedgerEntry {
     required this.deltaPaisa,
     required this.balancePaisa,
     required this.occurredAt,
+    this.shopId = '',
+    this.shopName = '',
+    this.runningPaisa,
   });
 
   factory PortalLedgerEntry.fromJson(Map<String, dynamic> j) =>
@@ -113,7 +184,16 @@ class PortalLedgerEntry {
         deltaPaisa: j['delta_paisa'] as int,
         balancePaisa: j['balance_paisa'] as int,
         occurredAt: _date(j['occurred_at'])!,
+        shopId: j['shop_id'] as String? ?? '',
+        shopName: j['shop_name'] as String? ?? '',
+        runningPaisa: j['running_paisa'] as int?,
       );
+
+  /// Combined khata only (GET /customer/khata): the shop of this line, and the total owed across all
+  /// shops after it. [balancePaisa] stays this shop's own balance.
+  final String shopId;
+  final String shopName;
+  final int? runningPaisa;
 
   final String id;
   final String kind;

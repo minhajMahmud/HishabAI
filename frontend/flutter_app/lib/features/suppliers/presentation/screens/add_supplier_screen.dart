@@ -78,7 +78,7 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
               validator: (value) =>
                   (value?.trim().isNotEmpty ?? false) ? null : s.supplierName,
             ),
-            field(_contact, s.contactPerson),
+            field(_contact, s.contactPerson, hint: s.contactPersonHint),
             field(
               _phone,
               s.mobileNumber,

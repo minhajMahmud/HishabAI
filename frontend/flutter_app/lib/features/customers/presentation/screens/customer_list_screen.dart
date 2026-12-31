@@ -56,6 +56,7 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
                     (customer) =>
                         (!_dueOnly || customer.duePaisa > 0) &&
                         (customer.name.toLowerCase().contains(query) ||
+                            customer.accountName.toLowerCase().contains(query) ||
                             customer.phone.contains(query)),
                   )
                   .toList()
@@ -259,18 +260,25 @@ class _CustomerCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
               children: [
-                HxAvatar(customer.name, size: 46),
+                HxAvatar(customer.displayName, size: 46),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        customer.name,
+                        customer.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Hx.section.copyWith(fontSize: 18),
                       ),
+                      if (customer.alias.isNotEmpty)
+                        Text(
+                          '${s.onShopRecord}: ${customer.alias}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Hx.body,
+                        ),
                       if (subtitle.isNotEmpty) Text(subtitle, style: Hx.body),
                     ],
                   ),

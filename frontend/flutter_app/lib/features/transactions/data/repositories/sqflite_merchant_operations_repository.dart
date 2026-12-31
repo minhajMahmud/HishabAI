@@ -20,14 +20,14 @@ class SqfliteMerchantOperationsRepository
     final directory = await getDatabasesPath();
     return openDatabase(
       '$directory/hishab_ai.db',
-      version: 9,
+      version: 10,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE customers (
             id TEXT PRIMARY KEY, shop_id TEXT NOT NULL, name TEXT NOT NULL,
             phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '',
-            active INTEGER NOT NULL DEFAULT 1
+            active INTEGER NOT NULL DEFAULT 1, account_name TEXT NOT NULL DEFAULT ''
           )
         ''');
         await db.execute('''
@@ -200,6 +200,12 @@ class SqfliteMerchantOperationsRepository
             "ALTER TABLE inventory_movements ADD COLUMN unit_packs TEXT NOT NULL DEFAULT ''",
           );
         }
+        // v10: the customer's verified account name, from the server snapshot.
+        if (oldVersion < 10) {
+          await db.execute(
+            "ALTER TABLE customers ADD COLUMN account_name TEXT NOT NULL DEFAULT ''",
+          );
+        }
       },
     );
   }
@@ -225,6 +231,7 @@ class SqfliteMerchantOperationsRepository
             address: row['address']! as String,
             duePaisa: row['due_paisa']! as int,
             isActive: row['active'] == 1,
+            accountName: row['account_name'] as String? ?? '',
           ),
         )
         .toList();
@@ -257,6 +264,7 @@ class SqfliteMerchantOperationsRepository
         'phone': customer.phone.trim(),
         'address': customer.address.trim(),
         'active': customer.isActive ? 1 : 0,
+        'account_name': existing.isEmpty ? '' : existing.first['account_name'],
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (existing.isEmpty && openingDuePaisa > 0) {
         await _insertLedger(
@@ -1433,41 +1441,45 @@ class SqfliteMerchantOperationsRepository
   }
 
   @override
-  Future<void> adjustCustomerDue(
+  Future<void> adjustDue(
     String shopId,
-    String customerId, {
+    String partyId, {
     required int deltaPaisa,
     required String reason,
+    String partyType = 'customer',
   }) async {
     if (deltaPaisa == 0 || reason.trim().isEmpty) {
       throw ArgumentError('Enter a non-zero adjustment and reason.');
     }
+    if (partyType != 'customer' && partyType != 'supplier') {
+      throw ArgumentError('Unknown party type.');
+    }
     final db = await _database;
     await db.transaction((txn) async {
-      final due = await _balance(txn, shopId, 'customer', customerId);
+      final due = await _balance(txn, shopId, partyType, partyId);
       if (due + deltaPaisa < 0) {
         throw StateError('Adjustment cannot make the due negative.');
       }
-      final customer = await txn.query(
-        'customers',
+      final party = await txn.query(
+        partyType == 'customer' ? 'customers' : 'suppliers',
         where: 'id = ? AND shop_id = ?',
-        whereArgs: [customerId, shopId],
+        whereArgs: [partyId, shopId],
       );
-      if (customer.isEmpty) throw StateError('Customer not found.');
+      if (party.isEmpty) throw StateError('Party not found.');
       final now = DateTime.now();
       final entryId = await _insertLedger(
         txn,
         shopId,
-        'customer',
-        customerId,
+        partyType,
+        partyId,
         'Adjustment: ${reason.trim()}',
         deltaPaisa,
         now,
       );
-      await _enqueue(txn, shopId, 'due.adjust', customerId, {
+      await _enqueue(txn, shopId, 'due.adjust', partyId, {
         'id': entryId,
-        'party_type': 'customer',
-        'party_id': customerId,
+        'party_type': partyType,
+        'party_id': partyId,
         'delta_paisa': deltaPaisa,
         'reason': reason.trim(),
         'occurred_at': _utc(now),
@@ -1980,6 +1992,7 @@ class SqfliteMerchantOperationsRepository
           'phone': c['phone'] ?? '',
           'address': c['address'] ?? '',
           'active': c['active'] == true ? 1 : 0,
+          'account_name': c['account_name'] ?? '',
         });
       }
       for (final x in rows('suppliers')) {

@@ -76,11 +76,13 @@ abstract interface class MerchantOperationsRepository {
     required String reference,
     required String note,
   });
-  Future<void> adjustCustomerDue(
+  /// Owner correction of a customer due or a supplier outstanding ([partyType] customer | supplier).
+  Future<void> adjustDue(
     String shopId,
-    String customerId, {
+    String partyId, {
     required int deltaPaisa,
     required String reason,
+    String partyType = 'customer',
   });
 
   Future<List<LedgerEntry>> ledger(

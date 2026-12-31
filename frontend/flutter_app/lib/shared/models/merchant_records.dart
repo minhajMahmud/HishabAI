@@ -28,6 +28,7 @@ class Customer {
     this.address = '',
     this.duePaisa = 0,
     this.isActive = true,
+    this.accountName = '',
   });
 
   final String id;
@@ -36,6 +37,16 @@ class Customer {
   final String address;
   final int duePaisa;
   final bool isActive;
+
+  /// The customer's own verified account name; [name] is only what this shop saved them as.
+  final String accountName;
+
+  /// The account name wins; the shop's name shows as an alias via [alias].
+  String get displayName => accountName.isEmpty ? name : accountName;
+
+  /// The shop's own name, when it differs from the account name; else ''.
+  String get alias =>
+      accountName.isEmpty || accountName == name ? '' : name;
 }
 
 /// One supplier name per shop: case and extra spaces do not make a different name ("Karim  traders" = "Karim Traders").

@@ -1,3 +1,6 @@
+import '../../features/direct_payments/data/shop_payment_api.dart';
+import '../../features/direct_payments/presentation/payment_methods_screen.dart';
+import '../../features/direct_payments/presentation/payment_requests_screen.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -182,8 +185,39 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _syncError = error);
       await widget.operations.refresh();
     }
+    await _countPendingPayments();
     return error;
   }
+
+  int _pendingPayments = 0;
+
+  /// Shop-side notice for customer payments to verify; any failure keeps the last count.
+  Future<void> _countPendingPayments() async {
+    final api = widget.backupApi;
+    if (api == null ||
+        !RoleNavigation.canOpen(
+          widget.role,
+          MenuEntry.paymentRequests,
+          widget.operations.permissions,
+        )) {
+      return;
+    }
+    try {
+      final n = (await ShopPaymentApi(api).requests(status: 'pending')).length;
+      if (mounted && n != _pendingPayments) setState(() => _pendingPayments = n);
+    } catch (_) {}
+  }
+
+  void _openPaymentRequests(BuildContext context) => Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) => PaymentRequestsScreen(
+            api: ShopPaymentApi(widget.backupApi!),
+            onRecorded: _syncAndReload,
+          ),
+        ),
+      )
+      .then((_) => _countPendingPayments());
 
   @override
   void didUpdateWidget(covariant HomeShell oldWidget) {
@@ -270,8 +304,13 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         onSuppliers: () =>
-            _push(context, SupplierListScreen(operations: widget.operations)),
+            _push(context, SupplierListScreen(
+              operations: widget.operations,
+              onReauthenticate: _isOwner ? widget.onReauthenticate : null,
+            )),
         onNotifications: () => _openNotifications(context),
+        pendingPayments: _pendingPayments,
+        onPaymentRequests: () => _openPaymentRequests(context),
         onInsights: () => _push(
           context,
           InsightsScreen(
@@ -510,7 +549,10 @@ class _HomeShellState extends State<HomeShell> {
       color: AppColors.scan,
       title: s.suppliers,
       onTap: () =>
-          _push(context, SupplierListScreen(operations: widget.operations)),
+          _push(context, SupplierListScreen(
+              operations: widget.operations,
+              onReauthenticate: _isOwner ? widget.onReauthenticate : null,
+            )),
     ),
     MenuEntry.paymentHistory => _MoreRow(
       icon: Icons.receipt_long_outlined,
@@ -556,6 +598,26 @@ class _HomeShellState extends State<HomeShell> {
         context,
         CashFlowForecastScreen(dataSource: widget.cashFlowDataSource),
       ),
+    ),
+    // Online-only (server): hidden in a build without a server.
+    MenuEntry.paymentRequests => _MoreRow(
+      icon: Icons.verified_outlined,
+      color: AppColors.success,
+      title: s.paymentRequestsTitle,
+      onTap: widget.backupApi == null
+          ? null
+          : () => _openPaymentRequests(context),
+    ),
+    MenuEntry.paymentMethods => _MoreRow(
+      icon: Icons.account_balance_wallet_outlined,
+      color: AppColors.primary,
+      title: s.paymentMethodsTitle,
+      onTap: widget.backupApi == null
+          ? null
+          : () => _push(
+              context,
+              PaymentMethodsScreen(api: ShopPaymentApi(widget.backupApi!)),
+            ),
     ),
     MenuEntry.notifications => _MoreRow(
       icon: Icons.notifications_none,
@@ -681,7 +743,11 @@ class _HomeShellState extends State<HomeShell> {
         if (supplier != null) {
           _push(
             context,
-            SupplierLedgerScreen(supplier: supplier, operations: operations),
+            SupplierLedgerScreen(
+              supplier: supplier,
+              operations: operations,
+              onReauthenticate: _isOwner ? widget.onReauthenticate : null,
+            ),
           );
         }
     }

@@ -99,7 +99,9 @@ class PortalPurchaseTile extends StatelessWidget {
         ),
         subtitle: Text(
           [
+            if (purchase.shopName.isNotEmpty) purchase.shopName,
             formatDateTime(purchase.occurredAt),
+            if (purchase.kind.endsWith('Return')) s.returnLabel,
             if (purchase.cancelled)
               s.cancelledPurchase
             else if (purchase.duePaisa > 0)

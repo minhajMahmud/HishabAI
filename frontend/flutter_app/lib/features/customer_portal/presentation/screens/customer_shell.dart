@@ -81,6 +81,7 @@ class _CustomerShellState extends State<CustomerShell> {
           _ => CustomerHomeScreen(
             controller: widget.controller,
             customerMobile: widget.user.mobile,
+            customerName: widget.user.fullName,
             onOpenPurchases: () => _open(AppSection.purchases),
             onOpenLedger: () => _open(AppSection.customerLedger),
           ),

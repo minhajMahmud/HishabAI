@@ -79,7 +79,12 @@ class _HishabAppState extends State<HishabApp> {
   late final MerchantOperationsRepository _localStore =
       widget.merchantOperationsRepository ??
       SqfliteMerchantOperationsRepository();
-  late final _operations = MerchantOperationsController(_localStore);
+  late final _operations = MerchantOperationsController(_localStore)
+    ..sendReminder = _api == null
+        ? null
+        : (id) async =>
+              ((await _api.post('/customers/$id/reminder', const {})) as Map)['delivered'] ==
+              true;
   late final SyncService? _sync = switch ((_api, _localStore)) {
     (final ApiClient api, final SyncOutbox outbox) => SyncService(api, outbox),
     _ => null,

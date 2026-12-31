@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../direct_payments/data/direct_payment_models.dart';
 import '../../data/models/portal_models.dart';
 import '../../data/repositories/customer_portal_repository.dart';
 
@@ -15,6 +16,15 @@ class CustomerPortalController extends ChangeNotifier {
 
   List<LinkedShop> shops = const [];
   PortalSummary? summary;
+
+  /// Due reminders from the shops, newest first; empty in the merchant portal.
+  List<PortalReminder> reminders = const [];
+
+  /// The customer's bKash/Nagad payment reports, newest first (customer portal only).
+  List<PaymentRequestRecord> paymentRequests = const [];
+
+  /// Latest bills from every linked shop (not only the selected one), newest first.
+  List<PortalTransaction> recentPurchases = const [];
   String? selectedShopId;
   bool isLoading = false;
 
@@ -34,6 +44,20 @@ class CustomerPortalController extends ChangeNotifier {
       summary = selectedShopId == null
           ? null
           : await repository.summary(selectedShopId!);
+      // Extra: a failure keeps the last list and must not hide the shops' figures.
+      recentPurchases = await repository
+          .allTransactions()
+          .then((rows) => rows.take(5).toList())
+          .catchError((Object _) => recentPurchases);
+      if (!merchant) {
+        // Reminders are extra: their failure must not hide the shop's figures.
+        reminders = await repository.reminders().catchError(
+          (Object _) => reminders,
+        );
+        paymentRequests = await repository.paymentRequests().catchError(
+          (Object _) => paymentRequests,
+        );
+      }
     } on ApiException catch (error) {
       errorId = error.errorId;
     } on Exception {
@@ -42,6 +66,29 @@ class CustomerPortalController extends ChangeNotifier {
       isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> markReminderRead(PortalReminder reminder) async {
+    try {
+      await repository.markReminderRead(reminder.id);
+    } on Exception {
+      return; // stays unread; shown again next time
+    }
+    reminders = [
+      for (final r in reminders)
+        r.id == reminder.id
+            ? PortalReminder(
+                id: r.id,
+                shopId: r.shopId,
+                shopName: r.shopName,
+                amountPaisa: r.amountPaisa,
+                createdAt: r.createdAt,
+                read: true,
+                kind: r.kind,
+              )
+            : r,
+    ];
+    notifyListeners();
   }
 
   Future<void> selectShop(String shopId) async {

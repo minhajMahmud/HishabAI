@@ -133,4 +133,46 @@ void main() {
     expect(find.text('বাকিতে কেনা'), findsOneWidget);
     expect(find.text('পেমেন্ট দিয়েছি'), findsOneWidget);
   });
+
+  testWidgets('owner sets an old supplier outstanding with a reason', (
+    tester,
+  ) async {
+    const supplier = Supplier(id: 'p1', name: 'Rahim Traders');
+    final repository = FakeMerchantOperationsRepository(
+      suppliers: const [supplier],
+    );
+    await _pump(
+      tester,
+      repository,
+      const {},
+      (operations) => SupplierLedgerScreen(
+        supplier: supplier,
+        operations: operations,
+        onReauthenticate: (_) async => null,
+      ),
+    );
+    await tester.tap(find.byTooltip(bn.adjustDue));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '1500');
+    await tester.enterText(fields.at(1), 'আগের বাকি');
+    await tester.enterText(fields.at(2), 'Owner@123');
+    await tester.tap(find.text(bn.save).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(bn.save).last); // confirm dialog
+    await tester.pumpAndSettle();
+    expect(repository.adjustedDues, [('supplier', 'p1', 150000)]);
+  });
+
+  testWidgets('a worker sees no supplier due adjustment', (tester) async {
+    const supplier = Supplier(id: 'p1', name: 'Rahim Traders');
+    await _pump(
+      tester,
+      FakeMerchantOperationsRepository(suppliers: const [supplier]),
+      const {},
+      (operations) =>
+          SupplierLedgerScreen(supplier: supplier, operations: operations),
+    );
+    expect(find.byTooltip(bn.adjustDue), findsNothing);
+  });
 }

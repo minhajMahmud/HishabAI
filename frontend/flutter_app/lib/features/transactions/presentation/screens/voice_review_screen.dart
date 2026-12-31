@@ -33,6 +33,12 @@ class VoiceReviewScreen extends StatefulWidget {
   State<VoiceReviewScreen> createState() => _VoiceReviewScreenState();
 }
 
+/// "ID 1a2b3c4d · 01811111111": tells apart customers or suppliers with the same name.
+String _partyLine(String id, String phone) => [
+  'ID ${id.length > 8 ? id.substring(0, 8) : id}',
+  if (phone.isNotEmpty) phone,
+].join(' · ');
+
 class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   late final TextEditingController _transcript = TextEditingController(
     text: widget.response.transcript,
@@ -389,10 +395,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                   HxRow(
                     leading: HxAvatar(customer.name),
                     title: customer.name,
-                    subtitle: [
-                      'ID ${customer.id.length > 8 ? customer.id.substring(0, 8) : customer.id}',
-                      if (customer.phone.isNotEmpty) customer.phone,
-                    ].join(' · '),
+                    subtitle: _partyLine(customer.id, customer.phone),
                     trailing: Icon(
                       _customerId == customer.id
                           ? Icons.radio_button_checked
@@ -537,7 +540,10 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                         for (final supplier in suppliers)
                           DropdownMenuItem(
                             value: supplier.id,
-                            child: Text(supplier.name),
+                            child: Text(
+                              '${supplier.name} · ${_partyLine(supplier.id, supplier.phone)}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                       onChanged: (value) => setState(() => _supplierId = value),
@@ -568,7 +574,10 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                         for (final customer in customers)
                           DropdownMenuItem(
                             value: customer.id,
-                            child: Text(customer.name),
+                            child: Text(
+                              '${customer.name} · ${_partyLine(customer.id, customer.phone)}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                       onChanged: (value) => setState(() => _customerId = value),

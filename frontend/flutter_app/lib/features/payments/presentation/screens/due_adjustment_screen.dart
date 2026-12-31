@@ -5,19 +5,25 @@ import '../../../../core/utils/money_parser.dart';
 import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/money_text.dart';
-import '../../../../shared/models/merchant_records.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-PAY-03 — FR-PAY-07. Reauthentication and an adjustment reason are required.
 class DueAdjustmentScreen extends StatefulWidget {
   const DueAdjustmentScreen({
     super.key,
-    required this.customer,
+    required this.partyId,
+    required this.partyName,
+    required this.duePaisa,
     required this.operations,
     required this.onReauthenticate,
+    this.partyType = 'customer',
   });
 
-  final Customer customer;
+  /// A customer's due or a supplier's outstanding (what the shop owes them).
+  final String partyType;
+  final String partyId;
+  final String partyName;
+  final int duePaisa;
   final MerchantOperationsController operations;
   final Future<String?> Function(String password) onReauthenticate;
 
@@ -52,8 +58,8 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
           spacing: 14,
           children: [
             HxHeroCard(
-              label: '${widget.customer.name} · ${s.currentDue}',
-              value: formatMoney(widget.customer.duePaisa),
+              label: '${widget.partyName} · ${s.currentDue}',
+              value: formatMoney(widget.duePaisa),
             ),
             HxSegments<bool>(
               options: [(true, s.increase), (false, s.decrease)],
@@ -72,7 +78,7 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
               validator: (value) {
                 final amount = parseMoneyPaisa(value ?? '');
                 if (amount == null || amount == 0) return s.amount;
-                if (!_increase && amount > widget.customer.duePaisa) {
+                if (!_increase && amount > widget.duePaisa) {
                   return s.currentDue;
                 }
                 return null;
@@ -127,10 +133,11 @@ class _DueAdjustmentScreenState extends State<DueAdjustmentScreen> {
         return;
       }
       final amount = parseMoneyPaisa(_amount.text)!;
-      await widget.operations.adjustCustomerDue(
-        widget.customer.id,
+      await widget.operations.adjustDue(
+        widget.partyId,
         deltaPaisa: _increase ? amount : -amount,
         reason: _reason.text.trim(),
+        partyType: widget.partyType,
       );
       if (mounted) Navigator.pop(context);
     } on ArgumentError catch (error) {

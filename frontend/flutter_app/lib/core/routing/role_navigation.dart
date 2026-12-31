@@ -54,6 +54,8 @@ enum MenuEntry {
   inventory,
   suppliers,
   paymentHistory,
+  paymentRequests,
+  paymentMethods,
   finance,
   reports,
   insights,
@@ -106,12 +108,13 @@ abstract final class RoleNavigation {
     Set<String> permissions = const {},
   ]) => switch (role) {
     AppRole.shopOwner => const {
-      MenuGroup.shop: [MenuEntry.shopProfile, MenuEntry.workers],
+      MenuGroup.shop: [MenuEntry.shopProfile, MenuEntry.paymentMethods, MenuEntry.workers],
       MenuGroup.business: [
         MenuEntry.transactions,
         MenuEntry.scanInvoice,
         MenuEntry.suppliers,
         MenuEntry.paymentHistory,
+        MenuEntry.paymentRequests,
       ],
       MenuGroup.analysis: [
         MenuEntry.finance,
@@ -130,6 +133,8 @@ abstract final class RoleNavigation {
           MenuEntry.scanInvoice,
         MenuEntry.suppliers,
         MenuEntry.paymentHistory,
+        if (permissions.contains(ShopPermission.payments))
+          MenuEntry.paymentRequests,
       ],
       MenuGroup.analysis: [
         if (permissions.contains(ShopPermission.reports)) MenuEntry.reports,

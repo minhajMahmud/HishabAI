@@ -3,18 +3,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../../core/widgets/hover_card.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/motion.dart';
 import '../../../../core/widgets/responsive.dart';
-import '../../../../core/widgets/state_view.dart';
 import '../../../../core/widgets/hishab_ui.dart';
+import '../../../direct_payments/data/direct_payment_models.dart';
+import '../../../direct_payments/presentation/portal_pay_screen.dart';
 import '../../data/models/portal_models.dart';
 import '../providers/customer_portal_controller.dart';
 import '../widgets/portal_widgets.dart';
+import 'customer_ledger_screen.dart';
 import 'customer_purchase_detail_screen.dart';
+import 'customer_purchases_screen.dart';
 
-/// Customer home: greeting and shop → amount owed → actions → recent purchases.
+/// Customer home: the total owed across every linked shop first, then one card per shop (its own
+/// khata), then latest bills from all shops. No shop is "the" shop: the last one to give credit hides none.
 class CustomerHomeScreen extends StatelessWidget {
   const CustomerHomeScreen({
     super.key,
@@ -22,10 +25,14 @@ class CustomerHomeScreen extends StatelessWidget {
     required this.customerMobile,
     required this.onOpenPurchases,
     required this.onOpenLedger,
+    this.customerName = '',
   });
 
   final CustomerPortalController controller;
   final String customerMobile;
+
+  /// The name on the signed-in account: the person's own name, not what a shop saved them as.
+  final String customerName;
   final VoidCallback onOpenPurchases;
   final VoidCallback onOpenLedger;
 
@@ -35,13 +42,22 @@ class CustomerHomeScreen extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final shop = controller.selectedShop;
-        final summary = controller.summary;
+        final shops = controller.shops;
+        final total = shops.fold(0, (sum, x) => sum + x.duePaisa);
+        final lastPayment = shops
+            .map((x) => x.lastPaymentAt)
+            .whereType<DateTime>()
+            .fold<DateTime?>(
+              null,
+              (a, b) => a == null || b.isAfter(a) ? b : a,
+            );
+        final names = {for (final x in shops) x.shopId: x.shopName};
+        void push(Widget page) => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => page),
+        );
         return Scaffold(
-          appBar: AppBar(
-            title: Text(shop?.shopName ?? s.appTitle),
-            actions: [ShopSwitcherButton(controller: controller)],
-          ),
+          appBar: AppBar(title: Text(s.appTitle)),
           body:
               portalState(context, controller, customerMobile) ??
               RefreshIndicator(
@@ -53,104 +69,135 @@ class CustomerHomeScreen extends StatelessWidget {
                     children: [
                       FadeSlideIn(
                         child: Text(
-                          s.greeting(shop!.customerName),
+                          s.greeting(
+                            customerName.isEmpty
+                                ? shops.first.customerName
+                                : customerName,
+                          ),
                           style: Theme.of(context).textTheme.headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.s),
-                      if (shop.suspended)
-                        HxNotice(
-                          tone: HxTone.warning,
-                          title: s.shopSuspendedNotice,
-                        ),
-                      _ShopInfo(shop: shop),
-                      const SizedBox(height: AppSpacing.l),
+                      if (!controller.merchant)
+                        Text(s.financialOverview, style: Hx.body),
+                      const SizedBox(height: AppSpacing.m),
                       FadeSlideIn(
                         index: 1,
                         child: _DueCard(
-                          merchant: controller.merchant,
-                          duePaisa: shop.duePaisa,
-                          lastPaymentAt: shop.lastPaymentAt,
+                          label: controller.merchant
+                              ? s.shopOwesYou
+                              : s.myTotalDue,
+                          duePaisa: total,
+                          lastPaymentAt: lastPayment,
                         ),
                       ),
-                      if (controller.shops.length > 1) ...[
-                        const SizedBox(height: AppSpacing.l),
-                        _AllShopsDue(controller: controller),
+                      const SizedBox(height: AppSpacing.m),
+                      if (!controller.merchant) ...[
+                        _Overview(controller: controller),
+                        const SizedBox(height: AppSpacing.m),
                       ],
-                      const SizedBox(height: AppSpacing.l),
-                      FadeSlideIn(
-                        index: 2,
-                        // Equal tile heights even when one label wraps.
-                        child: IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: _Action(
-                                  icon: Icons.shopping_bag_outlined,
-                                  label: s.purchases,
-                                  onTap: onOpenPurchases,
+                      for (final r in controller.reminders.where(
+                        (r) => !r.read,
+                      )) ...[
+                        HxNotice(
+                          tone: switch (r.kind) {
+                            'payment_verified' => HxTone.success,
+                            'payment_rejected' => HxTone.warning,
+                            _ => HxTone.danger,
+                          },
+                          icon: Icons.notifications_active_outlined,
+                          title: switch (r.kind) {
+                            'payment_verified' => s.paymentVerifiedFrom(
+                              r.shopName,
+                            ),
+                            'payment_rejected' => s.paymentRejectedFrom(
+                              r.shopName,
+                            ),
+                            _ => s.reminderFrom(r.shopName),
+                          },
+                          body: r.kind == 'due_reminder'
+                              ? s.reminderBody(
+                                  formatMoney(r.amountPaisa),
+                                  formatDateTime(r.createdAt),
+                                )
+                              : '${formatMoney(r.amountPaisa)} · ${formatDateTime(r.createdAt)}',
+                          onTap: () => controller.markReminderRead(r),
+                        ),
+                        const SizedBox(height: AppSpacing.s),
+                      ],
+                      SectionHeader(s.myShops),
+                      for (final (i, shop) in shops.indexed)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.s),
+                          child: FadeSlideIn(
+                            index: 2 + i,
+                            child: _ShopCard(
+                              shop: shop,
+                              merchant: controller.merchant,
+                              accountName: customerName,
+                              onKhata: () => push(
+                                CustomerLedgerScreen(
+                                  controller: controller,
+                                  customerMobile: customerMobile,
+                                  initialShopId: shop.shopId,
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.s),
-                              Expanded(
-                                child: _Action(
-                                  icon: Icons.menu_book_outlined,
-                                  label: s.myLedger,
-                                  onTap: onOpenLedger,
+                              onPurchases: () => push(
+                                CustomerPurchasesScreen(
+                                  controller: controller,
+                                  customerMobile: customerMobile,
+                                  initialShopId: shop.shopId,
                                 ),
                               ),
-                              // A merchant receives money; paying online is a customer action.
-                              if (!controller.merchant) ...[
-                                const SizedBox(width: AppSpacing.s),
-                                Expanded(
-                                  child: _Action(
-                                    icon: Icons.payments_outlined,
-                                    label: s.payOnline,
-                                    caption: s.payOnlineSoon,
-                                  ),
-                                ),
-                              ],
-                            ],
+                              // Nothing owed, or a suspended shop: nothing to pay here.
+                              onPay: shop.duePaisa <= 0 || shop.suspended
+                                  ? null
+                                  : () => push(
+                                      PortalPayScreen(
+                                        controller: controller,
+                                        shop: shop,
+                                      ),
+                                    ),
+                            ),
                           ),
                         ),
-                      ),
+                      if (controller.paymentRequests.isNotEmpty) ...[
+                        SectionHeader(s.myPaymentSubmissions),
+                        for (final r in controller.paymentRequests)
+                          _PaymentRequestTile(
+                            request: r,
+                            onWithdraw: r.status == 'pending'
+                                ? () async {
+                                    await controller.repository
+                                        .cancelPaymentRequest(r.id);
+                                    await controller.load();
+                                  }
+                                : null,
+                          ),
+                      ],
                       SectionHeader(
                         s.recentPurchases,
-                        trailing: (summary?.transactionCount ?? 0) > 0
+                        trailing: controller.recentPurchases.isNotEmpty
                             ? TextButton(
                                 onPressed: onOpenPurchases,
                                 child: Text(s.viewAll),
                               )
                             : null,
                       ),
-                      if (summary == null)
-                        const Padding(
-                          padding: EdgeInsets.all(AppSpacing.xl),
-                          child: StateView.loading(),
-                        )
-                      else if (summary.recentTransactions.isEmpty)
+                      if (controller.recentPurchases.isEmpty)
                         Text(s.noPurchasesYet)
                       else
-                        for (final (i, t) in summary.recentTransactions.indexed)
+                        for (final t in controller.recentPurchases)
                           Padding(
                             padding: const EdgeInsets.only(
                               bottom: AppSpacing.s,
                             ),
-                            child: FadeSlideIn(
-                              index: 3 + i,
-                              child: PortalPurchaseTile(
-                                purchase: t,
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        CustomerPurchaseDetailScreen(
-                                          purchase: t,
-                                          shopName: shop.shopName,
-                                        ),
-                                  ),
+                            child: PortalPurchaseTile(
+                              purchase: t,
+                              onTap: () => push(
+                                CustomerPurchaseDetailScreen(
+                                  purchase: t,
+                                  shopName: names[t.shopId] ?? t.shopName,
                                 ),
                               ),
                             ),
@@ -165,51 +212,119 @@ class CustomerHomeScreen extends StatelessWidget {
   }
 }
 
-/// Shop name, address and mobile of the selected shop.
-class _ShopInfo extends StatelessWidget {
-  const _ShopInfo({required this.shop});
+/// One shop's own khata: who it is, what was bought, paid and still owed there, and its actions.
+class _ShopCard extends StatelessWidget {
+  const _ShopCard({
+    required this.shop,
+    required this.merchant,
+    required this.onKhata,
+    required this.onPurchases,
+    this.onPay,
+    this.accountName = '',
+  });
 
   final LinkedShop shop;
+  final bool merchant;
+  final String accountName;
+  final VoidCallback onKhata;
+  final VoidCallback onPurchases;
+  final VoidCallback? onPay;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final muted = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(color: AppColors.textMuted);
-    Widget row(IconData icon, String text) => Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: AppColors.textMuted),
-          const SizedBox(width: 6),
-          Expanded(child: SelectableText(text, style: muted)),
-        ],
-      ),
+    final muted = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      color: AppColors.textMuted,
     );
+    final details = [
+      if (shop.shopAddress.trim().isNotEmpty || shop.suspended)
+        s.shopLine(shop.shopAddress.trim(), shop.suspended),
+      if (shop.shopMobile.trim().isNotEmpty) shop.shopMobile,
+      if (shop.shopOwnerName.trim().isNotEmpty)
+        '${s.ownerName}: ${shop.shopOwnerName}',
+      // The shop's own name for this customer, shown only when it differs from the account name.
+      if (accountName.isNotEmpty && shop.customerName != accountName)
+        '${s.onShopRecord}: ${shop.customerName}',
+    ];
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Icon(Icons.storefront_outlined, color: AppColors.primary),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    shop.shopName,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        shop.shopName,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      for (final line in details) Text(line, style: muted),
+                    ],
                   ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(s.due, style: muted),
+                    MoneyText(
+                      shop.duePaisa,
+                      color: shop.duePaisa > 0
+                          ? AppColors.due
+                          : AppColors.success,
+                    ),
+                  ],
                 ),
               ],
             ),
-            if (shop.shopAddress.trim().isNotEmpty)
-              row(Icons.place_outlined, shop.shopAddress),
-            if (shop.shopMobile.trim().isNotEmpty)
-              row(Icons.call_outlined, shop.shopMobile),
-            row(Icons.person_outline, '${s.customer}: ${shop.customerName}'),
+            if (shop.suspended) ...[
+              const SizedBox(height: AppSpacing.s),
+              HxNotice(tone: HxTone.warning, title: s.shopSuspendedNotice),
+            ],
+            const SizedBox(height: AppSpacing.s),
+            Text(
+              [
+                s.shopTotals(
+                  formatMoney(shop.totalPurchasePaisa),
+                  formatMoney(shop.totalPaidPaisa),
+                ),
+                if (shop.lastTransactionAt != null)
+                  s.lastPurchaseOn(formatDate(shop.lastTransactionAt!)),
+              ].join('\n'),
+              style: muted,
+            ),
+            const SizedBox(height: AppSpacing.s),
+            Wrap(
+              spacing: AppSpacing.s,
+              runSpacing: AppSpacing.s,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onKhata,
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: Text(s.viewKhata),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onPurchases,
+                  icon: const Icon(Icons.shopping_bag_outlined),
+                  label: Text(s.purchases),
+                ),
+                // A merchant receives money; paying is a customer action.
+                if (!merchant)
+                  FilledButton.icon(
+                    onPressed: onPay,
+                    icon: const Icon(Icons.payments_outlined),
+                    label: Text(s.payNow),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -217,59 +332,52 @@ class _ShopInfo extends StatelessWidget {
   }
 }
 
-/// Owed in every linked shop, added up; a row opens that shop.
-class _AllShopsDue extends StatelessWidget {
-  const _AllShopsDue({required this.controller});
+/// All linked shops added up: credit bought, paid (recorded payments only), shops, bills.
+class _Overview extends StatelessWidget {
+  const _Overview({required this.controller});
 
   final CustomerPortalController controller;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final total = controller.shops.fold(0, (sum, shop) => sum + shop.duePaisa);
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            title: Text(
-              s.dueInAllShops(controller.shops.length),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            trailing: MoneyText(
-              total,
-              color: total > 0 ? AppColors.due : AppColors.success,
-            ),
-          ),
-          const Divider(height: 1),
-          for (final shop in controller.shops)
-            ListTile(
-              dense: true,
-              selected: shop.shopId == controller.selectedShopId,
-              leading: const Icon(Icons.storefront_outlined),
-              title: Text(shop.shopName),
-              subtitle: shop.shopAddress.trim().isEmpty && !shop.suspended
-                  ? null
-                  : Text(s.shopLine(shop.shopAddress.trim(), shop.suspended)),
-              trailing: MoneyText(
-                shop.duePaisa,
-                color: shop.duePaisa > 0 ? AppColors.due : null,
-              ),
-              onTap: () => controller.selectShop(shop.shopId),
-            ),
-        ],
-      ),
+    final shops = controller.shops;
+    final credit = shops.fold(0, (sum, x) => sum + x.totalCreditPaisa);
+    final paid = shops.fold(0, (sum, x) => sum + x.totalPaidPaisa);
+    final count = shops.fold(0, (sum, x) => sum + x.transactionCount);
+    Widget tile(String label, String value, [Color color = AppColors.text]) =>
+        Expanded(child: HxStatTile(label: label, value: value, color: color));
+    return Column(
+      children: [
+        Row(
+          children: [
+            tile(s.totalCreditPurchases, formatMoney(credit)),
+            const SizedBox(width: AppSpacing.s),
+            tile(s.totalPaidAllTime, formatMoney(paid), AppColors.success),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.s),
+        Row(
+          children: [
+            tile(s.activeShops, '${shops.length}'),
+            const SizedBox(width: AppSpacing.s),
+            tile(s.transactionsAllTime, '$count'),
+          ],
+        ),
+      ],
     );
   }
 }
 
+/// The headline figure: owed across every linked shop, added up.
 class _DueCard extends StatelessWidget {
   const _DueCard({
-    required this.merchant,
+    required this.label,
     required this.duePaisa,
     required this.lastPaymentAt,
   });
 
-  final bool merchant;
+  final String label;
   final int duePaisa;
   final DateTime? lastPaymentAt;
 
@@ -287,11 +395,7 @@ class _DueCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            duePaisa <= 0
-                ? s.nothingDue
-                : merchant
-                ? s.shopOwesYou
-                : s.yourDue,
+            duePaisa <= 0 ? s.nothingDue : label,
             style: text.titleSmall?.copyWith(color: Colors.white70),
           ),
           const SizedBox(height: AppSpacing.s),
@@ -316,70 +420,35 @@ class _DueCard extends StatelessWidget {
   }
 }
 
-/// Quick action tile; with no [onTap] it is shown disabled with an explanation.
-class _Action extends StatelessWidget {
-  const _Action({
-    required this.icon,
-    required this.label,
-    this.onTap,
-    this.caption,
-  });
 
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final String? caption;
+/// One bKash/Nagad report and where it stands; a pending one can be withdrawn.
+class _PaymentRequestTile extends StatelessWidget {
+  const _PaymentRequestTile({required this.request, this.onWithdraw});
+
+  final PaymentRequestRecord request;
+  final VoidCallback? onWithdraw;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final color = enabled ? AppColors.primary : AppColors.textMuted;
-    final tile = HoverLift(
-      enabled: enabled,
-      scale: 1.03,
-      highlightBorder: true,
-      child: PressFeedback(
-        enabled: enabled,
-        child: Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: AppSpacing.l,
-                horizontal: AppSpacing.s,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, color: color),
-                  const SizedBox(height: AppSpacing.s),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: TextStyle(
-                      color: enabled ? null : AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    if (enabled) return tile;
-    // Disabled action stays visible with its reason, for touch (tap) and pointer (hover) users.
-    return Tooltip(
-      message: caption ?? '',
-      triggerMode: TooltipTriggerMode.tap,
-      child: Semantics(
-        enabled: false,
-        button: true,
-        hint: caption,
-        child: tile,
+    final s = AppStrings.of(context);
+    final r = request;
+    final color = switch (r.status) {
+      'verified' => AppColors.success,
+      'rejected' => AppColors.due,
+      'cancelled' => AppColors.textMuted,
+      _ => AppColors.warning,
+    };
+    return Card(
+      child: ListTile(
+        title: Text('${formatMoney(r.amountPaisa)} · ${s.paymentStatus(r.status)}',
+            style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+        subtitle: Text([
+          s.paymentRequestLine(r.methodLabel, r.externalTxnId, formatDateTime(r.createdAt)),
+          if (r.rejectionReason.isNotEmpty) s.rejectedBecause(r.rejectionReason),
+        ].join('\n')),
+        trailing: onWithdraw == null
+            ? null
+            : TextButton(onPressed: onWithdraw, child: Text(s.withdraw)),
       ),
     );
   }

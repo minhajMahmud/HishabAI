@@ -1,3 +1,4 @@
+import '../../../payments/presentation/screens/due_adjustment_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/utils/formatters.dart';
@@ -18,10 +19,14 @@ class SupplierLedgerScreen extends StatelessWidget {
     super.key,
     required this.supplier,
     required this.operations,
+    this.onReauthenticate,
   });
 
   final Supplier supplier;
   final MerchantOperationsController operations;
+
+  /// Owner only: shows "adjust due" (an old outstanding from before the app, or a correction).
+  final Future<String?> Function(String password)? onReauthenticate;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +44,24 @@ class SupplierLedgerScreen extends StatelessWidget {
           appBar: AppBar(
             title: Text(s.supplierDetails),
             actions: [
+              if (onReauthenticate != null)
+                IconButton(
+                  tooltip: s.adjustDue,
+                  icon: const Icon(Icons.tune),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => DueAdjustmentScreen(
+                        partyType: 'supplier',
+                        partyId: current.id,
+                        partyName: current.name,
+                        duePaisa: current.outstandingPaisa,
+                        operations: operations,
+                        onReauthenticate: onReauthenticate!,
+                      ),
+                    ),
+                  ),
+                ),
               if (operations.can(ShopPermission.suppliers))
                 IconButton(
                   tooltip: s.editSupplier,

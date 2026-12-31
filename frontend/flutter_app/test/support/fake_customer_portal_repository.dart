@@ -1,5 +1,6 @@
 import 'package:hishab_ai/core/network/api_client.dart';
 import 'package:hishab_ai/features/customer_portal/data/models/portal_models.dart';
+import 'package:hishab_ai/features/direct_payments/data/direct_payment_models.dart';
 import 'package:hishab_ai/features/customer_portal/data/repositories/customer_portal_repository.dart';
 
 /// In-memory customer portal data for widget and snapshot tests.
@@ -8,7 +9,62 @@ class FakeCustomerPortalRepository implements CustomerPortalRepository {
     this.linked = const [],
     this.purchases = const {},
     this.failWith,
+    this.sentReminders = const [],
+    this.methods = const [],
   });
+
+  final List<PaymentMethodSetting> methods;
+  final List<PaymentRequestRecord> submitted = [];
+
+  @override
+  Future<List<PaymentMethodSetting>> paymentMethods(String shopId) =>
+      _guard(methods);
+
+  @override
+  Future<PaymentRequestRecord> submitPayment(
+    String shopId, {
+    required String method,
+    required int amountPaisa,
+    required String transactionId,
+    String senderNumber = '',
+    String note = '',
+  }) async {
+    final shop = linked.firstWhere((s) => s.shopId == shopId);
+    final record = PaymentRequestRecord(
+      id: 'pr-${submitted.length + 1}',
+      shopId: shopId,
+      shopName: shop.shopName,
+      customerId: 'c1',
+      customerName: shop.customerName,
+      method: method,
+      toNumber: methods.firstWhere((m) => m.method == method).accountNumber,
+      amountPaisa: amountPaisa,
+      externalTxnId: transactionId.toUpperCase(),
+      senderNumber: senderNumber,
+      paidAt: DateTime(2027, 1, 1),
+      status: 'pending',
+      createdAt: DateTime(2027, 1, 1),
+    );
+    submitted.add(record);
+    return record;
+  }
+
+  @override
+  Future<List<PaymentRequestRecord>> paymentRequests() =>
+      _guard(List.of(submitted));
+
+  @override
+  Future<PaymentRequestRecord> cancelPaymentRequest(String id) async =>
+      submitted.firstWhere((r) => r.id == id);
+
+  final List<PortalReminder> sentReminders;
+  final List<String> readReminders = [];
+
+  @override
+  Future<List<PortalReminder>> reminders() => _guard(sentReminders);
+
+  @override
+  Future<void> markReminderRead(String id) async => readReminders.add(id);
 
   final List<LinkedShop> linked;
   final Map<String, List<PortalTransaction>> purchases;
@@ -43,6 +99,53 @@ class FakeCustomerPortalRepository implements CustomerPortalRepository {
     DateTime? start,
     DateTime? end,
   }) => _guard(purchases[shopId] ?? const []);
+
+  @override
+  Future<List<PortalTransaction>> allTransactions({
+    String? shopId,
+    DateTime? start,
+    DateTime? end,
+  }) => _guard([
+    for (final shop in linked)
+      if (shopId == null || shop.shopId == shopId)
+        for (final t in purchases[shop.shopId] ?? const <PortalTransaction>[])
+          PortalTransaction(
+            id: t.id,
+            occurredAt: t.occurredAt,
+            totalPaisa: t.totalPaisa,
+            paidPaisa: t.paidPaisa,
+            duePaisa: t.duePaisa,
+            paymentMethod: t.paymentMethod,
+            cancelled: t.cancelled,
+            items: t.items,
+            shopId: shop.shopId,
+            shopName: shop.shopName,
+          ),
+  ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt)));
+
+  @override
+  Future<List<PortalLedgerEntry>> khata() async {
+    var running = 0;
+    final out = <PortalLedgerEntry>[];
+    for (final shop in linked) {
+      for (final e in await ledger(shop.shopId)) {
+        running += e.deltaPaisa;
+        out.add(
+          PortalLedgerEntry(
+            id: '${shop.shopId}-${e.id}',
+            kind: e.kind,
+            deltaPaisa: e.deltaPaisa,
+            balancePaisa: e.balancePaisa,
+            occurredAt: e.occurredAt,
+            shopId: shop.shopId,
+            shopName: shop.shopName,
+            runningPaisa: running,
+          ),
+        );
+      }
+    }
+    return out;
+  }
 
   @override
   Future<List<PortalLedgerEntry>> ledger(String shopId) => _guard([

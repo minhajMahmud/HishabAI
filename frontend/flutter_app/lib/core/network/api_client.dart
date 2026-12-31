@@ -225,7 +225,14 @@ class ApiClient {
     throw ApiException(errorId, status);
   }
 
-  Future<bool> _refresh() async {
+  Future<bool>? _refreshing;
+
+  // One refresh at a time: the server rotates the refresh token, so a second parallel refresh with the
+  // same token is refused and would log the user out (sync upload + download both hitting an expired token).
+  Future<bool> _refresh() =>
+      _refreshing ??= _refreshOnce().whenComplete(() => _refreshing = null);
+
+  Future<bool> _refreshOnce() async {
     final token = _refreshToken;
     if (token == null) return false;
     try {

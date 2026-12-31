@@ -19,7 +19,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Cache-Control"] = "no-store"
+        # API data (money, people) is never stored by the browser. The web app's own files are kept and
+        # revalidated by ETag (304), so a refresh does not download ~12 MB again; a rebuild changes the ETag.
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/", "/docs", "/openapi")) \
+            or request.url.path == "/health" else "no-cache"
         if self.https_only:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response

@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.api.deps import DB, CurrentStaffShop, staff_with
 from app.schemas.business import CustomerIn, CustomerOut, LedgerOut, PaymentOut, SupplierIn, SupplierOut, TransactionOut
-from app.services import ledger, parties, payments, transactions
+from app.services import ledger, notifications, parties, payments, transactions
 
 customers = APIRouter(prefix="/customers", tags=["customers"])
 suppliers = APIRouter(prefix="/suppliers", tags=["suppliers"])
@@ -52,6 +52,13 @@ def customer_ledger(customer_id: str, ctx: CurrentStaffShop, db: DB):
 def customer_payments(customer_id: str, ctx: CurrentStaffShop, db: DB):
     parties.get_customer(db, ctx, customer_id)
     return payments.list_payments(db, ctx, direction="customerReceipt", party_id=customer_id)
+
+
+@customers.post("/{customer_id}/reminder")
+def send_reminder(customer_id: str, ctx: CurrentStaffShop, db: DB) -> dict:
+    result = notifications.send_reminder(db, ctx, customer_id)
+    db.commit()
+    return result
 
 
 @suppliers.get("", response_model=list[SupplierOut])

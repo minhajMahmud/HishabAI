@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.time import utcnow
 from app.core.validators import is_business_name, is_email, is_mobile
-from app.models import Customer, Supplier
+from app.models import Customer, Supplier, User
 from app.schemas.business import CustomerIn, CustomerOut, SupplierIn, SupplierOut
 from app.services import ledger
 from app.services.audit import audit
@@ -32,11 +32,24 @@ def get_supplier(db: Session, ctx: Ctx, supplier_id: str, lock: bool = False) ->
     return _owned(db, Supplier, ctx, supplier_id, "ERR-SUP-007", lock)
 
 
-def customer_out(db: Session, customer: Customer, due: int | None = None) -> CustomerOut:
+def account_names(db: Session, phones) -> dict[str, str]:
+    """Mobile -> the name on that customer's own verified HishabAI account. The account owns the person's name;
+    the shop's saved name stays the shop's alias and is never overwritten (linking is by verified mobile)."""
+    phones = {p for p in phones if p}
+    if not phones:
+        return {}
+    return dict(db.execute(select(User.mobile, User.full_name).where(
+        User.mobile.in_(phones), User.role == "customer", User.phone_verified_at.is_not(None))).all())
+
+
+def customer_out(db: Session, customer: Customer, due: int | None = None,
+                 account_name: str | None = None) -> CustomerOut:
     if due is None:
         due = ledger.balance(db, customer.shop_id, customer_id=customer.id)
+    if account_name is None:
+        account_name = account_names(db, [customer.phone]).get(customer.phone)
     return CustomerOut(id=customer.id, name=customer.name, phone=customer.phone, address=customer.address,
-                       active=customer.active, due_paisa=due)
+                       active=customer.active, due_paisa=due, account_name=account_name)
 
 
 def supplier_out(db: Session, supplier: Supplier, outstanding: int | None = None) -> SupplierOut:
@@ -96,7 +109,9 @@ def list_customers(db: Session, ctx: Ctx, q: str | None, include_inactive: bool)
     if not include_inactive:
         query = query.where(Customer.active.is_(True))
     dues = ledger.balances(db, ctx.shop_id, "customer")
-    return [customer_out(db, c, dues.get(c.id, 0)) for c in db.scalars(query.order_by(Customer.name))]
+    rows = list(db.scalars(query.order_by(Customer.name)))
+    names = account_names(db, [c.phone for c in rows])
+    return [customer_out(db, c, dues.get(c.id, 0), names.get(c.phone, "")) for c in rows]
 
 
 def save_supplier(db: Session, ctx: Ctx, data: SupplierIn) -> Supplier:

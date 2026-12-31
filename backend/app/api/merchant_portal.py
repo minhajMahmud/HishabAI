@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from app.api.deps import DB, CurrentMerchant
 from app.schemas.customer_portal import (
     LinkedShopOut,
+    PortalKhataOut,
     PortalLedgerOut,
     PortalPaymentOut,
     PortalSummaryOut,
@@ -42,3 +43,14 @@ def ledger(shop_id: str, principal: CurrentMerchant, db: DB):
 @router.get("/shops/{shop_id}/payments", response_model=list[PortalPaymentOut])
 def payments(shop_id: str, principal: CurrentMerchant, db: DB):
     return service.payments(db, principal.user, shop_id, PARTY)
+
+
+@router.get("/transactions", response_model=list[PortalTransactionOut])
+def all_transactions(principal: CurrentMerchant, db: DB, shop_id: str | None = None, start: datetime | None = None,
+                     end: datetime | None = None):
+    return service.all_transactions(db, principal.user, shop_id, start, end, party=PARTY)
+
+
+@router.get("/khata", response_model=list[PortalKhataOut])
+def khata(principal: CurrentMerchant, db: DB):
+    return service.khata(db, principal.user, PARTY)

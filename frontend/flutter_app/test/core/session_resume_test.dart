@@ -50,4 +50,37 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(await const FlutterSecureStorage().read(key: 'refresh_token'), isNull);
   });
+
+  test('two requests on an expired token share one refresh and stay signed in', () async {
+    var refreshes = 0;
+    var current = 'r1';
+    var expired = false;
+    final client = ApiClient(
+      'http://api.test',
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/refresh') {
+          refreshes++;
+          // The server rotates: only the current refresh token works, once.
+          if (jsonDecode(request.body)['refresh_token'] != current) {
+            return http.Response(jsonEncode({'error': {'id': 'ERR-SEC-001'}}), 401);
+          }
+          current = 'r${refreshes + 1}';
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          return http.Response(
+            jsonEncode({'access_token': 'a2', 'refresh_token': current, 'user': {}}),
+            200,
+          );
+        }
+        if (request.headers['authorization'] == 'Bearer a1') {
+          return http.Response(jsonEncode({'error': {'id': 'ERR-SEC-001'}}), 401);
+        }
+        return http.Response('{}', 200);
+      }),
+    )..onSessionExpired = () => expired = true;
+    client.setSession({'access_token': 'a1', 'refresh_token': 'r1'});
+    await Future.wait([client.get('/a'), client.get('/b')]);
+    expect(refreshes, 1);
+    expect(expired, isFalse);
+    expect(client.hasSession, isTrue);
+  });
 }

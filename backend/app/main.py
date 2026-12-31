@@ -8,10 +8,11 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
-from app.api import (admin, ai, auth, backup, customer_portal, customers, merchant_portal, products, reports, shops,
+from app.api import (admin, ai, auth, backup, customer_portal, customers, direct_payments, merchant_portal, products, reports, shops,
                      transactions)
 from app.config.settings import APP_VERSION, get_settings
 from app.core.errors import install_error_handlers
@@ -32,7 +33,8 @@ def create_app() -> FastAPI:
                            allow_headers=["Authorization", "Content-Type"])
     for router in (auth.router, shops.router, customers.customers, customers.suppliers, products.router,
                    transactions.router, transactions.payments_router, reports.router, ai.router,
-                   customer_portal.router, merchant_portal.router, admin.router, backup.router):
+                   customer_portal.router, merchant_portal.router, admin.router, backup.router,
+                   direct_payments.router):
         app.include_router(router, prefix="/api/v1")
 
     if settings.backup_scheduler_enabled and settings.app_env != "test":
@@ -57,7 +59,9 @@ def create_app() -> FastAPI:
 
     if settings.web_dir:
         # Same origin as the API: no CORS and no LAN IP baked into the build. Mounted last so /api wins.
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        # Compressed: main.dart.js and canvaskit.wasm shrink to about a third. Only the web files, not the API.
+        app.mount("/", GZipMiddleware(StaticFiles(directory=settings.web_dir, html=True), minimum_size=1024),
+                  name="web")
     elif not settings.is_production:
         # Opening the bare URL in a browser should land on the API docs, not a 404.
         @app.get("/", include_in_schema=False)

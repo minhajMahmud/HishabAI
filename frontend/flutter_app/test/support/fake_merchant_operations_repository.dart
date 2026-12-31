@@ -107,7 +107,10 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
     required double actualStock,
     required String reason,
     required String note,
-  }) async {}
+  }) async => adjustedStock[productId] = actualStock;
+
+  /// Last stock count set per product by [adjustStock].
+  final Map<String, double> adjustedStock = {};
 
   final openedPacks = <(String, int)>[];
 
@@ -215,13 +218,16 @@ class FakeMerchantOperationsRepository implements MerchantOperationsRepository {
 
   final List<PaymentRecord> recordedPayments = [];
 
+  final List<(String, String, int)> adjustedDues = [];
+
   @override
-  Future<void> adjustCustomerDue(
+  Future<void> adjustDue(
     String shopId,
-    String customerId, {
+    String partyId, {
     required int deltaPaisa,
     required String reason,
-  }) async {}
+    String partyType = 'customer',
+  }) async => adjustedDues.add((partyType, partyId, deltaPaisa));
 
   @override
   Future<List<LedgerEntry>> ledger(

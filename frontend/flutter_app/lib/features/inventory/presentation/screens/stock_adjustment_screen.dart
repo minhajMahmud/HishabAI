@@ -6,6 +6,7 @@ import '../../../../core/widgets/hishab_ui.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../shared/models/merchant_records.dart';
 import '../widgets/product_row.dart';
+import '../../../transactions/presentation/widgets/product_picker_sheet.dart';
 import '../../../transactions/presentation/providers/merchant_operations_controller.dart';
 
 /// SCR-INV-05 — FR-INV-05. Records the physical count as a signed inventory movement.
@@ -32,6 +33,11 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
   final _count = TextEditingController();
   final _note = TextEditingController();
   late String? _reason = widget.restock ? 'restock' : null;
+
+  /// Unit the arrived quantity is typed in (বস্তা, কেজি, পিস); stock is kept in the product's own unit.
+  late String _unit = widget.product.unit;
+
+  double get _factor => unitFactor(widget.product, _unit) ?? 1;
   bool _busy = false;
 
   @override
@@ -70,14 +76,39 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
                 HxRow(
                   leading: ProductThumb(widget.product, size: 44),
                   title: widget.product.name,
-                  subtitle: '${s.currentStock}: ${widget.product.stock}',
+                  subtitle:
+                      '${s.currentStock}: ${stockText(s, widget.product, widget.product.stock)}',
                 ),
               ],
             ),
+            if (widget.restock &&
+                unitChoicesFor(widget.product, purchase: true).length > 1)
+              DropdownButtonFormField<String>(
+                initialValue: _unit,
+                decoration: InputDecoration(labelText: s.unit),
+                items: [
+                  for (final u in unitChoicesFor(widget.product, purchase: true))
+                    DropdownMenuItem(value: u, child: Text(u)),
+                ],
+                onChanged: (u) => setState(() => _unit = u ?? _unit),
+              ),
             TextFormField(
               controller: _count,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: widget.restock ? s.quantityToAdd : s.currentStock,
+                suffixText: widget.restock ? _unit : widget.product.unit,
+                // What the stock becomes, in the product's unit: "যোগের পর: ৫০ কেজি".
+                helperText: switch (parseQuantity(_count.text)) {
+                  final q? when widget.restock && q > 0 => s.stockAfterAdding(
+                    stockText(
+                      s,
+                      widget.product,
+                      widget.product.stock + q * _factor,
+                    ),
+                  ),
+                  _ => null,
+                },
               ),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
@@ -135,7 +166,7 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
       await widget.operations.adjustStock(
         widget.product.id,
         actualStock: widget.restock
-            ? widget.product.stock + parseQuantity(_count.text)!
+            ? widget.product.stock + parseQuantity(_count.text)! * _factor
             : parseQuantity(_count.text)!,
         reason: _reason!,
         note: _note.text.trim(),

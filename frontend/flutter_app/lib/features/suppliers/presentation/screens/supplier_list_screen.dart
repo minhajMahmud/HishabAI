@@ -13,9 +13,16 @@ import '../../../shop_profile/domain/entities/shop_member.dart';
 
 /// SCR-SUP-01 — FR-SUP-01, FR-SUP-03.
 class SupplierListScreen extends StatefulWidget {
-  const SupplierListScreen({super.key, required this.operations});
+  const SupplierListScreen({
+    super.key,
+    required this.operations,
+    this.onReauthenticate,
+  });
 
   final MerchantOperationsController operations;
+
+  /// Owner only: lets the owner correct a supplier's outstanding (null hides it).
+  final Future<String?> Function(String password)? onReauthenticate;
 
   @override
   State<SupplierListScreen> createState() => _SupplierListScreenState();
@@ -83,6 +90,7 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                           SupplierLedgerScreen(
                             supplier: supplier,
                             operations: widget.operations,
+                            onReauthenticate: widget.onReauthenticate,
                           ),
                         ),
                       ),

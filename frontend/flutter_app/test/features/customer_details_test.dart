@@ -148,4 +148,39 @@ void main() {
       expect(find.text('Anis'), findsOneWidget);
     },
   );
+
+  testWidgets('send reminder goes to the customer app, not the clipboard', (
+    tester,
+  ) async {
+    final sent = <String>[];
+    final customer = const Customer(
+      id: 'c1',
+      name: 'Nadia',
+      phone: '01811111111',
+      duePaisa: 50000,
+    );
+    final operations = MerchantOperationsController(
+      FakeMerchantOperationsRepository(customers: [customer]),
+    )..sendReminder = (id) async {
+        sent.add(id);
+        return true;
+      };
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: CustomerDetailsScreen(
+          customer: customer,
+          operations: operations,
+          onReauthenticate: (_) async => null,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.sendReminder));
+    await tester.pump();
+    expect(sent, ['c1']);
+    expect(find.text(en.reminderSent), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
 }

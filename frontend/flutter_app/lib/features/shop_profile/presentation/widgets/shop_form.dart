@@ -75,14 +75,33 @@ class _ShopFormState extends State<ShopForm> {
     super.dispose();
   }
 
+  /// Every saved field, to tell whether the owner changed anything.
+  static String _fields(Shop s) => [
+    s.shopName, s.ownerName, s.mobile, s.email, s.address, s.district, s.area,
+    s.businessType, s.openingTime, s.closingTime, s.description,
+    s.openingCashPaisa, s.booksClosedUntil,
+  ].join('|');
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final draft = _draft();
+    if (widget.initial.id.isNotEmpty && _fields(draft) == _fields(widget.initial)) {
+      showHxToast(context, AppStrings.of(context).noChanges);
+      return; // nothing to save: no "saved" for an untouched form
+    }
     setState(() {
       _busy = true;
       _errorId = null;
     });
-    final error = await widget.onSubmit(
-      Shop(
+    final error = await widget.onSubmit(draft);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _errorId = error;
+    });
+  }
+
+  Shop _draft() => Shop(
         id: widget.initial.id,
         ownerUserId: widget.initial.ownerUserId,
         shopName: _name.text.trim(),
@@ -99,14 +118,7 @@ class _ShopFormState extends State<ShopForm> {
         openingCashPaisa: parseMoneyPaisa(_openingCash.text.trim()) ?? 0,
         booksClosedUntil: _closedUntil,
         currency: widget.initial.currency,
-      ),
-    );
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _errorId = error;
-    });
-  }
+      );
 
   Future<void> _pickClosedUntil() async {
     final now = DateTime.now();

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/motion.dart';
@@ -58,14 +59,14 @@ class CustomerDetailsScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  HxAvatar(current.name, size: 52),
+                  HxAvatar(current.displayName, size: 52),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          current.name,
+                          current.displayName,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: Hx.section.copyWith(
@@ -73,6 +74,11 @@ class CustomerDetailsScreen extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        if (current.alias.isNotEmpty)
+                          Text(
+                            '${s.onShopRecord}: ${current.alias}',
+                            style: Hx.body.copyWith(fontSize: 14),
+                          ),
                         if (about.isNotEmpty)
                           Text(about, style: Hx.body.copyWith(fontSize: 14)),
                       ],
@@ -92,7 +98,9 @@ class CustomerDetailsScreen extends StatelessWidget {
                         _Action.adjustDue => _push(
                           context,
                           DueAdjustmentScreen(
-                            customer: current,
+                            partyId: current.id,
+                            partyName: current.displayName,
+                            duePaisa: current.duePaisa,
                             operations: operations,
                             onReauthenticate: onReauthenticate,
                           ),
@@ -216,14 +224,35 @@ class CustomerDetailsScreen extends StatelessWidget {
     AppStrings s,
     Customer current,
   ) async {
-    // shortcut: no SMS endpoint exists, so the reminder is copied for the shopkeeper to send;
-    // switch to a server SMS call once the backend offers one.
-    await Clipboard.setData(
-      ClipboardData(
-        text: s.reminderMessage(current.name, formatMoney(current.duePaisa)),
-      ),
-    );
-    if (context.mounted) showHxToast(context, s.reminderCopied);
+    final send = operations.sendReminder;
+    String toast;
+    var copy = true;
+    try {
+      if (send == null) {
+        toast = s.reminderCopied;
+      } else if (await send(current.id)) {
+        // Reached the customer's portal: nothing to copy.
+        toast = s.reminderSent;
+        copy = false;
+      } else {
+        toast = s.reminderWaiting;
+      }
+    } on ApiException catch (e) {
+      // Offline, or the customer not synced yet: the text is still copied for SMS.
+      toast = e.errorId == 'ERR-NOTIF-005' ? s.error(e.errorId) : s.reminderCopied;
+      copy = e.errorId != 'ERR-NOTIF-005';
+    } on Exception {
+      toast = s.reminderCopied;
+    }
+    if (copy) {
+      // shortcut: no SMS gateway; the text is copied for the shopkeeper to send.
+      await Clipboard.setData(
+        ClipboardData(
+          text: s.reminderMessage(current.name, formatMoney(current.duePaisa)),
+        ),
+      );
+    }
+    if (context.mounted) showHxToast(context, toast);
   }
 
   Future<void> _toggleActive(

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time import as_utc, utcnow
 from app.models import Customer, InventoryMovement, LedgerEntry, Payment, PriceHistory, Product, Supplier, Transaction
-from app.services import inventory
+from app.services import inventory, parties
 
 
 def _iso(value) -> str:
@@ -48,11 +48,13 @@ def snapshot(db: Session, shop_id: str, days: int) -> dict:
             .group_by(InventoryMovement.product_id))
         if total or packs or sized.get(product_id)
     ]
+    customers = list(db.scalars(in_shop(Customer)))
+    names = parties.account_names(db, [c.phone for c in customers])
     return {
         "server_time": _iso(now),
         "since": _iso(since),
-        "customers": [{"id": c.id, "name": c.name, "phone": c.phone, "address": c.address, "active": c.active}
-                      for c in db.scalars(in_shop(Customer))],
+        "customers": [{"id": c.id, "name": c.name, "phone": c.phone, "address": c.address, "active": c.active,
+                       "account_name": names.get(c.phone)} for c in customers],
         "suppliers": [{"id": s.id, "name": s.name, "contact_person": s.contact_person, "phone": s.phone,
                        "email": s.email, "address": s.address, "active": s.active}
                       for s in db.scalars(in_shop(Supplier))],

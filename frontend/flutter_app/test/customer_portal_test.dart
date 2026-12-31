@@ -55,10 +55,19 @@ void main() {
 
       // Home: greeting, amount owed, actions, recent purchase.
       expect(find.text(bn.greeting('Karim')), findsOneWidget);
-      expect(find.text(bn.yourDue), findsOneWidget);
+      // The headline is the total across every linked shop, not one shop's due.
+      expect(find.text(bn.myTotalDue), findsOneWidget);
       expect(find.text('৳ 500'), findsWidgets);
-      // Shop details and the total owed in every linked shop sit above the purchases.
-      expect(find.text(bn.dueInAllShops(2)), findsOneWidget);
+      expect(find.text(bn.totalCreditPurchases), findsOneWidget);
+      expect(find.text(bn.activeShops), findsOneWidget);
+      // Every shop has its own card, the one with nothing owed too.
+      expect(find.text('Rahim Store'), findsWidgets);
+      await tester.dragUntilVisible(
+        find.text('Maa Pharmacy'),
+        find.byType(ListView).first,
+        const Offset(0, -200),
+      );
+      expect(find.text('Maa Pharmacy'), findsWidgets);
       await tester.dragUntilVisible(
         find.text('Soybean oil'),
         find.byType(ListView).first,
@@ -67,20 +76,27 @@ void main() {
       expect(find.text('Soybean oil'), findsOneWidget);
       await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
       await tester.pumpAndSettle();
-      // Online payment is visible but disabled.
-      await tester.ensureVisible(find.text(bn.payOnline));
-      await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+      // Pay now opens the bKash/Nagad screen; this shop has set no number yet.
+      await tester.dragUntilVisible(
+        find.text(bn.payNow).first,
+        find.byType(ListView).first,
+        const Offset(0, -150),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text(bn.payOnline));
+      await tester.tap(find.text(bn.payNow).first);
       await tester.pumpAndSettle();
-      expect(find.text(bn.payOnline), findsOneWidget); // still home
+      expect(find.text(bn.noPaymentMethod), findsOneWidget);
+      Navigator.of(tester.element(find.text(bn.noPaymentMethod))).pop();
+      await tester.pumpAndSettle();
 
-      // Switch shop from the app bar.
-      await tester.tap(find.byTooltip(bn.chooseShop));
+      // One shop's purchases: only that shop's bills (Maa Pharmacy has none).
+      await tester.dragUntilVisible(
+        find.text(bn.purchases).at(1),
+        find.byType(ListView).first,
+        const Offset(0, -150),
+      );
+      await tester.tap(find.text(bn.purchases).at(1)); // Maa Pharmacy's card
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Maa Pharmacy').last); // in the sheet
-      await tester.pumpAndSettle();
-      expect(find.text(bn.nothingDue), findsOneWidget);
       expect(find.text(bn.noPurchasesYet), findsOneWidget);
     },
   );
@@ -130,20 +146,32 @@ void main() {
 
       await tester.tap(find.text(bn.myLedger).last);
       await tester.pumpAndSettle();
-      expect(find.text(bn.ledgerKindLabel('payment')), findsOneWidget);
+      // Combined khata by default: each shop's line, named.
+      final paidAtRahim = find.text(
+        '${bn.ledgerKindLabel('payment')} · Rahim Store',
+      );
+      expect(paidAtRahim, findsOneWidget);
+      expect(
+        find.text('${bn.ledgerKindLabel('payment')} · Maa Pharmacy'),
+        findsOneWidget,
+      );
       // Pull-to-refresh reloads the shop (total due) as well as the rows.
       final callsBefore = portal.shopCalls;
       await tester.fling(
-        find.text(bn.ledgerKindLabel('payment')),
+        find.descendant(
+          of: find.byType(RefreshIndicator),
+          matching: find.byType(ListView),
+        ),
         const Offset(0, 400),
         1000,
       );
       await tester.pumpAndSettle();
       expect(portal.shopCalls, callsBefore + 1);
-      expect(find.text(bn.ledgerKindLabel('payment')), findsOneWidget);
+      expect(paidAtRahim, findsOneWidget);
       await tester.tap(find.text(bn.paymentHistory));
       await tester.pumpAndSettle();
-      expect(find.text(bn.paymentMethodLabel('CASH')), findsOneWidget);
+      // Payments from both shops.
+      expect(find.text(bn.paymentMethodLabel('CASH')), findsNWidgets(2));
 
       await tester.tap(find.text(bn.profile).last);
       await tester.pumpAndSettle();
@@ -198,7 +226,8 @@ void main() {
 
     // Read-only portal: no shop setup, the balance is what the shop owes the merchant, no online payment.
     expect(find.text(bn.shopSetupTitle), findsNothing);
-    expect(find.text(bn.greeting('Karim')), findsOneWidget); // the name the shop saved
+    // The account's own name, not the name the shop saved ("Karim").
+    expect(find.text(bn.greeting('Jamal')), findsOneWidget);
     expect(find.text(bn.shopOwesYou), findsOneWidget);
     expect(find.text(bn.yourDue), findsNothing);
     expect(find.text(bn.payOnline), findsNothing);
@@ -225,5 +254,36 @@ void main() {
     await registerCustomer(tester);
     expect(find.text(bn.shopSuspendedNotice), findsOneWidget);
     expect(find.text('৳ 500'), findsWidgets); // past due still shown
+  });
+
+  testWidgets('a due reminder from the shop shows in the portal and is marked read on tap', (tester) async {
+    final portal = FakeCustomerPortalRepository(
+      linked: const [
+        LinkedShop(
+          shopId: 'shop-1',
+          shopName: 'Rahim Store',
+          shopAddress: 'Maijdee',
+          shopMobile: '01712345678',
+          customerName: 'Karim',
+          duePaisa: 50000,
+        ),
+      ],
+      sentReminders: [
+        PortalReminder(
+          id: 'r1',
+          shopId: 'shop-1',
+          shopName: 'Rahim Store',
+          amountPaisa: 50000,
+          createdAt: DateTime(2026, 12, 30, 10),
+        ),
+      ],
+    );
+    await tester.pumpWidget(app(portal: portal));
+    await registerCustomer(tester);
+    expect(find.text(bn.reminderFrom('Rahim Store')), findsOneWidget);
+    await tester.tap(find.text(bn.reminderFrom('Rahim Store')));
+    await tester.pumpAndSettle();
+    expect(portal.readReminders, ['r1']);
+    expect(find.text(bn.reminderFrom('Rahim Store')), findsNothing);
   });
 }

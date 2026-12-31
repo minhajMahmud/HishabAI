@@ -13,16 +13,20 @@ import '../widgets/portal_widgets.dart';
 
 enum _View { ledger, payments }
 
-/// Running due balance and payments the shop has recorded for this customer.
+/// Khata: every shop combined (default) or one shop's own ledger, and the payments shops recorded.
 class CustomerLedgerScreen extends StatefulWidget {
   const CustomerLedgerScreen({
     super.key,
     required this.controller,
     required this.customerMobile,
+    this.initialShopId,
   });
 
   final CustomerPortalController controller;
   final String customerMobile;
+
+  /// Opened from one shop's card: that shop only. Null: every linked shop.
+  final String? initialShopId;
 
   @override
   State<CustomerLedgerScreen> createState() => _CustomerLedgerScreenState();
@@ -31,58 +35,85 @@ class CustomerLedgerScreen extends StatefulWidget {
 class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
   _View _view = _View.ledger;
   Future<List<Widget>>? _rows;
-  String? _loadedKey;
+  late String? _shopId = widget.initialShopId;
 
-  void _load(String shopId) {
-    _loadedKey = '$shopId/$_view';
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rows ??= _build();
+  }
+
+  void _load() {
+    _rows = _build();
+  }
+
+  /// One shop: its own ledger. All shops: every shop's lines merged by time, each with its shop name,
+  /// that shop's balance and the running total across shops.
+  Future<List<Widget>> _build() async {
     final repo = widget.controller.repository;
     final s = AppStrings.of(context);
-    _rows = switch (_view) {
-      _View.ledger =>
-        repo
-            .ledger(shopId)
-            .then(
-              (entries) => [
-                // Newest first; balance shown is the running balance after each entry.
-                for (final e in entries.reversed)
-                  ListTile(
-                    leading: Icon(
-                      e.deltaPaisa > 0
-                          ? Icons.add_circle_outline
-                          : Icons.remove_circle_outline,
-                      color: e.deltaPaisa > 0
-                          ? AppColors.due
-                          : AppColors.success,
-                    ),
-                    title: Text(s.ledgerKindLabel(e.kind)),
-                    subtitle: Text(
-                      '${formatDateTime(e.occurredAt)} · ${e.deltaPaisa > 0 ? '+' : '−'}${formatMoney(e.deltaPaisa.abs())}',
-                    ),
-                    trailing: MoneyText(
-                      e.balancePaisa,
-                      color: e.balancePaisa > 0 ? AppColors.due : null,
-                    ),
-                  ),
-              ],
+    final shopId = _shopId;
+    if (_view == _View.payments) {
+      final ids = shopId == null
+          ? [for (final x in widget.controller.shops) x.shopId]
+          : [shopId];
+      final names = {
+        for (final x in widget.controller.shops) x.shopId: x.shopName,
+      };
+      final lists = await Future.wait(ids.map(repo.payments));
+      final rows = [
+        for (final (i, list) in lists.indexed)
+          for (final p in list) (ids[i], p),
+      ]..sort((a, b) => b.$2.occurredAt.compareTo(a.$2.occurredAt));
+      return [
+        for (final (id, p) in rows)
+          ListTile(
+            leading: const Icon(
+              Icons.check_circle_outline,
+              color: AppColors.success,
             ),
-      _View.payments =>
-        repo
-            .payments(shopId)
-            .then(
-              (payments) => [
-                for (final p in payments)
-                  ListTile(
-                    leading: const Icon(
-                      Icons.check_circle_outline,
-                      color: AppColors.success,
-                    ),
-                    title: Text(s.paymentMethodLabel(p.method)),
-                    subtitle: Text(formatDateTime(p.occurredAt)),
-                    trailing: MoneyText(p.amountPaisa),
-                  ),
-              ],
+            title: Text(s.paymentMethodLabel(p.method)),
+            subtitle: Text(
+              [
+                if (shopId == null) names[id] ?? '',
+                formatDateTime(p.occurredAt),
+              ].join(' · '),
             ),
-    };
+            trailing: MoneyText(p.amountPaisa),
+          ),
+      ];
+    }
+    final entries = shopId == null ? await repo.khata() : await repo.ledger(shopId);
+    return [
+      // Newest first; + adds to what is owed (bought on credit), − reduces it (paid, returned).
+      for (final e in entries.reversed)
+        ListTile(
+          leading: Icon(
+            e.deltaPaisa > 0
+                ? Icons.add_circle_outline
+                : Icons.remove_circle_outline,
+            color: e.deltaPaisa > 0 ? AppColors.due : AppColors.success,
+          ),
+          title: Text(
+            [
+              s.ledgerKindLabel(e.kind),
+              if (shopId == null && e.shopName.isNotEmpty) e.shopName,
+            ].join(' · '),
+          ),
+          subtitle: Text(
+            [
+              '${formatDateTime(e.occurredAt)} · ${e.deltaPaisa > 0 ? '+' : '−'}${formatMoney(e.deltaPaisa.abs())}',
+              if (shopId == null) s.shopBalance(formatMoney(e.balancePaisa)),
+            ].join('\n'),
+          ),
+          trailing: MoneyText(
+            e.runningPaisa ?? e.balancePaisa,
+            color: (e.runningPaisa ?? e.balancePaisa) > 0
+                ? AppColors.due
+                : null,
+          ),
+        ),
+    ];
   }
 
   @override
@@ -91,15 +122,12 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
-        final shop = widget.controller.selectedShop;
-        if (shop != null && '${shop.shopId}/$_view' != _loadedKey) {
-          _load(shop.shopId);
-        }
+        final shops = widget.controller.shops;
+        final shop = shops.where((x) => x.shopId == _shopId).firstOrNull;
+        final int due =
+            shop?.duePaisa ?? shops.fold<int>(0, (sum, x) => sum + x.duePaisa);
         return Scaffold(
-          appBar: AppBar(
-            title: Text(s.myLedger),
-            actions: [ShopSwitcherButton(controller: widget.controller)],
-          ),
+          appBar: AppBar(title: Text(s.myLedger)),
           body:
               portalState(context, widget.controller, widget.customerMobile) ??
               ResponsiveContent(
@@ -111,14 +139,30 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          DropdownButton<String?>(
+                            value: _shopId,
+                            isExpanded: true,
+                            items: [
+                              DropdownMenuItem(child: Text(s.combinedKhata)),
+                              for (final x in shops)
+                                DropdownMenuItem(
+                                  value: x.shopId,
+                                  child: Text(x.shopName),
+                                ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _shopId = v;
+                              _load();
+                            }),
+                          ),
                           Card(
                             margin: EdgeInsets.zero,
                             child: ListTile(
-                              title: Text(shop!.shopName),
+                              title: Text(shop?.shopName ?? s.allShops),
                               subtitle: Text(s.totalDue),
                               trailing: MoneyText(
-                                shop.duePaisa,
-                                color: shop.duePaisa > 0 ? AppColors.due : null,
+                                due,
+                                color: due > 0 ? AppColors.due : null,
                               ),
                             ),
                           ),
@@ -137,8 +181,10 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                               ),
                             ],
                             selected: {_view},
-                            onSelectionChanged: (v) =>
-                                setState(() => _view = v.single),
+                            onSelectionChanged: (v) => setState(() {
+                              _view = v.single;
+                              _load();
+                            }),
                           ),
                         ],
                       ),
@@ -157,8 +203,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                                     : 'ERR-SEC-005',
                               ),
                               actionLabel: s.retry,
-                              onAction: () =>
-                                  setState(() => _load(shop.shopId)),
+                              onAction: () => setState(_load),
                             );
                           }
                           if (!snapshot.hasData) {
@@ -174,11 +219,11 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                             );
                           }
                           return RefreshIndicator(
-                            // Reload the shop too, so the total-due card matches the rows.
+                            // Reload the shops too, so the total-due card matches the rows.
                             onRefresh: () async {
                               await widget.controller.load();
                               if (!mounted) return;
-                              setState(() => _load(shop.shopId));
+                              setState(_load);
                               await _rows;
                             },
                             child: ListView(

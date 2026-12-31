@@ -270,3 +270,15 @@ def test_supplier_name_is_unique_per_shop(client, merchant):
                        headers=merchant)
     assert again.status_code == 200, again.text
     assert make_supplier(client, merchant, name="Karim Store")["name"] == "Karim Store"
+
+
+def test_owner_sets_an_old_supplier_outstanding_then_pays_it(client, merchant):
+    supplier = make_supplier(client, merchant)
+    body = {"party_type": "supplier", "party_id": supplier["id"], "delta_paisa": 150000, "reason": "Old due"}
+    r = client.post(f"{API}/payments/due-adjustments", json=body, headers=merchant)
+    assert r.status_code == 201 and r.json()["balance_paisa"] == 150000
+    paid = client.post(f"{API}/payments", headers=merchant, json={
+        "id": uid(), "direction": "supplierPayment", "party_id": supplier["id"], "amount_paisa": 50000})
+    assert paid.status_code in (200, 201), paid.text
+    below_zero = client.post(f"{API}/payments/due-adjustments", headers=merchant, json={**body, "delta_paisa": -200000})
+    assert below_zero.json()["error"]["id"] == "ERR-PAY-010"

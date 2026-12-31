@@ -12,35 +12,56 @@ import '../providers/customer_portal_controller.dart';
 import '../widgets/portal_widgets.dart';
 import 'customer_purchase_detail_screen.dart';
 
-/// The customer's own purchases at the selected shop, newest first, with an optional date range.
+/// The customer's bills from every linked shop (or one), newest first, filtered by shop, date and payment.
 class CustomerPurchasesScreen extends StatefulWidget {
   const CustomerPurchasesScreen({
     super.key,
     required this.controller,
     required this.customerMobile,
+    this.initialShopId,
   });
 
   final CustomerPortalController controller;
   final String customerMobile;
+
+  /// Opened from one shop's card: that shop only. Null: every linked shop.
+  final String? initialShopId;
 
   @override
   State<CustomerPurchasesScreen> createState() =>
       _CustomerPurchasesScreenState();
 }
 
+/// Bill filters. Payments are not tied to one bill, so "paid" means paid when billed.
+enum _PayFilter { all, credit, fullyPaid, partial, unpaid }
+
 class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
   DateTimeRange? _range;
   Future<List<PortalTransaction>>? _loading;
-  String? _loadedFor;
+  late String? _shopId = widget.initialShopId;
+  _PayFilter _pay = _PayFilter.all;
 
-  void _load(String shopId) {
-    _loadedFor = shopId;
-    _loading = widget.controller.repository.transactions(
-      shopId,
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    _loading = widget.controller.repository.allTransactions(
+      shopId: _shopId,
       start: _range?.start,
       end: _range?.end.add(const Duration(days: 1)),
     );
   }
+
+  bool _keep(PortalTransaction t) => switch (_pay) {
+    _PayFilter.all => true,
+    _PayFilter.credit => !t.cancelled && t.duePaisa > 0,
+    _PayFilter.fullyPaid => !t.cancelled && t.duePaisa <= 0,
+    _PayFilter.partial => !t.cancelled && t.duePaisa > 0 && t.paidPaisa > 0,
+    _PayFilter.unpaid => !t.cancelled && t.duePaisa > 0 && t.paidPaisa <= 0,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -48,13 +69,10 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
-        final shop = widget.controller.selectedShop;
-        if (shop != null && shop.shopId != _loadedFor) _load(shop.shopId);
+        final shops = widget.controller.shops;
+        final names = {for (final x in shops) x.shopId: x.shopName};
         return Scaffold(
-          appBar: AppBar(
-            title: Text(s.purchases),
-            actions: [ShopSwitcherButton(controller: widget.controller)],
-          ),
+          appBar: AppBar(title: Text(s.purchases)),
           body:
               portalState(context, widget.controller, widget.customerMobile) ??
               ResponsiveContent(
@@ -68,17 +86,28 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
                         AppSpacing.l,
                         0,
                       ),
-                      child: Row(
+                      child: Wrap(
+                        spacing: AppSpacing.s,
+                        runSpacing: AppSpacing.s,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            child: Text(
-                              shop!.shopName,
-                              style: Theme.of(context).textTheme.titleMedium,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          DropdownButton<String?>(
+                            value: _shopId,
+                            items: [
+                              DropdownMenuItem(child: Text(s.allShops)),
+                              for (final x in shops)
+                                DropdownMenuItem(
+                                  value: x.shopId,
+                                  child: Text(x.shopName),
+                                ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _shopId = v;
+                              _load();
+                            }),
                           ),
                           TextButton.icon(
-                            onPressed: () => _pickRange(shop.shopId),
+                            onPressed: _pickRange,
                             icon: const Icon(Icons.calendar_today_outlined),
                             label: Text(
                               _range == null
@@ -92,8 +121,36 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
                               icon: const Icon(Icons.close),
                               onPressed: () => setState(() {
                                 _range = null;
-                                _load(shop.shopId);
+                                _load();
                               }),
+                            ),
+                        ],
+                      ),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.l,
+                        vertical: AppSpacing.s,
+                      ),
+                      child: Row(
+                        children: [
+                          for (final (f, label) in [
+                            (_PayFilter.all, s.all),
+                            (_PayFilter.credit, s.filterCredit),
+                            (_PayFilter.fullyPaid, s.filterFullyPaid),
+                            (_PayFilter.partial, s.filterPartial),
+                            (_PayFilter.unpaid, s.filterUnpaid),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                right: AppSpacing.s,
+                              ),
+                              child: ChoiceChip(
+                                label: Text(label),
+                                selected: _pay == f,
+                                onSelected: (_) => setState(() => _pay = f),
+                              ),
                             ),
                         ],
                       ),
@@ -112,14 +169,13 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
                                     : 'ERR-SEC-005',
                               ),
                               actionLabel: s.retry,
-                              onAction: () =>
-                                  setState(() => _load(shop.shopId)),
+                              onAction: () => setState(_load),
                             );
                           }
                           if (!snapshot.hasData) {
                             return const StateView.loading();
                           }
-                          final rows = snapshot.data!;
+                          final rows = snapshot.data!.where(_keep).toList();
                           if (rows.isEmpty) {
                             return StateView(
                               icon: Icons.shopping_bag_outlined,
@@ -128,7 +184,7 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
                           }
                           return RefreshIndicator(
                             onRefresh: () async {
-                              setState(() => _load(shop.shopId));
+                              setState(_load);
                               await _loading;
                             },
                             child: ListView.separated(
@@ -146,7 +202,9 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
                                       builder: (_) =>
                                           CustomerPurchaseDetailScreen(
                                             purchase: rows[i],
-                                            shopName: shop.shopName,
+                                            shopName:
+                                                names[rows[i].shopId] ??
+                                                rows[i].shopName,
                                           ),
                                     ),
                                   ),
@@ -165,7 +223,7 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
     );
   }
 
-  Future<void> _pickRange(String shopId) async {
+  Future<void> _pickRange() async {
     final now = DateTime.now();
     final range = await showDateRangePicker(
       context: context,
@@ -176,7 +234,7 @@ class _CustomerPurchasesScreenState extends State<CustomerPurchasesScreen> {
     if (range != null && mounted) {
       setState(() {
         _range = range;
-        _load(shopId);
+        _load();
       });
     }
   }

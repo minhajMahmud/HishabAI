@@ -197,7 +197,12 @@ class AppStrings {
   String get addSupplier => _t('সাপ্লায়ার যোগ করুন', 'Add supplier');
   String get editSupplier => _t('সাপ্লায়ার সম্পাদনা', 'Edit supplier');
   String get supplierName => _t('সাপ্লায়ারের নাম', 'Supplier name');
-  String get contactPerson => _t('যোগাযোগের ব্যক্তি', 'Contact person');
+  String get contactPerson =>
+      _t('যোগাযোগের ব্যক্তি (ঐচ্ছিক)', 'Contact person (optional)');
+  String get contactPersonHint => _t(
+    'যার সাথে কথা বলেন, যেমন কোম্পানির বিক্রয় প্রতিনিধি',
+    'Whom you deal with, e.g. the company\'s sales rep',
+  );
   String get outstanding => _t('বকেয়া', 'Outstanding');
   String get noSuppliers => _t('কোনো সাপ্লায়ার নেই', 'No suppliers yet');
   String get addProduct => _t('পণ্য যোগ করুন', 'Add product');
@@ -205,6 +210,108 @@ class AppStrings {
   String get noProducts => _t('কোনো পণ্য নেই', 'No products yet');
   String get lowStock => _t('কম স্টক', 'Low stock');
   String get deadStock => _t('অচল পণ্য', 'Dead stock');
+  String stockAfterAdding(String stock) =>
+      _t('যোগের পর মোট: $stock', 'Stock after adding: $stock');
+  // Customer financial overview and direct bKash/Nagad payments.
+  String get financialOverview =>
+      _t('আপনার আর্থিক সারসংক্ষেপ', 'Here is your financial overview.');
+  String get totalBaki => _t('মোট বাকি', 'Total due');
+  String get totalPaidAllTime => _t('মোট পরিশোধ (সব সময়)', 'Total paid (all time)');
+  String get activeShops => _t('যুক্ত দোকান', 'Connected shops');
+  String get transactionsAllTime => _t('লেনদেন (সব সময়)', 'Transactions (all time)');
+  String get myShops => _t('আমার দোকানসমূহ', 'My shops');
+  String get myTotalDue => _t('আমার মোট বাকি (সব দোকান)', 'My total due (all shops)');
+  String get totalCreditPurchases => _t('মোট বাকির কেনাকাটা', 'Total credit purchases');
+  String shopTotals(String bought, String paid) =>
+      _t('মোট কেনা: $bought · পরিশোধ: $paid', 'Bought: $bought · Paid: $paid');
+  String lastPurchaseOn(String day) => _t('শেষ কেনাকাটা: $day', 'Last purchase: $day');
+  String get viewKhata => _t('খাতা', 'Khata');
+  String get allShops => _t('সব দোকান', 'All shops');
+  String get combinedKhata => _t('সব দোকানের খাতা একসাথে', 'All shops in one khata');
+  String totalAfter(String amount) => _t('সব দোকানে মোট: $amount', 'All shops: $amount');
+  String shopBalance(String amount) => _t('এই দোকানে বাকি: $amount', 'Due at this shop: $amount');
+  String get filterCredit => _t('বাকিতে', 'On credit');
+  String get filterFullyPaid => _t('নগদ / পুরো পরিশোধ', 'Cash / fully paid');
+  String get filterPartial => _t('আংশিক পরিশোধ', 'Partly paid');
+  String get filterUnpaid => _t('কিছুই দেওয়া হয়নি', 'Nothing paid');
+  String get returnLabel => _t('ফেরত', 'Return');
+  String paidSoFar(String amount) => _t('পরিশোধ: $amount', 'Paid: $amount');
+  String get payNow => _t('পেমেন্ট করুন', 'Pay now');
+  String get noPaymentMethod => _t(
+    'এই দোকান কোনো পেমেন্ট মাধ্যম যোগ করেনি। দোকানে পরিশোধ করুন।',
+    'No payment method has been configured by this shop. Please pay at the shop.',
+  );
+  String payTo(String shop) => _t('$shop-কে পেমেন্ট', 'Pay to $shop');
+  String get amountToSend => _t('কত টাকা পাঠাবেন', 'Amount to send');
+  String get payFullDue => _t('পুরো বাকি', 'Full due');
+  String get sendToNumber => _t('যে নম্বরে পাঠাবেন', 'Send to this number');
+  String accountHolder(String name) => _t('অ্যাকাউন্টের নাম: $name', 'Account name: $name');
+  String accountTypeLabel(String type) => switch (type) {
+    'merchant' => _t('মার্চেন্ট', 'Merchant'),
+    'agent' => _t('এজেন্ট', 'Agent'),
+    _ => _t('পার্সোনাল', 'Personal'),
+  };
+  /// Steps differ by account type: Send Money to personal, Payment to merchant, Cash In at an agent.
+  List<String> paySteps(String app, String type, String amount, String number) => [
+    _t('$app অ্যাপ খুলুন।', 'Open your $app app.'),
+    switch (type) {
+      'merchant' => _t('"পেমেন্ট" বাছুন।', 'Choose "Payment".'),
+      'agent' => _t('এজেন্ট নম্বরে "ক্যাশ ইন" করতে দোকানে বলুন।', 'Ask the shop to "Cash In" from this agent number.'),
+      _ => _t('"সেন্ড মানি" বাছুন।', 'Choose "Send Money".'),
+    },
+    _t('$number নম্বরে $amount পাঠান।', 'Send $amount to $number.'),
+    _t('মেসেজে পাওয়া ট্রানজেকশন আইডি নিচে লিখে জমা দিন।', 'Enter the transaction ID from the message below and submit.'),
+  ];
+  String get transactionIdLabel => _t('ট্রানজেকশন আইডি (TrxID)', 'Transaction ID (TrxID)');
+  String get senderNumberOptional =>
+      _t('যে নম্বর থেকে পাঠিয়েছেন (ঐচ্ছিক)', 'Number you sent from (optional)');
+  String get submitForVerification =>
+      _t('যাচাইয়ের জন্য জমা দিন', 'Submit payment for verification');
+  String get paymentSubmitted => _t(
+    'পেমেন্টের তথ্য জমা হয়েছে। দোকানদার যাচাই করলে বাকি কমবে।',
+    'Your payment information has been submitted. The shopkeeper will verify the transaction.',
+  );
+  String get myPaymentSubmissions => _t('আমার পেমেন্ট জমা', 'My payment submissions');
+  String paymentStatus(String status) => switch (status) {
+    'verified' => _t('যাচাই হয়েছে', 'Verified'),
+    'rejected' => _t('বাতিল', 'Rejected'),
+    'cancelled' => _t('প্রত্যাহার', 'Cancelled'),
+    _ => _t('যাচাইয়ের অপেক্ষায়', 'Pending verification'),
+  };
+  String rejectedBecause(String reason) => _t('কারণ: $reason', 'Reason: $reason');
+  String get withdraw => _t('প্রত্যাহার করুন', 'Withdraw');
+  String paymentVerifiedFrom(String shop) =>
+      _t('$shop আপনার পেমেন্ট গ্রহণ করেছে', '$shop accepted your payment');
+  String paymentRejectedFrom(String shop) =>
+      _t('$shop আপনার পেমেন্ট বাতিল করেছে', '$shop rejected your payment');
+  String get paymentMethodsTitle => _t('পেমেন্ট মাধ্যম', 'Payment methods');
+  String get paymentMethodsSubtitle => _t(
+    'কাস্টমার যে বিকাশ/নগদ নম্বরে টাকা পাঠাবেন। পিন বা পাসওয়ার্ড কখনো দেবেন না।',
+    'The bKash/Nagad numbers customers send money to. Never enter a PIN or password.',
+  );
+  String acceptVia(String app) => _t('$app-এ টাকা নিন', 'Accept $app');
+  String get accountNumber => _t('অ্যাকাউন্ট নম্বর', 'Account number');
+  String get holderNameOptional => _t('অ্যাকাউন্টের নাম (ঐচ্ছিক)', 'Account holder name (optional)');
+  String get instructionsOptional => _t('বিশেষ নির্দেশনা (ঐচ্ছিক)', 'Payment instructions (optional)');
+  String get confirmNumberChange => _t(
+    'কাস্টমাররা এখন থেকে এই নম্বরে টাকা পাঠাবেন। নম্বর ঠিক আছে তো?',
+    'Customers will send money to these numbers from now on. Are the numbers correct?',
+  );
+  String get paymentRequestsTitle => _t('পেমেন্ট যাচাই', 'Payment requests');
+  String get noPaymentRequests => _t('যাচাইয়ের অপেক্ষায় কোনো পেমেন্ট নেই', 'No payments waiting for verification');
+  String pendingPaymentRequests(int n) =>
+      _t('$n টি পেমেন্ট যাচাইয়ের অপেক্ষায়', '$n payments waiting for verification');
+  String get verifyPayment => _t('গ্রহণ করুন', 'Verify');
+  String get rejectPayment => _t('বাতিল করুন', 'Reject');
+  String confirmVerifyPayment(String amount, String app, String txn) => _t(
+    'আপনার $app স্টেটমেন্টে $amount (TrxID $txn) এসেছে কি? গ্রহণ করলে এটি পরিশোধ হিসেবে খাতায় উঠবে।',
+    'Did $amount (TrxID $txn) arrive in your $app statement? Verifying records it as a payment.',
+  );
+  String get rejectReason => _t('বাতিলের কারণ', 'Reason for rejecting');
+  String paymentRequestLine(String app, String txn, String date) =>
+      _t('$app · TrxID $txn · $date', '$app · TrxID $txn · $date');
+  String get onShopRecord => _t('দোকানে সংরক্ষিত নাম', 'Name saved by the shop');
+  String get noChanges => _t('কোনো পরিবর্তন করা হয়নি', 'Nothing was changed');
   String get stockOut => _t('স্টক শেষ', 'Out of stock');
   String get productDetails => _t('পণ্যের তথ্য', 'Product details');
   String get allProducts => _t('সব পণ্য', 'All products');
@@ -1189,6 +1296,20 @@ class AppStrings {
     'প্রিয় $name, আপনার বকেয়া $amount। সুবিধামতো সময়ে পরিশোধ করুন। ধন্যবাদ।',
     'Dear $name, your due is $amount. Please pay at your convenience. Thank you.',
   );
+  String get reminderSent => _t(
+    'তাগাদা কাস্টমারের অ্যাপে পাঠানো হয়েছে',
+    'Reminder sent to the customer\'s app',
+  );
+  String get reminderWaiting => _t(
+    'তাগাদা রাখা হয়েছে; কাস্টমার এই নম্বরে অ্যাপ খুললে দেখবেন। বার্তাটি কপিও হয়েছে — চাইলে SMS করুন',
+    'Reminder saved; the customer sees it once they open the app with this number. The text is also copied for SMS',
+  );
+  String reminderFrom(String shop) =>
+      _t('$shop থেকে বকেয়ার তাগাদা', 'Due reminder from $shop');
+  String reminderBody(String amount, String when) => _t(
+    'বকেয়া $amount। সুবিধামতো সময়ে পরিশোধ করুন। ($when)',
+    'Due $amount. Please pay at your convenience. ($when)',
+  );
   String get reminderCopied => _t(
     'তাগাদার বার্তা কপি হয়েছে — SMS বা WhatsApp-এ পেস্ট করে পাঠান',
     'Reminder copied — paste it into SMS or WhatsApp',
@@ -1226,6 +1347,8 @@ class AppStrings {
     'Tap "Change price" next to the product you want to update.',
   );
   String get changePrice => _t('দাম বদলান', 'Change price');
+  String get fixHighlightedFields =>
+      _t('লাল চিহ্নিত ঘরগুলো ঠিক করুন', 'Fix the fields marked in red');
   String inStockNow(String qty) =>
       _t('এখন স্টকে আছে: $qty', 'In stock now: $qty');
   String currentPricePer(String unit) =>
@@ -1712,7 +1835,6 @@ class AppStrings {
     'আপনি নিশ্চিত না করা পর্যন্ত কিছু সেভ হবে না।',
     'Nothing is saved until you confirm.',
   );
-  String get workerRole => _t('ভূমিকা', 'Role');
   String get workerList => _t('কর্মীর তালিকা', 'Worker list');
   String get workerCodeHint => _t(
     'কর্মীকে এককালীন কোড দিন। তিনি নিজের পাসওয়ার্ড দিয়ে যোগ দেবেন।',
@@ -1990,8 +2112,12 @@ const _errors = <String, (String, String)>{
     'This worker is not part of your shop.',
   ),
   'ERR-INVITE-001': (
-    'আমন্ত্রণ কোডটি ভুল বা মেয়াদোত্তীর্ণ। মালিকের কাছে নতুন কোড চান।',
-    'The invitation code is invalid or has expired. Ask the shop owner for a new code.',
+    'আমন্ত্রণ কোডটি ভুল, মেয়াদোত্তীর্ণ বা আগেই ব্যবহার হয়েছে। আগে পাসওয়ার্ড সেট করে থাকলে মোবাইল ও পাসওয়ার্ড দিয়ে লগইন করুন; না হলে মালিকের কাছে নতুন কোড চান।',
+    'The invitation code is wrong, expired or already used. If you already set a password, log in with your mobile and password; otherwise ask the owner for a new code.',
+  ),
+  'ERR-API-429': (
+    'অনেকবার চেষ্টা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।',
+    'Too many attempts. Please wait 15 minutes and try again.',
   ),
   'ERR-SHOP-409': (
     'এই অ্যাকাউন্টে আগেই একটি দোকান আছে।',
@@ -2329,6 +2455,36 @@ const _errors = <String, (String, String)>{
   'ERR-AI-005': (
     'বিক্রির প্রবণতা নির্ণয় করা যায়নি।',
     'A sales trend could not be determined.',
+  ),
+  'ERR-PAYREQ-001': (
+    'এই দোকানে এই পেমেন্ট মাধ্যম নেই।',
+    'This payment method is not available for this shop.',
+  ),
+  'ERR-PAYREQ-002': (
+    'এই ট্রানজেকশন আইডি আগেই এই দোকানে জমা হয়েছে।',
+    'This transaction ID was already submitted to this shop.',
+  ),
+  'ERR-PAYREQ-003': (
+    'সঠিক মোবাইল নম্বর লিখুন (01XXXXXXXXX)।',
+    'Enter a valid Bangladesh mobile number (01XXXXXXXXX).',
+  ),
+  'ERR-PAYREQ-004': (
+    'এই পেমেন্ট আগেই নিষ্পত্তি হয়েছে।',
+    'This payment request was already handled.',
+  ),
+  'ERR-PAYREQ-005': (
+    'বিকাশ/নগদের মেসেজে পাওয়া ট্রানজেকশন আইডি লিখুন।',
+    'Enter the transaction ID from your bKash or Nagad message.',
+  ),
+  'ERR-PAYREQ-006': ('পেমেন্টের তারিখ সঠিক নয়।', 'The payment date is not valid.'),
+  'ERR-PAYREQ-007': (
+    'এই দোকান এখন পেমেন্ট নিতে পারছে না।',
+    'This shop cannot accept payments right now.',
+  ),
+  'ERR-PAYREQ-008': ('বাতিলের কারণ লিখুন।', 'Write why the payment is rejected.'),
+  'ERR-NOTIF-005': (
+    'এই কাস্টমারের কোনো বকেয়া নেই।',
+    'This customer has no due to remind about.',
   ),
   'ERR-NOTIF-001': (
     'নোটিফিকেশন লোড করা যায়নি।',
