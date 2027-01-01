@@ -83,13 +83,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   autofillHints: const [AutofillHints.password],
                   validator: Validators.loginPassword,
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.pushNamed(context, AppRoutes.forgotPassword),
-                    child: Text(s.forgotReset, style: Hx.body),
-                  ),
-                ),
                 if (widget.auth.sessionExpired && _errorId == null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.m),
@@ -103,6 +96,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: _submit,
                 ),
                 const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => Navigator.pushNamed(context, AppRoutes.forgotPassword),
+                  child: Text(s.forgotReset, style: Hx.body, textAlign: TextAlign.center),
+                ),
                 TextButton(
                   onPressed: () => Navigator.pushNamed(context, AppRoutes.register),
                   child: Text(s.noAccountCreate, textAlign: TextAlign.center),

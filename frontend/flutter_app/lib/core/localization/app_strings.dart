@@ -1617,7 +1617,7 @@ class AppStrings {
     'ইতিমধ্যে অ্যাকাউন্ট আছে? লগইন করুন',
     'Already have an account? Log in',
   );
-  String get welcomeBack => _t('আবার স্বাগতম', 'Welcome back');
+  String get welcomeBack => _t('হিসাব এআই', 'HishabAI');
   String get signInSubtitle => _t(
     'আপনার হিসাব এআই অ্যাকাউন্টে লগইন করুন',
     'Sign in to continue to your HishabAI account',
