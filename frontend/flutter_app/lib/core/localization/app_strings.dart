@@ -1595,6 +1595,7 @@ class AppStrings {
   String countItems(int n) => _t('$nটি', '$n');
   String itemsCount(int n) => _t('$nটি পণ্য', '$n items');
   String get viewDetails => _t('বিস্তারিত দেখুন', 'View details');
+  String get cashSale => _t('নগদ বিক্রি', 'Cash sale');
   String get fullyPaid => _t('সম্পূর্ণ পরিশোধিত', 'Fully paid');
   String get partlyPaid => _t('আংশিক পরিশোধিত', 'Partly paid');
   String get unpaid => _t('অপরিশোধিত', 'Unpaid');

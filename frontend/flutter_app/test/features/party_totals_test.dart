@@ -110,6 +110,8 @@ void main() {
       'পেমেন্ট পেয়েছি',
       'সমন্বয়: Test data',
       'লেনদেন বাতিল: ভুল',
+      // The ৳72 sale paid in full has no khata entry but is still listed.
+      'নগদ বিক্রি',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }

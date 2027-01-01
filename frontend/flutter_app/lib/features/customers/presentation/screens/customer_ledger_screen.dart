@@ -106,8 +106,23 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
             child: StateView.loading(),
           );
         }
-        final all = snapshot.data!.reversed;
+        final now = DateTime.now();
+        // Fully paid sales never touch the khata, yet belong in the history.
+        final cash = widget.operations.transactions.where(
+          (t) =>
+              t.partyId == widget.customer.id &&
+              t.kind == TransactionKind.sale &&
+              !t.isCancelled &&
+              t.duePaisa == 0,
+        );
+        final all = [
+          for (final e in snapshot.data!)
+            (e.occurredAt, _LedgerRow(e, s.relativeDay(e.occurredAt, now))),
+          for (final t in cash)
+            (t.occurredAt, _CashSaleRow(t, s.relativeDay(t.occurredAt, now))),
+        ]..sort((a, b) => b.$1.compareTo(a.$1));
         final entries = (widget.limit == null ? all : all.take(widget.limit!))
+            .map((row) => row.$2)
             .toList();
         if (entries.isEmpty) {
           return Padding(
@@ -118,7 +133,6 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
             ),
           );
         }
-        final now = DateTime.now();
         return FadeSlideIn(
           child: HxCard(
             children: [
@@ -134,12 +148,53 @@ class _CustomerLedgerListState extends State<CustomerLedgerList> {
                     TextButton(onPressed: viewAll, child: Text(s.viewAll)),
                   ],
                 ),
-              for (final entry in entries)
-                _LedgerRow(entry, s.relativeDay(entry.occurredAt, now)),
+              ...entries,
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// A sale paid in full: shown in the history, changes no due.
+class _CashSaleRow extends StatelessWidget {
+  const _CashSaleRow(this.sale, this.day);
+
+  final TransactionRecord sale;
+  final String day;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          HxTile(Icons.check_circle_outline, color: AppColors.success, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.cashSale, style: Hx.section),
+                Text(
+                  '$day ${formatDateTime(sale.occurredAt).split(' ').last} · ${s.fullyPaid}',
+                  style: Hx.subtitle,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            formatMoney(sale.totalPaisa),
+            style: Hx.amount.copyWith(
+              fontSize: 17,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
