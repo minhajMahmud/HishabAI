@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Voice transactions (SCR-AI-01): audio is uploaded for transcription, then deleted by the server. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Talks to the HishabAI server; release builds have no other source of this permission. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="hishab_ai"
         android:name="${applicationName}"
