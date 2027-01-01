@@ -107,6 +107,13 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
                       widget.product.stock + q * _factor,
                     ),
                   ),
+                  // Counted total, so show what it does to the stock: "পরিবর্তন: +১০ পিস".
+                  final q? when !widget.restock &&
+                      q >= 0 &&
+                      q != widget.product.stock =>
+                    s.stockChangeBy(
+                      '${q > widget.product.stock ? '+' : ''}${stockText(s, widget.product, q - widget.product.stock)}',
+                    ),
                   _ => null,
                 },
               ),
@@ -118,7 +125,8 @@ class _StockAdjustmentScreenState extends State<StockAdjustmentScreen> {
                 if (widget.restock) {
                   return count == null || count <= 0 ? s.quantityToAdd : null;
                 }
-                return count == null || count < 0 ? s.currentStock : null;
+                if (count == null || count < 0) return s.currentStock;
+                return count == widget.product.stock ? s.stockUnchanged : null;
               },
             ),
             DropdownButtonFormField<String>(

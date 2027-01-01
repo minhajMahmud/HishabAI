@@ -675,6 +675,8 @@ class SqfliteMerchantOperationsRepository
       );
       if (product.isEmpty) throw StateError('Product not found or inactive.');
       final current = await _stock(txn, shopId, productId);
+      // Nothing to record; the server refuses a zero change (ERR-INV-013), so never queue one.
+      if ((actualStock - current).abs() < 0.0005) return;
       final now = DateTime.now();
       final movementId = await _insertMovement(
         txn,

@@ -212,6 +212,27 @@ class AppStrings {
   String get deadStock => _t('অচল পণ্য', 'Dead stock');
   String stockAfterAdding(String stock) =>
       _t('যোগের পর মোট: $stock', 'Stock after adding: $stock');
+  String stockChangeBy(String change) =>
+      _t('পরিবর্তন: $change', 'Change: $change');
+  String get productOff => _t('বিক্রি বন্ধ', 'Off sale');
+  String get turnOffProduct => _t('বিক্রি বন্ধ করুন', 'Turn off for sale');
+  String get turnOnProduct => _t('আবার চালু করুন', 'Turn back on');
+  String get turnOffBody => _t(
+    'পণ্যটি বিক্রি ও ভয়েসের তালিকায় বিক্রির জন্য থাকবে না। স্টক ও হিসাব থেকে যাবে। আবার চালু করলে বা সাপ্লায়ার থেকে কিনলে ফিরে আসবে।',
+    'The product leaves the sale lists. Its stock and history stay. Turning it on, or buying it from a supplier, brings it back.',
+  );
+  String get productOffForSale => _t(
+    'এই পণ্যের বিক্রি বন্ধ আছে। স্টক থেকে চালু করুন, বা সাপ্লায়ার থেকে কিনলে নিজে থেকে চালু হবে।',
+    'This product is turned off for sale. Turn it on in stock, or it turns on when you buy it from a supplier.',
+  );
+  String get turnsOnWhenBought => _t(
+    'পণ্যটি বন্ধ ছিল। কেনা সেভ করলে আবার চালু হবে এবং কেনা পরিমাণ স্টকে যোগ হবে।',
+    'This product was off. Saving the purchase turns it back on and adds the quantity to stock.',
+  );
+  String get stockUnchanged => _t(
+    'স্টক আগের মতোই। গুনে পাওয়া মোট স্টক লিখুন, বা যোগ করতে "স্টক যোগ করুন" ব্যবহার করুন।',
+    'Stock is unchanged. Enter the counted total, or use "Add stock" to add.',
+  );
   // Customer financial overview and direct bKash/Nagad payments.
   String get financialOverview =>
       _t('আপনার আর্থিক সারসংক্ষেপ', 'Here is your financial overview.');

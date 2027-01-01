@@ -51,4 +51,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.adjustedStock['rice'], 100);
   });
+  testWidgets('stock count shows the change and refuses an unchanged total', (tester) async {
+    tester.view
+      ..physicalSize = const Size(800, 2000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const soap = Product(
+      id: 'soap',
+      name: 'Soap',
+      category: 'Grocery',
+      unit: 'pcs',
+      purchasePricePaisa: 3000,
+      sellingPricePaisa: 4000,
+      minimumStock: 2,
+      stock: 10,
+    );
+    final repository = FakeMerchantOperationsRepository();
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: StockAdjustmentScreen(product: soap, operations: operations),
+      ),
+    );
+    await tester.enterText(find.byType(TextFormField).first, '20');
+    await tester.pump();
+    expect(find.text(en.stockChangeBy('+10 pcs')), findsOneWidget);
+
+    // Typing the current total (10) changes nothing: blocked with a hint to use "Add stock".
+    await tester.enterText(find.byType(TextFormField).first, '10');
+    await tester.tap(find.text(en.save).last);
+    await tester.pumpAndSettle();
+    expect(find.text(en.stockUnchanged), findsOneWidget);
+    expect(repository.adjustedStock['soap'], isNull);
+  });
 }
