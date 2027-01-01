@@ -400,7 +400,10 @@ class _ManualTransactionScreenState extends State<ManualTransactionScreen> {
     }
     final draft = TransactionDraft(
       kind: _kind,
-      items: _isExpense ? const [] : [for (final l in _lines) l.toDraft()],
+      items: _isExpense ? const [] : [
+              for (final l in _lines)
+                l.toDraft(purchase: _kind == TransactionKind.purchase),
+            ],
       // Change given back is not part of the bill.
       paidPaisa: (parseMoneyPaisa(_paid.text) ?? 0).clamp(0, _total),
       discountPaisa: _kind == TransactionKind.expense
@@ -489,6 +492,21 @@ class _LineCard extends StatelessWidget {
             parseMoneyPaisa(value ?? '') == null ? priceLabel : null,
       ),
     );
+    final sellLabel = '${s.sellingPrice} (${s.pricePerUnit(p.unit)})';
+    final sell = HxLabeled(
+      sellLabel,
+      child: TextFormField(
+        controller: line.sell,
+        decoration: hxInput(hint: '0.00', money: true),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        validator: (value) {
+          final v = parseMoneyPaisa(value ?? '');
+          return (value ?? '').trim().isNotEmpty && (v == null || v <= 0)
+              ? sellLabel
+              : null;
+        },
+      ),
+    );
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -555,6 +573,10 @@ class _LineCard extends StatelessWidget {
                     children: [HxPair(quantity, unit), price],
                   ),
           ),
+          if (purchase) ...[
+            sell,
+            Text(s.checkPricesHint, style: Hx.body.copyWith(fontSize: 13)),
+          ],
           if (line.converted || stockLimit != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

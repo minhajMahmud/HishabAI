@@ -361,6 +361,10 @@ class AppStrings {
   );
   String get purchasePrice => _t('ক্রয় মূল্য', 'Purchase price');
   String get sellingPrice => _t('বিক্রয় মূল্য', 'Selling price');
+  String get checkPricesHint => _t(
+    'আগের দাম বসানো আছে — কেনা বা বেচার দাম বদলে থাকলে ঠিক করুন',
+    'Last prices filled in — change them if the buying or selling price changed',
+  );
   String get minimumStock => _t('সর্বনিম্ন স্টক', 'Minimum stock');
   String get currentStock => _t('বর্তমান স্টক', 'Current stock');
   String get openingStock => _t('প্রারম্ভিক স্টক', 'Opening stock');

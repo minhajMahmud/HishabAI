@@ -126,6 +126,11 @@ class BillLine {
        quantity = TextEditingController(text: formatQuantity(quantity)),
        price = TextEditingController(
          text: pricePaisa == null ? '' : moneyInput(pricePaisa),
+       ),
+       sell = TextEditingController(
+         text: product.sellingPricePaisa > 0
+             ? moneyInput(product.sellingPricePaisa)
+             : '',
        );
 
   /// A new line in the owner's default unit for this bill (হালি for a sale, কার্টন for a purchase).
@@ -147,6 +152,9 @@ class BillLine {
   final Product product;
   final TextEditingController quantity;
   final TextEditingController price;
+
+  /// Purchase only: new selling price per stock unit; starts at the current one.
+  final TextEditingController sell;
   String unit;
 
   /// Created from the bill itself (badge "নতুন ধরন").
@@ -213,7 +221,7 @@ class BillLine {
     }
   }
 
-  TransactionItemDraft toDraft() => TransactionItemDraft(
+  TransactionItemDraft toDraft({bool purchase = false}) => TransactionItemDraft(
     productId: product.id,
     quantity: stockQuantity!,
     unitPricePaisa: stockUnitPrice!,
@@ -222,11 +230,15 @@ class BillLine {
     enteredUnit: converted ? unit : '',
     unitFactor: converted ? _factor : null,
     enteredPricePaisa: converted ? parseMoneyPaisa(price.text) : null,
+    sellingPricePaisa: purchase ? _positive(parseMoneyPaisa(sell.text)) : null,
   );
+
+  static int? _positive(int? v) => v != null && v > 0 ? v : null;
 
   void dispose() {
     quantity.dispose();
     price.dispose();
+    sell.dispose();
   }
 }
 

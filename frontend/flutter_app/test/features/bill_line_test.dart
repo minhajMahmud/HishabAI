@@ -26,6 +26,16 @@ void main() {
     expect((line.totalPaisa, item.totalPaisa), (300000, 300000));
   });
 
+  test('a purchase line carries the new selling price, a sale never', () {
+    final line = BillLine(rice, quantity: 10, pricePaisa: 6500);
+    expect(line.sell.text, '72');
+    line.sell.text = '80';
+    expect(line.toDraft(purchase: true).sellingPricePaisa, 8000);
+    expect(line.toDraft().sellingPricePaisa, isNull);
+    line.sell.text = '';
+    expect(line.toDraft(purchase: true).sellingPricePaisa, isNull);
+  });
+
   test('switching unit converts the typed price', () {
     final line = BillLine(rice, quantity: 10, pricePaisa: 6000);
     line.switchUnit('বস্তা');
