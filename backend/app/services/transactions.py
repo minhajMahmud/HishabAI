@@ -175,7 +175,12 @@ def create(db: Session, ctx: Ctx, data: TransactionIn, *, source: str = "manual"
     for product_id in sorted({line[0] for line in lines}):
         product = inventory.get_product(db, ctx, product_id, "ERR-TRANS-003", lock=True)
         if not product.active:
-            raise AppError("ERR-TRANS-003", 404)
+            # Turned off = not for sale for now. Buying it again from a supplier puts it back in stock and on sale.
+            if data.kind != "purchase":
+                raise AppError("ERR-TRANS-024", 409)
+            product.active = True
+            audit(db, shop_id=ctx.shop_id, user_id=ctx.user_id, action="reactivate", entity_type="product",
+                  entity_id=product.id, reason="purchase")
         products[product_id] = product
     # A sale already made offline is a fact: it syncs even if the owner tightened the rule since.
     for item, (product_id, qty, _, _) in zip(data.items, lines) if source != "sync" else ():

@@ -14,6 +14,7 @@ class MatchOut(BaseModel):
     name: str
     matched: bool
     partial: bool = False  # shares only a word with what was said ("ডাল" ~ "Mug Dal"): never auto-picked
+    inactive: bool = False  # product turned off in stock: a sale is refused, a purchase turns it back on
 
 
 class VoiceItemOut(BaseModel):

@@ -35,8 +35,10 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
         raise AppError("ERR-VOICE-001")
     customers = [(c.id, c.name) for c in db.scalars(select(Customer).where(Customer.shop_id == ctx.shop_id,
                                                                            Customer.active.is_(True)))]
-    products = [(p.id, p.name) for p in db.scalars(select(Product).where(Product.shop_id == ctx.shop_id,
-                                                                         Product.active.is_(True)))]
+    # Turned-off products are matched too, so "ডাল কিনলাম" finds the same ডাল instead of a new product.
+    all_products = list(db.scalars(select(Product).where(Product.shop_id == ctx.shop_id)))
+    products = [(p.id, p.name) for p in all_products]
+    inactive = {p.id for p in all_products if not p.active}
     suppliers = [(s.id, s.name) for s in db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop_id,
                                                                            Supplier.active.is_(True)))]
     digest = hashlib.sha256(text.encode()).hexdigest()
@@ -59,10 +61,12 @@ def draft_from_text(db: Session, ctx: Ctx, text: str, transcript_confidence: flo
     errors += [WARNING_ERRORS[w] for w in parsed["warnings"] if w in WARNING_ERRORS]
 
     def match(found: dict | None) -> MatchOut | None:
-        return MatchOut(id=found["id"], name=found["name"], matched=True) if found else None
+        return MatchOut(id=found["id"], name=found["name"], matched=True,
+                        inactive=found["id"] in inactive) if found else None
 
     def candidate(found: dict) -> MatchOut:
-        return MatchOut(id=found["id"], name=found["name"], matched=False, partial=found["score"] < 0.7)
+        return MatchOut(id=found["id"], name=found["name"], matched=False, partial=found["score"] < 0.7,
+                        inactive=found["id"] in inactive)
 
     return VoiceDraftOut(
         status="requires_confirmation" if not errors else "requires_clarification",

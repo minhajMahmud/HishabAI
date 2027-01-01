@@ -101,6 +101,7 @@ MESSAGES = {
     "ERR-TRANS-020": "This transaction has already been recorded.",
     "ERR-TRANS-021": "The return quantity is more than what is left to return on the original transaction.",
     "ERR-TRANS-023": "This unit is sold only in whole numbers.",
+    "ERR-TRANS-024": "This product is turned off for sale. Turn it on in stock, or buy it from a supplier.",
     "ERR-TRANS-022": "This transaction has returns. Cancel the returns first.",
     "ERR-PAY-001": "Please select a customer.",
     "ERR-PAY-002": "Please select a supplier.",
