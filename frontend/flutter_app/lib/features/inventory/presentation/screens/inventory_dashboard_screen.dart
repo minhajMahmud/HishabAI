@@ -36,7 +36,7 @@ class InventoryDashboardScreen extends StatefulWidget {
       _InventoryDashboardScreenState();
 }
 
-enum _Filter { all, low, unsold }
+enum _Filter { all, low, unsold, off }
 
 class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
   String _query = '';
@@ -63,6 +63,8 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
           final products = operations.products
               .where((p) => p.isActive)
               .toList();
+          // Turned off for sale: kept out of the usual lists, one tap away here.
+          final off = operations.products.where((p) => !p.isActive).toList();
           final low = products.where((p) => p.stock <= p.minimumStock).toSet();
           final unsold = products.where((p) {
             final reference = _lastSale(p) ?? p.createdAt;
@@ -70,9 +72,9 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                 DateTime.now().difference(reference).inDays >= 21;
           }).toSet();
           final query = _query.toLowerCase();
-          final shown = products.where((p) {
+          final shown = (_filter == _Filter.off ? off : products).where((p) {
             final inFilter = switch (_filter) {
-              _Filter.all => true,
+              _Filter.all || _Filter.off => true,
               _Filter.low => low.contains(p),
               _Filter.unsold => unsold.contains(p),
             };
@@ -146,13 +148,22 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
                     selected: _filter == _Filter.unsold,
                     onTap: () => setState(() => _filter = _Filter.unsold),
                   ),
+                  if (off.isNotEmpty || _filter == _Filter.off)
+                    HxChip(
+                      label: '${s.productOff} ${off.length}',
+                      selected: _filter == _Filter.off,
+                      onTap: () => setState(() => _filter = _Filter.off),
+                    ),
                   if (categories.length > 1)
-                    PopupMenuButton<String?>(
+                    PopupMenuButton<String>(
                       tooltip: s.category,
-                      initialValue: _category,
-                      onSelected: (value) => setState(() => _category = value),
+                      initialValue: _category ?? '',
+                      // '' = all: a null item value never reaches onSelected.
+                      onSelected: (value) => setState(
+                        () => _category = value.isEmpty ? null : value,
+                      ),
                       itemBuilder: (_) => [
-                        PopupMenuItem(child: Text(s.allProducts)),
+                        PopupMenuItem(value: '', child: Text(s.allProducts)),
                         for (final MapEntry(key: name, value: count)
                             in categories.entries)
                           PopupMenuItem(

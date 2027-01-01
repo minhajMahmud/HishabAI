@@ -56,4 +56,34 @@ void main() {
     expect(find.text(en.deadStock), findsOneWidget); // Oil
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('category menu: pick one group, then All products shows every group again', (tester) async {
+    tester.view
+      ..physicalSize = const Size(800, 3000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeMerchantOperationsRepository();
+    repository.savedProducts.addAll([_product('Rice', 50), _product('Sugar', 50)]);
+    final operations = MerchantOperationsController(repository);
+    await operations.load('shop-1');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        home: InventoryDashboardScreen(operations: operations),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('${en.category} ▾'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Rice (').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Rice ▾'), findsOneWidget);
+
+    await tester.tap(find.text('Rice ▾'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(en.allProducts).last);
+    await tester.pumpAndSettle();
+    expect(find.text('${en.category} ▾'), findsOneWidget);
+  });
 }
