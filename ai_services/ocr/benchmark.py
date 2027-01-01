@@ -11,7 +11,6 @@ is skipped, and with no labelled handwriting there is no handwriting score.
 """
 import argparse
 import json
-import resource
 import sys
 import time
 from decimal import Decimal
@@ -101,9 +100,38 @@ def run(folder: Path, engines: list[str]) -> dict:
                          "seconds": round(seconds, 2), "cer": round(cer, 4), "wer": round(wer, 4), "items": items})
         report["engines"][engine] = {"rows": rows, "summary": _summary(rows)}
     # Peak memory of this process (Tesseract runs as a child; Ollama is its own server: see `ollama ps`).
-    report["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
-    report["peak_child_rss_mb"] = round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024, 1)
+    report["peak_rss_mb"], report["peak_child_rss_mb"] = _peak_rss_mb()
     return report
+
+
+def _peak_rss_mb() -> tuple[float, float | None]:
+    """Peak memory in MB of this process and of its finished children (Tesseract).
+    Windows has no `resource` module and no child total, so the child figure is None there."""
+    try:
+        import resource
+    except ImportError:
+        return _windows_peak_mb(), None
+    return (round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+            round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024, 1))
+
+
+def _windows_peak_mb() -> float:
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters(cb=ctypes.sizeof(Counters))
+    kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+    return round(counters.PeakWorkingSetSize / 2**20, 1)
 
 
 def _summary(rows: list[dict]) -> dict:
