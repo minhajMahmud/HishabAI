@@ -436,7 +436,10 @@ class _PickerSheetState extends State<_PickerSheet> {
 
   Widget _list(AppStrings s) {
     final query = _query.toLowerCase();
-    final products = widget.operations.products.where((p) => p.isActive);
+    // A purchase may restock a product that is off for sale; buying it turns it back on.
+    final products = widget.operations.products.where(
+      (p) => p.isActive || _purchase,
+    );
     final groups = groupProducts(products).map((g) => g.$1).toList();
     final shown = products
         .where(

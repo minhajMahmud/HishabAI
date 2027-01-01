@@ -286,16 +286,22 @@ class Product {
   String get variantLabel => variant.isEmpty ? name : variant;
 
   /// Same product with new prices; every other field, photo and variant data included, is kept.
-  Product withPrices(int purchasePaisa, int sellingPaisa) => Product(
+  Product withPrices(int purchasePaisa, int sellingPaisa) =>
+      _copy(purchasePaisa: purchasePaisa, sellingPaisa: sellingPaisa);
+
+  /// Same product turned on or off for sale.
+  Product withActive(bool active) => _copy(active: active);
+
+  Product _copy({int? purchasePaisa, int? sellingPaisa, bool? active}) => Product(
     id: id,
     name: name,
     category: category,
     unit: unit,
-    purchasePricePaisa: purchasePaisa,
-    sellingPricePaisa: sellingPaisa,
+    purchasePricePaisa: purchasePaisa ?? purchasePricePaisa,
+    sellingPricePaisa: sellingPaisa ?? sellingPricePaisa,
     minimumStock: minimumStock,
     stock: stock,
-    isActive: isActive,
+    isActive: active ?? isActive,
     createdAt: createdAt,
     supplierId: supplierId,
     imageId: imageId,

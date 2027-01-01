@@ -879,11 +879,23 @@ class SqfliteMerchantOperationsRepository
       for (final item in draft.items) {
         final productRows = await txn.query(
           'products',
-          where: 'id = ? AND shop_id = ? AND active = 1',
+          where: 'id = ? AND shop_id = ?',
           whereArgs: [item.productId, shopId],
         );
         if (productRows.isEmpty) {
           throw StateError('A selected product is unavailable.');
+        }
+        if (productRows.first['active'] != 1) {
+          // Off for sale; buying it again puts it back (the server does the same on sync).
+          if (draft.kind != TransactionKind.purchase) {
+            throw StateError('This product is turned off for sale.');
+          }
+          await txn.update(
+            'products',
+            {'active': 1},
+            where: 'id = ? AND shop_id = ?',
+            whereArgs: [item.productId, shopId],
+          );
         }
         final stock = await _stock(txn, shopId, item.productId);
         final quantityChange = draft.kind == TransactionKind.sale

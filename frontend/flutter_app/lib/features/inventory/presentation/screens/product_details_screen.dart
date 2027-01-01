@@ -4,6 +4,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/hishab_ui.dart';
+import '../../../../core/widgets/confirm_dialog.dart';
 import '../../../../core/widgets/shell_header.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../widgets/product_row.dart';
@@ -166,9 +167,29 @@ class ProductDetailsScreen extends StatelessWidget {
                   onPressed: () =>
                       _openPack(context, s, current, repack: true),
                 ),
+              if (!current.isActive)
+                HxNotice(
+                  tone: HxTone.warning,
+                  icon: Icons.block,
+                  title: s.productOff,
+                  body: s.productOffForSale,
+                ),
+              HxButton(
+                kind: HxButtonKind.filled,
+                icon: Icons.add_box_outlined,
+                label: s.addStock,
+                onPressed: !canEdit
+                    ? null
+                    : () => open(
+                        StockAdjustmentScreen(
+                          product: current,
+                          operations: operations,
+                          restock: true,
+                        ),
+                      ),
+              ),
               HxPair(
                 HxButton(
-                  kind: HxButtonKind.filled,
                   icon: Icons.inventory_outlined,
                   label: s.adjustStock,
                   onPressed: !canEdit
@@ -192,6 +213,15 @@ class ProductDetailsScreen extends StatelessWidget {
                           ),
                         ),
                 ),
+              ),
+              HxButton(
+                icon: current.isActive
+                    ? Icons.pause_circle_outline
+                    : Icons.play_circle_outline,
+                label: current.isActive ? s.turnOffProduct : s.turnOnProduct,
+                onPressed: !canEdit
+                    ? null
+                    : () => _setActive(context, s, current),
               ),
               HxSection(s.adjustStock),
               FutureBuilder<List<InventoryMovement>>(
@@ -329,6 +359,33 @@ class ProductDetailsScreen extends StatelessWidget {
 
   /// Opens whole packs into loose stock, or with [repack] puts loose stock back into whole packs,
   /// after a confirmation; total stock stays the same either way. Several sizes: pick one first.
+  Future<void> _setActive(
+    BuildContext context,
+    AppStrings s,
+    Product product,
+  ) async {
+    final turningOff = product.isActive;
+    if (turningOff &&
+        !await showConfirmDialog(
+          context,
+          title: s.turnOffProduct,
+          message: s.turnOffBody,
+          confirmLabel: s.turnOffProduct,
+        )) {
+      return;
+    }
+    try {
+      await operations.saveProduct(product.withActive(!turningOff));
+      if (context.mounted) {
+        showHxToast(context, turningOff ? s.productOff : s.turnOnProduct);
+      }
+    } on Exception catch (error) {
+      if (context.mounted) showHxToast(context, error.toString(), error: true);
+    } on Error catch (error) {
+      if (context.mounted) showHxToast(context, error.toString(), error: true);
+    }
+  }
+
   Future<void> _openPack(
     BuildContext context,
     AppStrings s,

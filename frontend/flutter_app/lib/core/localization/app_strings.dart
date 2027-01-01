@@ -2209,6 +2209,10 @@ const _errors = <String, (String, String)>{
     'পাসওয়ার্ড পরিবর্তনের অনুরোধটি সঠিক নয় বা মেয়াদ শেষ।',
     'The password reset request is invalid or has expired.',
   ),
+  'ERR-TRANS-024': (
+    'এই পণ্যের বিক্রি বন্ধ আছে। স্টক থেকে চালু করুন, বা সাপ্লায়ার থেকে কিনলে নিজে থেকে চালু হবে।',
+    'This product is turned off for sale. Turn it on in stock, or buy it from a supplier.',
+  ),
   'ERR-SHOP-001': ('দোকানের নাম লিখুন।', 'Please enter your shop name.'),
   'ERR-SHOP-002': (
     'সঠিক দোকানের নাম লিখুন।',
@@ -2536,6 +2540,8 @@ const _localMessages = <String, String>{
       'বিক্রি বা কেনায় সঠিক পরিমাণ ও দাম দিন।',
   'A selected product is unavailable.':
       'বাছাই করা একটি পণ্য আর পাওয়া যাচ্ছে না।',
+  'This product is turned off for sale.':
+      'এই পণ্যের বিক্রি বন্ধ আছে। স্টক থেকে চালু করুন, বা সাপ্লায়ার থেকে কিনলে নিজে থেকে চালু হবে।',
   'A walk-in return must be refunded in full.':
       'অচেনা কাস্টমারের ফেরতে পুরো টাকা ফেরত দিতে হবে।',
   'Add valid products and quantities.':

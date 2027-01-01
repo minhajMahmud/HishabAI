@@ -111,9 +111,8 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     final suppliers = widget.operations.suppliers
         .where((item) => item.isActive)
         .toList();
-    final products = widget.operations.products
-        .where((item) => item.isActive)
-        .toList();
+    // Off-sale products too: "ডাল কিনলাম" must find the same ডাল, not add a new one.
+    final products = widget.operations.products.toList();
     final quantity = parseQuantity(_quantity.text);
     final unitPrice = parseMoneyPaisa(_unitPrice.text);
     final paid = parseMoneyPaisa(_paid.text);
@@ -164,6 +163,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     // Said in a unit the product cannot be converted from (কেজি of a product counted in বস্তা).
     final unitMismatch =
         product != null && !_multi && unitFactor(product, unitLabel) == null;
+    // Off for sale: a sale waits until it is turned on; a purchase turns it back on.
+    final offProduct = product != null && !_multi && !product.isActive;
+    final offSale = offProduct && _rawKind != 'purchase';
     final multiReady = widget.response.items.every(
       (i) =>
           _itemPrice(i) != null &&
@@ -172,9 +174,12 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     );
     final canContinue = _multi
         ? multiReady &&
+              // A line that cannot be saved (off-sale product, unit mismatch) holds the whole bill.
+              !widget.response.items.any((i) => _itemNote(s, i)?.$2 ?? false) &&
               (!isPurchase || hasParty || newParty) &&
               (!lowConfidence || _lowConfidenceReviewed)
         : !unitMismatch &&
+              !offSale &&
               validAmounts &&
               (!needsProduct ||
                   newProduct ||
@@ -325,7 +330,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                 _warning(
                   context,
                   '${_itemProduct(item)!.name}: ${note.$1}',
-                  note.$2 ? s.notSavedPick : s.lowStock,
+                  note.$2
+                      ? s.notSavedPick
+                      : _itemProduct(item)!.isActive
+                      ? s.lowStock
+                      : s.productOff,
                   danger: note.$2,
                 ),
             if (_multiTotal() case final billTotal? when billTotal > 0) ...[
@@ -371,6 +380,13 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             ),
           if (unknownProduct)
             _warning(context, s.productNotFound, s.notSavedPick, danger: true),
+          if (offProduct)
+            _warning(
+              context,
+              '${product.name}: ${s.productOff}',
+              offSale ? s.productOffForSale : s.turnsOnWhenBought,
+              danger: offSale,
+            ),
           if (unknownCustomer)
             _warning(context, s.customerNotFound, s.notSavedPick, danger: true),
           if (missing != null)
@@ -481,7 +497,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       for (final product in products)
                         DropdownMenuItem(
                           value: product.id,
-                          child: Text(product.name),
+                          child: Text(
+                            product.isActive
+                                ? product.name
+                                : '${product.name} (${s.productOff})',
+                          ),
                         ),
                     ],
                     onChanged: (value) => setState(() {
@@ -847,7 +867,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   String? _findProductId(String? name) {
     if (name == null || name.trim().isEmpty) return null;
     final target = name.trim().toLowerCase();
-    final active = widget.operations.products.where((item) => item.isActive);
+    final active = widget.operations.products;
     return active
             .where((item) => item.name.toLowerCase() == target)
             .firstOrNull
@@ -923,6 +943,11 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
   (String, bool)? _itemNote(AppStrings s, VoiceItem item) {
     final product = _itemProduct(item);
     if (product == null) return null;
+    if (!product.isActive) {
+      return _rawKind == 'purchase'
+          ? (s.turnsOnWhenBought, false)
+          : (s.productOffForSale, true);
+    }
     final spoken = _labelFor(product, item.unit);
     final factor = unitFactor(product, spoken);
     if (factor == null) return (s.unitMismatch(product.unit, spoken), true);
